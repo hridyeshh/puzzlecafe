@@ -10,8 +10,8 @@ export interface Intent { steer: number; throttle: number; brake: number; boost?
 const MASS = 1200; // kg
 const ENGINE = 6000; // N, peak tractive force
 const POWER = 60_000; // W, caps force at speed; top speed lands near 170 km/h
-const NITRO = 1.6; // extra engine with the boost on: about 4 s to 230 km/h
-const REVERSE = 2500; // N
+const NITRO = 10; // extra engine with the boost on: about 4 s to 230 km/h
+const REVERSE = ENGINE; // N: reverse is geared like first, so it backs up the hills the car drove down
 const REVERSE_MAX = 8; // m/s
 const BRAKE = 30; // Rapier brake: max braking impulse per wheel per step
 const COAST = 0.75; // a little brake off-throttle stands in for rolling resistance
@@ -94,7 +94,7 @@ export function createCar(world: RAPIER.World, x: number, y: number, z: number, 
       let force = 0;
       let brake = COAST;
       if (intent.throttle > 0) force = intent.throttle * power * (1 + NITRO * (intent.boost ?? 0)) * Math.min(ENGINE, POWER / Math.max(v, 1));
-      else if (intent.brake > 0 && v < 1) force = v > -REVERSE_MAX ? -intent.brake * REVERSE : 0;
+      else if (intent.brake > 0 && v < 1) force = v > -REVERSE_MAX ? -intent.brake * power * REVERSE : 0;
       else if (Math.abs(v) < 1.5) brake = BRAKE; // no input and nearly stopped: hold the car, even on a slope
       if (intent.brake > 0 && v >= 1) brake = intent.brake * BRAKE;
       for (let i = 0; i < 4; i++) {

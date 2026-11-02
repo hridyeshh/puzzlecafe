@@ -39,6 +39,26 @@ test('with no input the car holds still on a 22% slope, on a tile with props', a
   assert.ok(Math.abs(car.body.translation().z - z) < 0.3, `rolled ${car.body.translation().z - z} m`);
 });
 
+test('facing down a 22% slope (stuck against a tree), holding brake backs the car up it briskly', async () => {
+  const world = await createWorld();
+  const M = RES + 1;
+  const ramp = new Float32Array(M * M);
+  for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) ramp[i * M + j] = j * STEP * 0.22; // rises toward +z
+  addTerrain(world, ramp, 0, 0);
+  const car = createCar(world, 0, (RES / 2) * STEP * 0.22 + 1, 0, Math.PI); // facing -z, downhill
+  const drive = (intent: Intent, seconds: number) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      car.update(intent, 1 / 60);
+      world.step();
+    }
+  };
+  drive({ steer: 0, throttle: 0, brake: 0 }, 1); // settle, held on the slope
+  const z = car.body.translation().z;
+  drive({ steer: 0, throttle: 0, brake: 1 }, 3);
+  assert.ok(car.body.translation().z - z > 6, `backed ${(car.body.translation().z - z).toFixed(1)} m up the slope in 3 s`);
+  assert.ok(car.speed() < -3, `reversing at ${car.speed().toFixed(1)} m/s`);
+});
+
 test('the car drives: throttle goes forward, +steer turns left (+x), brake stops it, holding brake reverses', async () => {
   const world = await createWorld();
   addTerrain(world, new Float32Array((RES + 1) ** 2), 0, 0); // flat ground, 256 m square

@@ -646,6 +646,10 @@ decision (the chase mode's police are the one exception, and only when it is on)
   are now massless (`addFixed` in `physics.ts`; the slope test covers it at 22% on a tile with props). Autodrive's lane
   keeping tightened with it (median 2.03 m, 95% within 2.05 m). The car is now set down 0.9 m up, not 1.2.
   `?debug` exposes `camera`, `car` and `physics` too.
+- Fixed 2026-11-01, reverse too weak to back off a tree on a downhill (the user: "it goes very slowly, the back should be
+  strong enough too"): reverse pushed 2,500 N against the engine's 6,000, and on a 22% slope gravity alone pulls ~2,530 N,
+  so the car slid instead. Reverse now has the engine's force (scaled by `power`, as the police cars' engines are), still
+  capped at 8 m/s; a test backs the car 6 m or more up a 22% slope in 3 s.
 - Commit the passes, the garage, the station, these fixes, the 2026-10-30 look work, the 2026-10-31 frame pacing fix and
   Prakashi (everything before them is in `a7b4422`); `art-src/cars/*.glb` and `art-src/cafes/*.glb` are 8–9 MB masters.
 - Phase 2, the gaps to the concepts (see its exit check). First passes landed 2026-10-27, each to be judged against the
