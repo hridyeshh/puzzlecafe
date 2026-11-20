@@ -10,8 +10,6 @@ import {
   luminance,
   max,
   mix,
-  mx_fractal_noise_float,
-  mx_noise_float,
   pmremTexture,
   positionLocal,
   positionWorld,
@@ -24,6 +22,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
+import { cloudCoarse, cloudWhole, noiseSharp } from './noise.ts';
 import { cover, mist, wet } from './weather.ts';
 import { mulberry32 } from './world/hash.ts';
 
@@ -31,6 +30,9 @@ import { mulberry32 } from './world/hash.ts';
 export const night = uniform(0);
 /** 0–1: how deep into a city's smog the camera is; it thickens the haze and turns it violet. */
 export const smog = uniform(0);
+/** That smog's colour by day and at night (each city has its own). */
+export const smogDay = uniform(new THREE.Color(0x8a7a9a));
+export const smogNight = uniform(new THREE.Color(0x3a2c55));
 
 const NOON = new THREE.Color(0xfff4e6);
 const WARM = new THREE.Color(0xffa860);
@@ -91,7 +93,7 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
     const toward = vec2(dir.x, dir.z).normalize().dot(vec2(sun.x, sun.z).normalize()).max(0);
     const deep = mix(color(DOME), color(0x03070f), up);
     const violet = mix(color(0x5f6aa6), color(0x1c2a5e), up).add(color(0xff7a3a).mul(toward.pow(4)).mul(up.oneMinus().pow(4)));
-    domeMaterial.colorNode = mix(deep, violet, twilight).add(color(0x2a1648).mul(smog.mul(0.7))); // a city's smog glows violet
+    domeMaterial.colorNode = mix(deep, violet, twilight).add(smogNight.mul(smog.mul(0.6))); // a city's smog glows violet
   }
   domeMaterial.opacityNode = night.mul(0.95);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(3500, 32, 16), domeMaterial);
@@ -117,13 +119,13 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
   {
     const dir = positionLocal.normalize();
     const plane = dir.xz.div(dir.y.max(0.015)).mul(0.24).add(vec2(time.mul(0.003), time.mul(0.001)));
-    const heap = mx_fractal_noise_float(vec3(plane, time.mul(0.0015)), 4, 2, 0.5);
-    const puff = heap.add(mx_noise_float(vec3(plane.mul(5), time.mul(0.004))).mul(0.07));
+    const heap = cloudWhole(plane);
+    const puff = heap.add(noiseSharp(plane.mul(5)).mul(0.07));
     const edge = float(0.24).sub(cover.mul(0.5)); // thicker as the weather turns
     const density = smoothstep(edge, edge.add(0.16), puff).mul(smoothstep(0, 0.05, dir.y));
     const core = smoothstep(edge.add(0.16), edge.add(0.55), puff);
     const toward = vec2(sun.x, sun.z).normalize().mul(0.07);
-    const facing = smoothstep(-0.05, 0.12, heap.sub(mx_fractal_noise_float(vec3(plane.add(toward), time.mul(0.0015)), 2, 2, 0.5)));
+    const facing = smoothstep(-0.05, 0.12, heap.sub(cloudCoarse(plane.add(toward))));
     const around = pmremTexture(env.texture, dir, float(0.7));
     const bright = sunTint.mul(facing.mul(0.45).add(0.75)).add(around.mul(0.35));
     const shade = around.mul(0.8).add(sunTint.mul(0.22));
@@ -142,7 +144,7 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
     const behind = vec3(view.x, view.y.max(0.03), view.z).normalize();
     // Blurred and capped, so the sun's own glow cannot white out what lies toward it.
     const sky = pmremTexture(env.texture, behind, float(0.5)).min(vec3(1.4));
-    const tint = mix(mix(sky, mix(color(DOME), color(0x6a5f96), twilight), night.mul(0.95)), mix(color(0x8a7a9a), color(0x3a2c55), night), smog.mul(0.55));
+    const tint = mix(mix(sky, mix(color(DOME), color(0x6a5f96), twilight), night.mul(0.95)), mix(smogDay, smogNight, night), smog.mul(0.55));
     scene.fogNode = fog(tint, max(densityFogFactor(haze.add(smog.mul(0.0008))), rangeFogFactor(opts.fogFar * 0.8, opts.fogFar)));
   }
 

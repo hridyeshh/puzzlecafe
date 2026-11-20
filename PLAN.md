@@ -478,7 +478,7 @@ happens in gta." Opt-in, so the calm drive stays the default.
 
 Exit: a chase on normal holds 60 fps on Medium and the user calls it an adrenaline rush.
 
-### Phase 3: cities (in progress: Prakashi's first pass landed 2026-10-31, then bigger, with outskirts and Bebop-era buildings the same day; the vision from the user, 2026-10-31)
+### Phase 3: cities (all seven in the world, first pass, 2026-11-10: the user judges each; Prakashi's first pass landed 2026-10-31)
 Cities after India's, each with its own twist, under fictional names so nothing clashes later (the GTA way: Los Santos
 is clearly LA but free to be its own thing). Stylised, not photoreal; each with a distinct mood, not just a skyline,
 and a reason to visit. The first is the user's own seed, a dystopian Kashi.
@@ -559,7 +559,7 @@ Steps:
       rose and cream with no neon; spires 60–100 m tall (the model's foot sized to the spire, its height stretched); the
       yantra hangs over the river ~900 m ahead of the start, 260 m up, always facing the camera, in thinner, bluer lines.
       60 fps at 1920×1080 @2x on the expressway at night (~3.5M triangles, ~260 draws, ~3 ms of JavaScript).
-      Still to do: street lamps along the city's streets; reflections in the river; the buildings behind the riverfront
+      Done since: reflections in the river (3.6), street lamps (3.12). Still to do: the buildings behind the riverfront
       are boxes.
 - [x] 3.5 Generated 3D for the city kit, first two. Studio shots made 2026-10-31 in the Prakashi file (nodes 5:2–5:4;
       masters in `art-src/prakashi/`): the shikhara (stone only: the scaffolding stays procedural), a ghat palace, a lamp
@@ -571,9 +571,59 @@ Steps:
       outline (its widest vertex in 50 bands); about a third of the riverfront row along the river (`blocks.ts` `palaces`,
       ~40) is the palace, 18–20 m tall, instanced, solid. If the models do not load, the procedural spires and boxes
       stand in. 60 fps on the far bank and in the streets at 1920×1080 @2x, ~2.4–2.5M triangles.
-- [ ] 3.5b The lamp boat (its shot is ready), more palace variants, boats on the river.
-- [ ] 3.6 Reflections of the light-forms and the palaces in the river; the far bank's industry; the story's broadcast
-      (fragments by place, the pirate voice, captions; see above).
+- [ ] 3.5b The lamp boat's model (its shot is ready; waits on the 3D quota) and more palace variants. Boats: done
+      2026-11-10, procedural: ~70 moored along the ghats' foot, some with canopies, each with a lantern.
+- [x] 3.6 Done 2026-11-10 (`city.ts`, `world/story.ts`, `story.ts`): the palaces' windows glow on the water along the
+      ghats and the yantra's reflection is a blue streak toward the eye; chimneys with beacons, tanks and sheds on the far
+      bank; the story as subtitles (below).
+- [x] 3.10 The other six cities, first pass (2026-11-10). `world/cities.ts` `THEMES`: one entry per city (land, size,
+      river, deck, towers, crowns, shrines, roofs, weather, green); `placeCities` puts one of each per seed, on its kind
+      of land, kilometres apart (seed 1: Prakashi 21 km, Indrapuri 33, Saptadweep 36, Gulabgarh 13, Sutanuti 14,
+      Udyanapuri 36, Himmarg 7 from the spawn). `fields.cities` and `cityAt` replace `fields.city`; streets work with
+      no river too (avenues in arcs, lanes ring to ring). `city.ts` `LOOKS`: walls, neon, glass, paving, water and haze
+      per city, set as uniforms for the nearest (`setCityLook`); set pieces are built when a city comes within 6.5 km
+      and let go far behind (`lookAround` in `main.ts`). New props (`blocks.ts`): domes, roof gardens, drone pads, wind
+      towers, prayer flags, chortens, tombs, masts, billboard screens, washing lines. Landmarks, each in an open square:
+      Indrapuri's old domed tomb, Gulabgarh's solar tower in its mirror field and a pink dome, Udyanapuri's glasshouse
+      and its lanes of drones overhead, Himmarg's monastery under prayer flags; Saptadweep's sea link with pylons and
+      cables; Sutanuti's cantilever bridge. Saptadweep keeps to rain, Sutanuti to fog, Himmarg to snow; the garden
+      cities have lawns and street trees; above ~250 m the engine loses up to a third of its power (thin air).
+      `?place=<city>`, the map's panel and the landing page go to each. 60 fps in every one (1280×720, WebGPU and
+      WebGL2). Still to do: concept art and the user's picks per city.
+- [x] 3.11 The cities' stories, as subtitles (the user, 2026-11-10: "no need of audio story, a subtitle kind of story is
+      better"). `world/story.ts`: four or five fragments a city, each tied to a place (arriving, the middle, the water, a
+      landmark, the outskirts); `story.ts` shows them a line at a time (K off/on), keeps what was read in localStorage,
+      and J opens a journal to read them again. No voice.
+- [x] 3.12 The cities polished (the user, 2026-11-11: "polish the cities which is left"): what each city's line above
+      still promised, and Prakashi's leftovers.
+      - Every city: a street lamp every 44 m along its streets, by turns on either side, each with a pool of light on
+        the road at night in the city's own lamp colour (`LAMP`, `POOL` props; near tiles only). The roads in, out to
+        `APPROACH` (500 m) beyond the ring: power poles with wires, low houses beside the road (blocks marked `out`:
+        they stand on the land's own ground), and on some roads a dhaba (solid, like the shrines: `FOOT`). Cafés,
+        stations and hoardings keep off those stretches (`pois.ts`).
+      - Waters off the river (`world/cities.ts` `waters`, decided from the street plan alone; the land makes their
+        basins, buildings and landmarks keep clear, a car that sinks is put back on the road: `sunk`). Saptadweep:
+        canals beside every other lane out from the riverfront avenue, each avenue crossing on its own causeway (city
+        streets are now held at the city's level), guardrails along them, neon glinting on the ripples at night.
+        Udyanapuri: three lakes in its outskirts, between two lanes each, ~420 m long. Himmarg: a frozen lake that
+        holds the car. Gulabgarh: a stepwell, twelve steps down four sides to a square of water, a kiosk at each corner.
+      - Prakashi, Sutanuti and a few in Saptadweep: utility poles and a tangle of wires across the narrow streets, with
+        pennants and a lantern (`CABLE`); Himmarg: prayer flags across them (`BUNTING`).
+      - Indrapuri: solar canopies over its wide streets (`CANOPY`) and planters along its balconies (the building
+        shader's `greenAmount`, in Udyanapuri too). Gulabgarh: a city wall on a circle at 0.6 of the ring, pink, with
+        merlons, open at every street between two round bastions (`blocks.ts` `wall()`); no neon. Saptadweep and
+        Udyanapuri: a railway on frames astride a wide avenue with a five-car train running up and down it. Sutanuti: a
+        tram line along the top of the ghats, poles and wire, three two-car trams shuttling together (never on a road:
+        roads stay empty). Udyanapuri's drones are bigger and brighter; the garden cities' open land grows fewer trees
+        (5.2M triangles by a lake came down).
+      - Tested (`world.test.ts`): waters inside the ring, wet, clear of streets and buildings, `sunk` right for each
+        (ice holds); every street level; lamps off the asphalt; spans where the theme has them; the wall clear of
+        streets and buildings; approach houses outside the ring and off the roads; poles' wires 10–60 m; no POI among
+        them. Looked at in Chrome (1280×720): every feature renders, 60 fps in each; a city's set pieces are let go
+        after leaving it (checked from Saptadweep to the spawn).
+      - Not done, of the lines above: Indrapuri's big roundabouts (autodrive would need to learn them); flyovers one
+        can drive on (the railway viaducts stand in); Sutanuti's dusk all day; Himmarg's monastery on a crag (it
+        stands on the level).
 - [x] 3.7 The bridge (the user, 2026-10-31: "i am not able to drive at the bridge in prakashi"). Fixed 2026-10-31: the
       barrages' wall (crest 4 m over the city) stood across both of the expressway's ramps, which came down through it at
       ~2.2 m; autodrive hit it at 84 km/h. The ramps now keep the deck's height until they have passed over a barrage
@@ -616,21 +666,144 @@ Steps:
       - Seed 1: 13.4k buildings, 61 towers, 17.8k tanks, 1.1k signs. Measured at 1920×1080 @2x while Brave used 120–190%
         CPU (the coast itself ran 50–55 fps then): the expressway at night 51–59 fps, downtown 60 once its tiles are in.
         Re-measure on a quiet machine.
-      - Still to do: the user's pick of the six; cables across the lanes and laundry; billboard screens on the towers
-        (C4); a few houses, a dhaba and power lines along the roads in (C5).
+      - Done since (3.10, 3.12): laundry, billboard screens, cables across the lanes, houses, dhabas and power lines
+        along the roads in. Still to do: the user's pick of the six.
 
 Exit: driving the first city holds 60 fps on Medium.
 
-### Phase 4: quality tiers and mobile (pending)
+### Phase 4: quality tiers and mobile (first pass 2026-11-10; TAA and vegetation impostors not done; no real phone tried)
 A first-run benchmark picks the preset; dynamic resolution. High tier: ambient occlusion, TAA, clouds, vegetation
 impostors. Mobile: touch pedals with tilt or drag steering, the cruise-first UI, a rotate-your-phone prompt, a PWA
 install for fullscreen on iPhone, a memory budget for iOS Safari, an optional 30 fps cap.
 
 Exit: High beats slowroads side by side; a mid-range phone holds 30 fps on Low.
 
-### Phase 5: ship (pending)
+Done 2026-11-10: Auto/Low/Medium/High on the landing page (kept); a first-drive benchmark that steps a tier down when
+frames run slow at 70% resolution (and to 30 fps on a slow phone; `?fps=30`); High adds ambient occlusion (GTAO at half
+resolution, with FXAA in place of MSAA, which it cannot read); `touch.ts`: a steering pad, brake, gas and nitro, and
+arrows that pick autodrive's next turn (`[` and `]` on a keyboard); phones start in autodrive with endless fuel, keep
+fewer tiles and map tiles, and get a turn-your-phone prompt; `manifest.webmanifest`, icons and the iOS meta for a
+full-screen install. Checked in Chrome's phone emulation only (844×390). Left: TAA, vegetation impostors, a real phone.
+
+Nitro, lag and heat (the user, 2026-11-11: "the game lags and my macbook gets warm when i use nitro"; looked at
+2026-11-12 on the same fanless M4 Air):
+- Cool, the laptop has about twice the GPU it needs at Medium (night in Prakashi on a 13 MP canvas, 2.8 times Medium's
+  pixels on the 4K display: 19 ms a frame). Heat-soaked it collapses: the same view fell to 38 fps, and after minutes of
+  flat-out 4K runs to 4.7. So the lag is the laptop throttling, and the cure is less sustained work.
+- The first version of the first-drive benchmark (2026-11-10, a few hours) could save High on its own after 20 smooth
+  seconds, and the user played on it. High on this laptop is 4K plus ambient occlusion: the dynamic resolution sinks to
+  its 50% floor, so it draws fewer pixels than Medium and keeps the GPU flat out. Whether their browser held it is not
+  known; now only `low` and `medium` are taken from `puzzlecafe.qauto`, so Auto can never be High.
+- A bug: with Shift held and the tank empty, the boost fired every other frame (the tank refilled a hair, fired, and
+  emptied), so the car kept half a boost for as long as Shift was down and the view's width twitched. Now a tank run
+  dry gives nothing until Shift is let go (`spent` in `main.ts`). Checked: 4 s of boost, the view back at 60° and
+  steady, the tank refilling while Shift is still held, a second boost after letting go.
+- Bloom runs at a quarter of the screen's resolution (was half) and not at all from 09:00 to 15:30, when it has no
+  strength: 2.1 ms a frame at half, 1.0 at a quarter, of 19.3 (that 13 MP canvas). About a tenth of the GPU's work.
+- Dynamic resolution: a scale found too slow stays off limits for longer each time it happens again (a minute, then
+  two, up to ten), so a hot laptop is not pushed back to full resolution every minute.
+- Open country: no difference between cruise and nitro in frame rate or the browser's CPU (61 fps, ~50% of one core
+  for the page and the GPU process together).
+- Measuring on this laptop: page loads cannot be compared with each other, because its temperature moves the result
+  more than any setting (one configuration gave 26.5 ms on a first run and under 16.7 on a fifth; an early figure of
+  8 ms for bloom was the laptop cooling between runs). Compare inside one page, alternating the setting every few
+  seconds with `?fixres` on a canvas big enough to be GPU-bound, and let it cool between pages. WebGPU timestamp
+  queries are no use here: three sums each pass's span, and on Apple's GPU the spans overlap (120 "ms" a frame at
+  60 fps). `?debug` shows this thread's ms a frame (`puzzlecafe.perf.js`); `?bloom=` and `?msaa=` set those two.
+- Not done: MSAA's cost by that method (an early, heat-confounded figure said 6 ms of 24 at 4K in a city); a look in a
+  real window on the 4K display at 120 Hz; a long soak to see when the laptop starts to throttle at Medium.
+
+### Phase 5: ship (first pass 2026-11-10; KTX2, the deploy and other browsers are left)
 Waypoint GPS (A* on the road graph), continue-your-drive saves, share links, radio and ambience, a KTX2 and Meshopt
 asset pipeline, landing page polish with a trailer, deploy, testing across browsers and GPUs.
+
+Done 2026-11-10: the GPS (`world/route.ts`: A* over the road grid; an arrow and the distance by the clock; autodrive
+follows it; kept across visits); the drive is saved every 5 s and the landing page offers Continue (`?continue`); L
+copies a link to here; the radio (E: three synthesised stations) and ambience (crickets at night, a city's hum); the
+landing page plays five short clips recorded from the game (`public/trailer/`) and links to every city. The map screen
+was redone the same day (the user: "improve the design and the interface of the map screen"): a panel of cities, the
+nearest of each kind of country and your pins with distances; click the map for a card (Route here, Jump here, Pin it);
+zoom and back-to-the-car buttons, pinch, keys, a scale; the route drawn along the roads; the drive waits while the map
+is up unless autodrive is on. Left: KTX2 textures (no encoder on this machine), the deploy (the user's), Firefox and
+Safari, and a look at the map's drawer on a real phone.
+
+### Phase 6: the game parlour and two more games (started 2026-11-17)
+The user, 2026-11-17: "let's finish it off with the last set of games that i want in it. 1. A bike game like road
+rash, but better graphics and nitro and a better road rash 2. sudoku", and the front page "should not be about the car
+driving only": a vintage 3D arcade machine in a game parlour, game floppy disks below to pick from; the disk flies into
+the machine, the game loads in it, the camera zooms in, and the options that game needs are asked after picking a disk.
+- [ ] 6.1 The parlour, prototype for the user to judge: https://claude.ai/artifact/295sU51KNBPWCgi3oCW6qR (three.js
+      0.147 from a CDN, one HTML page; source in the session scratchpad, to be rebuilt in `src/` once approved). Art in the
+      Figma file "puzzlecafe — arcade parlour" (https://www.figma.com/design/yIzqK8hMuzUP95f0nU1uxz, nodes 1:2–1:6, left
+      to right): cabinets walnut, neon black and beige computer; rooms neon arcade and an Indian neighbourhood parlour;
+      masters in `art-src/arcade/`. The user picked the walnut cabinet. A first model through TRELLIS.2 on Hugging Face
+      (`cabinet-walnut.glb`) was too soft ("the main machine is poor, i need it to be real like how the macintosh is real
+      in the localcode website"; that Mac is a photo, not 3D), so it was redone with Tripo H3.1 (detailed, PBR, 68 credits)
+      in Weave on the user's second Figma account (82 credits left there): `art-src/arcade/cabinet-walnut-tripo.glb`, 1.9M
+      triangles, 4096 px colour, metal/roughness and normal maps, front +x. For the page: gltfpack 1.3.0 to 10% (193k
+      triangles, quantized), textures 2048/1024 px JPEG. The screen and the marquee (Tripo lettered it "pozzlecafe") are
+      canvas panels laid over the model, placed by casting rays at its front (fractions of its width and height, lifted
+      clear of the CRT's bulge). Disks: Open Road (the drive), Knuckle Run (the bike game, a working title),
+      Sudoku; each asks its own options on the CRT (the drive: start place, chase mode, graphics).
+      Approved by the user 2026-11-17 ("this works. build it").
+- [x] 6.4 The parlour is the front page. Done 2026-11-17: `index.html` (`#parlour`, styles scoped to it) and
+      `src/landing.ts` (three/webgpu, the same build as the game, so one copy of three.js; the cabinet from
+      `public/arcade/cabinet.glb`: `python3 art-src/cars/process.py arcade`, 64.5 → 1.7 MB, `SIMPLIFY` 10%; rooms in
+      `public/arcade/`). A disk's Start writes its options to the URL (`?play&place=…&chase=…`, kept choices in
+      localStorage as before) and imports the game without a reload; the CRT shows it loading and the parlour goes when
+      it is up. `?play` (the map's travel links), `?sudoku` and `?race` skip the parlour. The trailer clips and
+      `public/art/coast.jpg` are no longer used.
+      The user, 2026-11-17: "keep parlour room": the neon room and the Room switch are gone (its master stays in
+      `art-src/arcade/room-neon.jpg`).
+- [x] 6.2 Sudoku. Done 2026-11-17: `src/sudokugrid.ts` (pure: a bitmask solver that picks the most constrained cell, a
+      seeded generator that takes cells away in symmetric pairs while the solution stays unique; clues left easy 40,
+      medium 32, hard 27, expert 23; today's puzzle from the local date and level) with `sudokugrid.test.ts`;
+      `src/sudoku.ts` (the board on the CRT: notes, mistakes shown or not, undo, the nine-placed numbers greyed, a clock,
+      progress kept per puzzle; keys 1–9, arrows, N, Z, Backspace, Esc back to the parlour).
+- [x] 6.3 The bike game, first pass 2026-11-17, for the user to judge: Knuckle Run (a working title), a bike brawl racer
+      in Road Rash's genre with its own name, riders and look. `src/race.ts` (pure, like chase.ts; `race.test.ts` runs
+      one on real terrain): a course cut from the GPS's way (coast sprint 6 km from the spawn, mountain pass 9 km,
+      city dash 12 km from Prakashi's expressway); the player at the back of a grid of 5, 9 or 14; rivals (rookies,
+      racers, outlaws: engine, grip, pace, how often they fight, how hard) ride it with autodrive, each holding its own
+      line across the road, a little faster behind the player and slower far ahead, nitro when far behind; a rider
+      stuck or spun for 3 s is put back on the road. J punches and K kicks a rider alongside (reach, damage and a shove
+      each); rivals fight anyone alongside, each other too; at no health a rider goes down for 3 s. Places measured
+      along the course; a finish gantry; results with Race again. Bikes are the car's physics with a narrower body
+      (`createCar`'s new `half`). `src/bike.ts` draws bikes and riders from primitives (lean, rolling wheels, punch and
+      kick swings, falls), ~8 draws a bike, and the race HUD. Police (the Police option) is the chase mode. Phones ride
+      on autodrive and swing automatically. In a race the city stories are off (their J and K are the fists). Checked
+      in Chrome: 60 fps with 9 bikes on the coast road (~420 draws).
+      The modelled bike, 2026-11-17 (the user: "use tripo for the bike"): four studio shots in the Figma file
+      "puzzlecafe — bike" (https://www.figma.com/design/eRIB4UdeWADTqGCfF6VdzE, nodes 1:2–1:5: sport, streetfighter, 90s
+      racer, café racer; masters in `art-src/bikes/`), all painted white so each bike's paint tints it; the user picked
+      the sport bike. Tripo H3.1 (detailed, PBR, 68 Weave credits; 14 left on that account): 1.9M triangles,
+      `art-src/bikes/sport.glb`, packed by `process.py bikes` to 2% (38k triangles, 1.4 MB). `bike.ts` `loadBike`
+      measures it once (`SPORT`: nose -z, wheel centres and radii), scales its wheelbase onto the physics' and tints
+      a clone of its material per paint. Its wheels do not turn (spokes, discs and calipers overlap, so they cannot be
+      cut out cleanly): a disc over each side of each wheel fades in with speed, as spokes blur. The primitive bike
+      stays as the fallback. The rider (still primitives) sits it: hips in the seat's dip, tucked 0.85 rad, bent legs
+      to the rearsets. Checked in Chrome: 60 fps, 9 bikes, ~340 draws, ~1.9M triangles.
+      paperboxd places in the race, 2026-11-17 (the user: "the surroundings to have paperboxd cafe and paperboxd
+      bookstores following the bike game aesthetics and colours"): while racing every paperboxd café and bookstore
+      takes Knuckle Run's look (`props.ts` `raceLook`, `STYLES.race`: near-black walls, red trim, a red neon line, the
+      name in the pixel face on a dark fascia with a chequered end, glowing more at night). More stand along the course
+      (`race.ts` `roadside`, pure, checked in `race.test.ts`): a café or a bookstore in turn every 700 m along the
+      roads between its junctions, set back like the world's, on whichever side is land, clear of roads, villages,
+      cities and POIs, on a plinth down to the ground (no pad: the world stays the same for every seed). `streaming.ts`
+      `extras` stands them up with the nearest tiles (colliders, rebase) and keeps trees 12 m off them. Six along the
+      coast sprint. Next: sounds for hits.
+- [ ] 6.5 Race tracks, designed and planned 2026-11-17, not built yet. The user, 2026-11-17: "the graphics to be better
+      and also the bikes should feel a lil bit real and also it should have a race track properly ... add a whole new
+      racing track to the open world and anybody can drive even in the car driving game but when it comes to bike one,
+      it will choose a random track". Three projects, in this order: tracks, then bike feel, then graphics. Tracks:
+      design `docs/superpowers/specs/2026-11-17-race-tracks-design.md` (approved: three hand-designed circuits a world,
+      coast, desert, mountains, placed and levelled like cities, 3 laps, lap timer in the car game, a random track for
+      Knuckle Run; the road races and their roadside cafés are removed, paperboxd moves to the paddocks); plan
+      `docs/superpowers/plans/2026-11-17-race-tracks.md` (8 tasks). Next: build it, then design the bike feel, then
+      the graphics.
+      Other game ideas the user asked for (none chosen): a paperboxd book run (deliveries against the clock), a ghost
+      time trial on the tracks, a getaway from the police, find-the-spot from a picture; on the CRT: daily picture
+      puzzles (nonograms), stickynotes pairs, thelocalcode logic-gate puzzles, a poster slide puzzle.
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by

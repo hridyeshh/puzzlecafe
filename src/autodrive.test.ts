@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAutodrive } from './autodrive.ts';
 import { CHUNK } from './world/chunk.ts';
-import { LANE } from './world/roads.ts';
-import { makeWorld } from './world/world.ts';
+import { LANE, type Road } from './world/roads.ts';
+import { type World, makeWorld } from './world/world.ts';
 
 // A coast T-junction near the spawn, and a point in the right lane of the coast road 40 m before it, coming from the
 // side from which its road is a turn rather than a U-turn.
@@ -49,4 +49,25 @@ test('autodrive slows for a side road it decides to take, and keeps going past o
   } finally {
     Math.random = random;
   }
+});
+
+test("autodrive reads on past a closed loop's end, where it starts again", () => {
+  // A 100 m square loop whose first (and repeated last) point stands 4 m before a corner.
+  const pts: [number, number][] = [[96, 0]];
+  for (let z = 0; z <= 100; z += 4) pts.push([100, z]);
+  for (let x = 96; x >= 0; x -= 4) pts.push([x, 100]);
+  for (let z = 96; z >= 0; z -= 4) pts.push([0, z]);
+  for (let x = 4; x <= 96; x += 4) pts.push([x, 0]); // ends on the first point again
+  const loop: Road = { coast: false, pass: false, track: true, loop: true, id: 1, half: 7, x: [], z: [], h: [], nx: [], nz: [] };
+  for (const [x, z] of pts) {
+    loop.x.push(x);
+    loop.z.push(z);
+    loop.h.push(0);
+    loop.nx.push(0);
+    loop.nz.push(1);
+  }
+  const fake = { area: () => ({ roads: [loop] }) } as unknown as World;
+  // 30 m before the loop's end, heading for it at 20 m/s: the corner 4 m past the end is ahead.
+  const intent = createAutodrive(fake).drive(66, 2, Math.PI / 2, 20)!;
+  assert.ok(intent.brake > 0, `should brake for the corner past the loop's end: ${JSON.stringify(intent)}`);
 });

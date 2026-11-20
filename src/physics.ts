@@ -48,8 +48,11 @@ export function addFixed(world: RAPIER.World, desc: RAPIER.ColliderDesc, parent?
 
 export type Car = ReturnType<typeof createCar>;
 
-/** A car at x, y, z heading along yaw (0 faces +z); `power` scales the engine, `grip` is the tyres' friction slip. */
-export function createCar(world: RAPIER.World, x: number, y: number, z: number, yaw = 0, { power = 1, grip = 1.5 } = {}) {
+/**
+ * A car at x, y, z heading along yaw (0 faces +z); `power` scales the engine, `grip` is the tyres' friction slip, `half`
+ * the body's half width (a bike's is narrower, so riders can draw alongside; its wheels stay where a car's are, to ride steady).
+ */
+export function createCar(world: RAPIER.World, x: number, y: number, z: number, yaw = 0, { power = 1, grip = 1.5, half = 0.9 } = {}) {
   const body = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(x, y, z)
@@ -58,7 +61,7 @@ export function createCar(world: RAPIER.World, x: number, y: number, z: number, 
   );
   // A box over the wheels, with the centre of mass pulled low so the car corners without tipping.
   world.createCollider(
-    RAPIER.ColliderDesc.cuboid(0.9, 0.3, 2.1)
+    RAPIER.ColliderDesc.cuboid(half, 0.3, 2.1)
       .setTranslation(0, 0.05, 0)
       .setMassProperties(MASS, { x: 0, y: -0.3, z: 0 }, { x: 1900, y: 2100, z: 450 }, { x: 0, y: 0, z: 0, w: 1 }),
     body,

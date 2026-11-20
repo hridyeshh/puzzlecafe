@@ -1,5 +1,5 @@
 // One chunk of terrain: heights carved around roads and pads, plus the roads, junctions and POIs it owns.
-import { riverAt, urban } from './cities.ts';
+import { riverAt, themeOf, urban } from './cities.ts';
 import { type Fields, type Sample, smoothstep } from './fields.ts';
 import { hash, rand } from './hash.ts';
 import { type Poi, SETBACK } from './pois.ts';
@@ -131,6 +131,7 @@ export function sampleGrid(f: Fields, area: Area | null, cx: number, cz: number,
   const n = res + 3;
   const x0 = cx * CHUNK;
   const z0 = cz * CHUNK;
+  const city = f.cityAt(x0 + CHUNK / 2, z0 + CHUNK / 2, CHUNK);
   const g0x = Math.floor((x0 - step) / LATTICE);
   const g0z = Math.floor((z0 - step) / LATTICE);
   const LN = Math.ceil((CHUNK + 2 * step) / LATTICE) + 2;
@@ -162,7 +163,7 @@ export function sampleGrid(f: Fields, area: Area | null, cx: number, cz: number,
       cont[k] = s.c;
       alpine[k] = s.alpine;
       arid[k] = s.arid;
-      town[k] = f.city ? urban(f.city, x, z) : 0;
+      town[k] = city ? urban(city, x, z) : 0;
     }
   }
   return { heights, roadDist, cont, alpine, arid, town };
@@ -269,6 +270,7 @@ function signs(f: Fields, roads: Road[], area: Area, owns: (x: number, z: number
   // Bends: where the road turns more than ~17° within ±24 m, at the sharpest point, for both directions.
   const apexes: [number, number][] = [];
   for (const r of roads) {
+    if (r.track) continue; // a track's corners have kerbs (track.ts)
     const turn = (k: number) => {
       const ax = r.x[k] - r.x[k - 3];
       const az = r.z[k] - r.z[k - 3];
@@ -466,7 +468,7 @@ function roadMesh(
       for (const side of [-1, 1]) {
         pos.push(r.x[k] + r.nx[k] * r.half * side - ox, r.h[k] + LIFT, r.z[k] + r.nz[k] * r.half * side - oz);
         uv.push(along[n - 1] > 0 ? (along[k] / along[n - 1]) * periods : 0, side * r.half);
-        mark.push(m);
+        mark.push(r.track ? m + 2 : m); // 2 and up: painted as a race track (edge lines only)
       }
       if (k === 0) continue;
       const a = first + (k - 1) * 2;
@@ -498,10 +500,13 @@ function roadMesh(
  * sea it is Mediterranean: thick scrub, olives, cypresses and the odd pine.
  */
 function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, alpine, arid, town }: Grid, pois: Poi[], built: Footprint[]) {
+  const town0 = f.cityAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, 900 + CHUNK); // the city this chunk is in or near
+  const green = town0 ? themeOf(town0).green : 0; // a green city grows trees among its buildings
+  const track0 = f.trackAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, CHUNK); // a race track's site keeps its run-off, stands and paddock open
   const out: number[] = [];
   const x0 = cx * CHUNK;
   const z0 = cz * CHUNK;
-  const at = { h: 0, c: 0, road: 0, slope: 0, a: 0, d: 0 };
+  const at = { h: 0, c: 0, road: 0, slope: 0, a: 0, d: 0, t: 0 };
   // Footprints bucketed on a 16 m grid, each in every cell it reaches, so a spot checks only those in its own cell.
   const cells = new Map<number, Footprint[]>();
   for (const h of built) {
@@ -531,15 +536,18 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
     at.slope = Math.hypot(heights[k + N] - heights[k - N], heights[k + 1] - heights[k - 1]) / (2 * STEP);
     at.a = alpine[k];
     at.d = arid[k];
+    at.t = town[k];
     // Clear of cafés' and stations' pads, of hoardings out to the road (so nothing hides a board) and of buildings. In a
     // city only where it is open land: its outskirts thin out into trees and fields, its middle grows nothing; and never
     // down by its river.
-    const c = f.city;
+    const c = town0;
     const inCity = !!c && Math.hypot(x - c.x, z - c.z) < c.ring + 20;
+    const onTrack = !!track0 && Math.hypot(x - track0.x, z - track0.z) < track0.ring + 10;
     return (
       at.h >= 2.5 &&
+      (!onTrack || at.road > 60) &&
       at.c >= 0.03 &&
-      (!inCity || (at.h > c.level - 0.5 && hash(f.seed, Math.round(x * 4), Math.round(z * 4), 7) / 4294967296 > town[k] / 0.5)) &&
+      (!inCity || (at.h > c.level - 0.5 && hash(f.seed, Math.round(x * 4), Math.round(z * 4), 7) / 4294967296 > (town[k] / 0.5) * (1 - green))) &&
       !pois.some((p) => Math.hypot(x - p.x, z - p.z) < (p.pad > 0 ? p.pad + 8 : 22)) &&
       !blocked(x, z)
     );
@@ -566,10 +574,11 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
       const coastal = 1 - smoothstep(0.1, 0.2, c);
       // Mountains: conifer forest up to the tree line and rock; desert: a dry bush or a rock here and there. Round a city
       // the trees are broadleaf, not the upland pines; across its river, an open floodplain of grass and scrub.
-      const town = f.city;
+      const town = town0;
       const city = !!town && Math.hypot(x - town.x, z - town.z) < town.ring + 900;
       const floodplain = !!town && Math.hypot(x - town.x, z - town.z) < town.ring && riverAt(town, x, z, bank).across < town.half;
-      const tree = floodplain ? 0 : (0.015 + 0.4 * woods + 0.05 * coastal + 0.25 * a * (1 - smoothstep(380, 460, h))) * (1 - smoothstep(0.1, 0.4, d));
+      const leafy = green > 0 && Math.hypot(x - town!.x, z - town!.z) < town!.ring ? (0.08 + 0.22 * Math.min(1, at.t / 0.3)) * green : 0; // street trees where it is built up, fewer in its open land
+      const tree = floodplain ? 0 : (leafy + 0.015 + 0.4 * woods + 0.05 * coastal + 0.25 * a * (1 - smoothstep(380, 460, h))) * (1 - smoothstep(0.1, 0.4, d));
       const bush = (0.05 + 0.22 * coastal) * (1 - 0.5 * d);
       const roll = r(3);
       const pick = r(4);

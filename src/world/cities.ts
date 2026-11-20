@@ -1,11 +1,66 @@
 // Cities: few, big places at fixed spots in the endless world, each with its own twist (PLAN, Phase 3). The first is
-// Prakashi, a dystopian river city of light after Kashi. A ring road closes it, and inland roads end on the ring in
-// T-junctions as they end on the coast road. Inside: level ground; a crescent river, held by barrages at both ends, with
-// ghats stepping down to it on the city's bank; streets in arcs along the river and lanes running out from it.
-// Pure, like the rest of world/: a seed always puts the same city in the same place.
+// Prakashi, a dystopian river city of light after Kashi; six more follow it, one per THEMES entry. A ring road closes
+// each, and inland roads end on the ring in T-junctions as they end on the coast road. Inside: level ground; streets in
+// arcs and lanes running across them; in a river city a crescent river, held by barrages at both ends, with ghats
+// stepping down to it on the city's bank.
+// Pure, like the rest of world/: a seed always puts the same cities in the same places.
 import { rand } from './hash.ts';
 
+/**
+ * What makes one city unlike another, as far as the world goes (how each is drawn is in city.ts, by `id`): the country
+ * it stands in, its size, its river, its streets' curve, and what is built in it (blocks.ts reads the rest).
+ */
+export interface Theme {
+  id: string;
+  name: string;
+  tag: string; // a few words for the map
+  land: 'country' | 'desert' | 'mountains';
+  rings: number[]; // m: the biggest that fits somewhere, else a smaller one
+  tol: number; // m the land may stand above or below the city's level and still be levelled
+  river: boolean;
+  drop: number; // m from the city's ground down to the water
+  arc: number; // m: the radius its avenues curve about (big: a near-straight grid)
+  deck: boolean; // an expressway on stilts over the river
+  old: boolean; // palaces and spires on the riverfront, an old city behind them, broadcast towers
+  towers: number; // tries at a tower downtown
+  tall: number; // floors a tower may have over its fourteen
+  crown: number; // the prop kind on a tower's top (blocks.ts), -1 for none
+  shrine: number; // the prop kind of its street shrines
+  shrines: number; // their share of the built-up cells
+  floors: number; // times an ordinary building's floors
+  tanks: number; // 0–1: black water tanks, wooden water towers, aerials and dishes on the roofs
+  signs: number; // times the neon blade signs
+  roof: number; // a prop kind on some roofs (gardens, solar panels, wind towers, flags), -1 for none
+  roofs: number; // their share of the roofs
+  screens: number; // share of towers with a billboard screen
+  laundry: number; // share of street walls with a line of washing
+  weather: string; // the weather it keeps to, '' for the country's own
+  green: number; // 0–1: trees along its streets and between its buildings
+  water: '' | 'canals' | 'lakes' | 'ice' | 'well'; // what water it has off its river (see `waters`)
+  span: number; // the prop kind strung across its narrow streets (cables, prayer flags), -1 for none
+  spans: number; // their share of the places one could hang
+  canopy: boolean; // solar canopies over its wide streets
+  wall: number; // of the ring's radius: a city wall on that circle, open at every street; 0 for none
+}
+const theme = (t: Partial<Theme> & Pick<Theme, 'id' | 'name' | 'tag'>): Theme => ({
+  land: 'country', rings: [1500, 1300], tol: 60, river: false, drop: 11, arc: 2200, deck: false, old: false, towers: 120, tall: 30, crown: -1, shrine: 6, shrines: 0.01,
+  floors: 1, tanks: 1, signs: 1, roof: -1, roofs: 0, screens: 0, laundry: 0, weather: '', green: 0, water: '', span: -1, spans: 0, canopy: false, wall: 0, ...t,
+});
+// The prop kinds are blocks.ts's (numbers here, as blocks.ts imports this file).
+export const THEMES: Theme[] = [
+  theme({ id: 'prakashi', name: 'Prakashi', tag: 'the city of light', rings: [1800, 1500, 1300], river: true, deck: true, old: true, towers: 160, crown: 5, shrines: 0.02, laundry: 0.12, screens: 0.2, span: 17, spans: 0.5 }),
+  theme({ id: 'indrapuri', name: 'Indrapuri', tag: 'the green capital', rings: [1700, 1400], arc: 3200, towers: 200, tall: 22, crown: 8, shrine: 13, shrines: 0.006, floors: 1.3, tanks: 0.15, signs: 0.2, roof: 8, roofs: 0.55, green: 1, canopy: true }),
+  theme({ id: 'saptadweep', name: 'Saptadweep', tag: 'the monsoon city', river: true, drop: 3, deck: true, towers: 260, tall: 40, crown: 14, floors: 1.6, tanks: 0.7, signs: 2, screens: 0.6, laundry: 0.08, weather: 'rain', water: 'canals', span: 17, spans: 0.15 }),
+  theme({ id: 'gulabgarh', name: 'Gulabgarh', tag: 'the pink solar city', land: 'desert', rings: [1400, 1200], arc: 9000, towers: 40, tall: 6, crown: 7, shrine: 13, shrines: 0.012, floors: 0.75, tanks: 0.3, signs: 0.15, roof: 10, roofs: 0.18, water: 'well', wall: 0.6 }),
+  theme({ id: 'sutanuti', name: 'Sutanuti', tag: 'the city in fog', river: true, deck: true, towers: 60, tall: 10, crown: 7, floors: 0.9, signs: 1.6, laundry: 0.2, weather: 'fog', span: 17, spans: 0.35 }),
+  theme({ id: 'udyanapuri', name: 'Udyanapuri', tag: 'the garden city', rings: [1600, 1300], arc: 5200, towers: 220, tall: 26, crown: 9, shrines: 0.004, floors: 1.2, tanks: 0.2, signs: 0.5, roof: 8, roofs: 0.4, screens: 0.35, green: 0.8, water: 'lakes' }),
+  theme({ id: 'himmarg', name: 'Himmarg', tag: 'the snow road', land: 'mountains', rings: [900, 750], tol: 110, arc: 2600, towers: 0, shrine: 12, shrines: 0.03, floors: 0.55, tanks: 0.1, signs: 0, roof: 11, roofs: 0.5, weather: 'snow', water: 'ice', span: 18, spans: 0.6 }),
+];
+export const themeOf = (c: City) => THEMES.find((t) => t.id === c.kind)!;
+
 export interface City {
+  kind: string; // its theme's id
+  river: boolean; // false: no river; the arc below is only what its avenues curve about, and lies outside the ring
   name: string;
   x: number; // the middle
   z: number;
@@ -29,12 +84,9 @@ export interface Probe {
   base(x: number, z: number): number; // the land's height roads would sit on
 }
 
-const RINGS = [1800, 1500, 1300]; // m: the biggest city that fits somewhere, else a smaller one
-const ARC = 2200;
 const HALF = 140;
 const NEAR = 1 / 3; // of the ring's radius, from the city's middle to the near bank
 export const GHAT = 36; // m of steps from the city's ground down into the river
-const DROP = 11; // m from the city's ground down to the water
 const BED = 4; // m of water over the riverbed
 const SHORE = 90; // m over which the far bank's sand rises to the city's ground
 const CHECK = 450; // m beyond the ring that must be land, and level enough, for a city to fit
@@ -56,46 +108,66 @@ const ss = (a: number, b: number, x: number) => {
 export const wrap = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 
 /**
- * Prakashi for this seed: the first spot, ringing out from the origin, where a whole city fits on land well clear of the
- * coast road, not in the mountains or the desert, and not too steep to level (it levels its own ground, to the land's
- * average there); the biggest city that fits within 40 km, else a smaller one. Null if none does.
+ * The cities of this seed, one per theme, each at the first spot, ringing out from the origin, where the whole of it fits
+ * on land of its kind, well clear of the coast road and of the cities before it, and not too steep to level (it levels
+ * its own ground, to the land's average there); the biggest that fits, else a smaller one. A theme that fits nowhere
+ * within reach is left out.
  */
-export function placeCity(seed: number, p: Probe): City | null {
-  const turn = rand(seed, 0, 0, 90) * Math.PI * 2;
-  for (const ring of RINGS) {
-    for (let dist = 5000; dist <= 40000; dist += 1000) {
-      const n = Math.ceil((2 * Math.PI * dist) / 2000); // spots about 2 km apart round each circle
-      for (let k = 0; k < n; k++) {
-        const t = turn + (k * 2 * Math.PI) / n;
-        const [x, z] = [Math.cos(t) * dist, Math.sin(t) * dist];
-        const level = fit(p, x, z, ring);
-        if (level === null) continue;
-        const toward = rand(seed, k, dist, 91) * Math.PI * 2; // the river's side of the city
-        const off = NEAR * ring + HALF + ARC;
-        const [ox, oz] = [x + Math.cos(toward) * off, z + Math.sin(toward) * off];
-        const reach = ring - BARRAGE;
-        const span = Math.acos((off * off + ARC * ARC - reach * reach) / (2 * off * ARC));
-        const phase = rand(seed, k, dist, 92) * Math.PI * 2;
-        return { name: 'Prakashi', x, z, ring, level, water: level - DROP, ox, oz, arc: ARC, half: HALF, beta: toward + Math.PI, span, phase };
+export function placeCities(seed: number, p: Probe): City[] {
+  const out: City[] = [];
+  THEMES.forEach((t, n) => {
+    const s = n * 1000; // each theme its own rolls; the first keeps Prakashi's
+    const turn = rand(seed, s, 0, 90) * Math.PI * 2;
+    for (const ring of t.rings) {
+      for (let dist = n ? 7000 : 5000; dist <= (n ? 70000 : 40000); dist += 1000) {
+        const count = Math.ceil((2 * Math.PI * dist) / 2000); // spots about 2 km apart round each circle
+        for (let k = 0; k < count; k++) {
+          const a = turn + (k * 2 * Math.PI) / count;
+          const [x, z] = [Math.cos(a) * dist, Math.sin(a) * dist];
+          if (out.some((o) => Math.hypot(o.x - x, o.z - z) < o.ring + ring + 2 * FADE + 2500)) continue;
+          const level = fit(p, x, z, ring, t);
+          if (level === null) continue;
+          const toward = rand(seed, s + k, dist, 91) * Math.PI * 2; // the river's side of the city
+          // With no river the arc passes just outside the ring, and only gives the avenues their curve.
+          const [half, span0] = t.river ? [HALF, -1] : [0, 0];
+          const off = t.river ? NEAR * ring + half + t.arc : ring + 40 + t.arc;
+          const [ox, oz] = [x + Math.cos(toward) * off, z + Math.sin(toward) * off];
+          const reach = ring - BARRAGE;
+          const span = span0 < 0 ? Math.acos((off * off + t.arc * t.arc - reach * reach) / (2 * off * t.arc)) : 0;
+          const phase = rand(seed, s + k, dist, 92) * Math.PI * 2;
+          out.push({ kind: t.id, river: t.river, name: t.name, x, z, ring, level, water: level - t.drop, ox, oz, arc: t.arc, half, beta: toward + Math.PI, span, phase });
+          return;
+        }
       }
     }
-  }
-  return null;
+  });
+  return out;
 }
 
 /** The level a city of radius `ring` at (x, z) would have, or null if it does not fit there. */
-function fit(p: Probe, x: number, z: number, ring: number): number | null {
+function fit(p: Probe, x: number, z: number, ring: number, t: Theme): number | null {
   const heights: number[] = [];
   for (const r of [0, ring / 2, ring, ring + CHECK]) {
     for (let k = 0; k < (r ? 12 : 1); k++) {
       const [sx, sz] = [x + Math.cos((k * Math.PI) / 6) * r, z + Math.sin((k * Math.PI) / 6) * r];
-      if (p.continent(sx, sz) < 0.12 || p.alpine(sx, sz) > 0.25 || p.arid(sx, sz) > 0.35) return null;
+      const [alpine, arid] = [p.alpine(sx, sz), p.arid(sx, sz)];
+      if (p.continent(sx, sz) < 0.12) return null;
+      if (t.land === 'mountains' ? alpine < 0.6 : alpine > 0.25) return null;
+      if (t.land === 'desert' ? arid < 0.6 : arid > 0.35) return null;
       heights.push(p.base(sx, sz));
     }
   }
   const level = heights.reduce((a, b) => a + b, 0) / heights.length;
-  return level >= 15 && heights.every((h) => Math.abs(h - level) <= 60) ? level : null;
+  return level >= 15 && heights.every((h) => Math.abs(h - level) <= t.tol) ? level : null;
 }
+
+/** The city (x, z) is in or near: within `reach` m of its ring. Cities stand kilometres apart, so at most one. */
+export function cityNear(cities: City[], x: number, z: number, reach: number): City | null {
+  for (const c of cities) if (Math.hypot(x - c.x, z - c.z) < c.ring + reach) return c;
+  return null;
+}
+/** As far out as a city changes the land. */
+export const REACH = FADE + 50;
 
 /** + outside the ring, - inside, in units of continentalness (0.03 is 300 m): roads treat the inside as they do the sea. */
 export const cityGap = (c: City, x: number, z: number) => (Math.hypot(x - c.x, z - c.z) - c.ring) * 1e-4;
@@ -111,6 +183,7 @@ const at = { across: 0, past: 0 };
 
 /** Is (x, z) on the river (water at least 1 m deep), where a car would sink? */
 export function inRiver(c: City, x: number, z: number): boolean {
+  if (!c.river) return false;
   riverAt(c, x, z, at);
   return at.past < 0 && at.across > -c.half && at.across < c.half - GHAT + 3;
 }
@@ -124,24 +197,152 @@ export function urban(c: City, x: number, z: number): number {
   const d = Math.hypot(x - c.x, z - c.z);
   if (d >= c.ring) return 0;
   riverAt(c, x, z, at);
-  if (at.across < c.half) return 0;
+  if (c.river && at.across < c.half) return 0;
   const t = Math.atan2(z - c.z, x - c.x);
   const edge = c.ring * (0.84 + 0.07 * Math.sin(3 * t + c.phase) + 0.05 * Math.sin(5 * t + 2.3 * c.phase) + 0.03 * Math.sin(9 * t + 4.1 * c.phase));
-  const old = at.past < 0 ? (1 - ss(250, 600, at.across - c.half)) * (1 - ss(edge - 0.5 * OUTSKIRTS * c.ring, edge, d)) : 0;
+  const old = c.river && at.past < 0 ? (1 - ss(250, 600, at.across - c.half)) * (1 - ss(edge - 0.5 * OUTSKIRTS * c.ring, edge, d)) : 0;
   return Math.max(1 - ss(edge - OUTSKIRTS * c.ring, edge, d), old);
 }
 
 /** 0–1: how far the city has levelled the land at (x, z): all of it within the ring, none FADE m beyond. */
 export const cityFade = (c: City, x: number, z: number) => 1 - ss(c.ring + 40, c.ring + FADE, Math.hypot(x - c.x, z - c.z));
 
-/** The ground at (x, z), given the land's height `h` there: the city's (riverGround) within the ring, back to the land over FADE m beyond it. */
+/** The ground at (x, z), given the land's height `h` there: the city's (its river's channel, its waters' basins) within the ring, back to the land over FADE m beyond it. */
 export function cityGround(c: City, x: number, z: number, h: number): number {
   const k = cityFade(c, x, z);
-  return k > 0 ? h + (riverGround(c, x, z) - h) * k : h;
+  return k > 0 ? h + (riverGround(c, x, z) - basin(c, x, z) - h) * k : h;
+}
+
+/**
+ * The numbers the streets are laid by (roads.ts), which the waters keep clear of: the city's middle from the centre of
+ * its arc, the first avenue's radius (the rest follow every BLOCK m), and the angle between its lanes.
+ */
+export function plan(c: City) {
+  const oc = Math.hypot(c.x - c.ox, c.z - c.oz);
+  return { oc, rho0: c.arc + c.half + FRONT, gap: c.river ? LANES : 130 / oc };
+}
+
+/**
+ * Water in a city off its river: a canal beside a lane, a lake, a frozen lake, a stepwell. A box with rounded corners
+ * in the frame of a line out from the arc's centre: `u` m out along the line, `v` m to its side.
+ */
+export interface Water {
+  kind: 'canal' | 'lake' | 'ice' | 'well';
+  cos: number; // the line's direction
+  sin: number;
+  u: number; // the box's middle
+  v: number;
+  hu: number; // half its length along the line
+  hv: number; // half its width
+  round: number; // radius of its corners
+  bank: number; // m in from its edge over which the ground falls to its bed
+  bed: number; // m its bed lies below the city's level
+  top: number; // m its surface lies below the city's level
+}
+
+const made = new WeakMap<City, Water[]>();
+/** City c's waters: decided from the street plan alone, so the land, the streets, the buildings and the map agree. */
+export function waters(c: City): Water[] {
+  let w = made.get(c);
+  if (!w) made.set(c, (w = makeWaters(c)));
+  return w;
+}
+
+function makeWaters(c: City): Water[] {
+  const t = themeOf(c);
+  if (!t.water) return [];
+  const { oc, rho0, gap } = plan(c);
+  const at = (a: number, rho: number): [number, number] => [c.ox + Math.cos(c.beta + a) * rho, c.oz + Math.sin(c.beta + a) * rho];
+  const out = (a: number, rho: number) => Math.hypot(at(a, rho)[0] - c.x, at(a, rho)[1] - c.z); // m from the city's middle
+  const box = (kind: Water['kind'], a: number, w: Omit<Water, 'kind' | 'cos' | 'sin'>): Water => ({ kind, cos: Math.cos(c.beta + a), sin: Math.sin(c.beta + a), ...w });
+  if (t.water === 'canals') {
+    // Beside every other lane, from behind the riverfront avenue as far out as the city is dense: the lane runs along
+    // the water, towers stand across it, and each avenue crosses on its own causeway (the land is carved to roads).
+    const psi = Math.acos(Math.max(-1, Math.min(1, (oc * oc + rho0 * rho0 - c.ring * c.ring) / (2 * oc * rho0))));
+    const list: Water[] = [];
+    for (let k = -31; k <= 31; k += 2) {
+      const a = k * gap;
+      if (Math.abs(a) > psi - 0.02) continue;
+      const u0 = rho0 + 24;
+      let u1 = u0;
+      while (out(a, u1 + 20) < c.ring - 150 && urban(c, ...at(a + 24 / u1, u1 + 20)) > 0.35) u1 += 20;
+      if (u1 - u0 >= 160) list.push(box('canal', a, { u: (u0 + u1) / 2, v: 24, hu: (u1 - u0) / 2, hv: 12, round: 2, bank: 2.5, bed: t.drop + 2.5, top: t.drop }));
+    }
+    return list;
+  }
+  if (t.water === 'well') {
+    // A stepwell in the middle of a block near the city's middle: a square pit, stepped down to its water.
+    const m = Math.round((oc - rho0) / BLOCK - 0.5);
+    const u = rho0 + (m + 0.5) * BLOCK;
+    return [box('well', 1.5 * gap, { u, v: 0, hu: 26, hv: 26, round: 0, bank: 20, bed: 9, top: 7.5 })];
+  }
+  // Lakes (frozen, up high): each in a strip between two lanes where no avenue crosses, out where the city has thinned
+  // to open land; the longest such stretches, a few strips apart.
+  const [count, least, most] = t.water === 'ice' ? [1, 130, 280] : [3, 200, 420];
+  const reach = Math.floor(Math.asin(Math.min(1, c.ring / oc)) / gap) - 1;
+  const runs: { a: number; u0: number; u1: number; k: number }[] = [];
+  for (let k = -reach; k < reach; k++) {
+    const a = (k + 0.5) * gap;
+    let start = NaN;
+    for (let rho = oc - c.ring; rho <= oc + c.ring + 20; rho += 20) {
+      const free = out(a, rho) < c.ring - 70 && urban(c, ...at(a, rho)) < 0.04;
+      if (free && Number.isNaN(start)) start = rho;
+      if (!free && !Number.isNaN(start)) {
+        if (rho - 20 - start >= least) runs.push({ a, u0: start, u1: rho - 20, k });
+        start = NaN;
+      }
+    }
+  }
+  runs.sort((p, q) => q.u1 - q.u0 - (p.u1 - p.u0));
+  const taken: number[] = [];
+  const lakes: Water[] = [];
+  for (const r of runs) {
+    if (lakes.length >= count || taken.some((k) => Math.abs(k - r.k) < 3)) continue;
+    const hu = Math.min(most, r.u1 - r.u0) / 2;
+    const u = (r.u0 + r.u1) / 2;
+    const hv = (gap * (u - hu)) / 2 - 26; // the lanes either side stand 26 m clear at its narrow end
+    if (hv < 22) continue;
+    taken.push(r.k);
+    lakes.push(box(t.water === 'ice' ? 'ice' : 'lake', r.a, { u, v: 0, hu, hv, round: hv, bank: t.water === 'ice' ? 6 : 12, bed: t.water === 'ice' ? 1.2 : 3, top: t.water === 'ice' ? 0.5 : 0.8 }));
+  }
+  return lakes;
+}
+
+/** m that (x, z) is inside water w's edge; negative outside it. */
+export function within(c: City, w: Water, x: number, z: number): number {
+  const [dx, dz] = [x - c.ox, z - c.oz];
+  const qu = Math.abs(dx * w.cos + dz * w.sin - w.u) - (w.hu - w.round);
+  const qv = Math.abs(dz * w.cos - dx * w.sin - w.v) - (w.hv - w.round);
+  return w.round - Math.hypot(Math.max(qu, 0), Math.max(qv, 0)) - Math.min(Math.max(qu, qv), 0);
+}
+
+/** m the ground lies below the city's level at (x, z) for its waters' basins: a well's falls evenly, in steps; the others' by a bank. */
+function basin(c: City, x: number, z: number): number {
+  let low = 0;
+  for (const w of waters(c)) {
+    const d = within(c, w, x, z);
+    // (A well's ground lies a little under its drawn steps, so the land's coarser grid never pokes through them.)
+    if (d > 0) low = Math.max(low, w.kind === 'well' ? w.bed * Math.min(1, d / w.bank) + Math.min(0.45, d * 0.5) : w.bed * ss(0, w.bank, d));
+  }
+  return low;
+}
+
+/** The water (x, z) is on, a metre or more in from its edge; null on dry land (the river is not one of these). */
+export function waterAt(c: City, x: number, z: number): Water | null {
+  for (const w of waters(c)) if (within(c, w, x, z) > 1) return w;
+  return null;
+}
+
+/** Is a car at (x, z), its middle at height y, under water: in the river, a canal, a lake or a well? (Ice holds it.) */
+export function sunk(c: City, x: number, z: number, y: number): boolean {
+  if (y < c.water - 0.2 && inRiver(c, x, z)) return true;
+  for (const w of waters(c)) if (w.kind !== 'ice' && y < c.level - w.top - 0.2 && within(c, w, x, z) > 0) return true;
+  return false;
 }
 
 /** The city's ground: its level, or the river's channel: ghats down from the city, the bed, shallows, the far bank's sand. */
 function riverGround(c: City, x: number, z: number): number {
+  if (!c.river) return c.level;
   riverAt(c, x, z, at);
   const { across, past } = at;
   if (across > c.half || across < -c.half - SHORE || past > 12) return c.level;
@@ -155,4 +356,3 @@ function riverGround(c: City, x: number, z: number): number {
 }
 
 /** 0–1: how much of the city is at (x, z): 1 inside the ring, fading out over 40 m beyond it. */
-export const cityWeight = (c: City | null, x: number, z: number) => (c ? 1 - ss(c.ring, c.ring + 40, Math.hypot(x - c.x, z - c.z)) : 0);

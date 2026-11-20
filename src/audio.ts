@@ -18,7 +18,13 @@ export function createAudio() {
   let sirenGain: GainNode;
   let rotorGain: GainNode;
   let nitroGain: GainNode;
+  let cricketGain: GainNode;
+  let humGain: GainNode;
+  let radioGain: GainNode;
   let muted = false;
+  let station = -1; // the radio: -1 off, else an index into STATIONS
+  let beat = 0; // the radio's next step and when it sounds
+  let due = 0;
 
   function noise(c: AudioContext, brown: boolean) {
     const buffer = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
@@ -129,13 +135,106 @@ export function createAudio() {
     nitroGain = c.createGain();
     nitroGain.gain.value = 0;
     white.connect(rush).connect(nitroGain).connect(master);
+    // Ambience. Crickets at night: a high tone chirping, in bursts. A city's hum: mains and far traffic.
+    const cricket = c.createOscillator();
+    cricket.frequency.value = 4300;
+    const chirp = c.createGain();
+    chirp.gain.value = 0;
+    const trill = c.createOscillator();
+    trill.type = 'square';
+    trill.frequency.value = 31;
+    const bursts = c.createOscillator();
+    bursts.type = 'square';
+    bursts.frequency.value = 0.9;
+    const burstDepth = c.createGain();
+    burstDepth.gain.value = 0.25;
+    const trillDepth = c.createGain();
+    trillDepth.gain.value = 0.25;
+    trill.connect(trillDepth).connect(chirp.gain);
+    bursts.connect(burstDepth).connect(chirp.gain);
+    cricketGain = c.createGain();
+    cricketGain.gain.value = 0;
+    cricket.connect(chirp).connect(cricketGain).connect(master);
+    for (const o of [cricket, trill, bursts]) o.start();
+    const mains = c.createOscillator();
+    mains.frequency.value = 100;
+    const rumble = c.createBiquadFilter();
+    rumble.type = 'lowpass';
+    rumble.frequency.value = 140;
+    humGain = c.createGain();
+    humGain.gain.value = 0;
+    const mainsLevel = c.createGain();
+    mainsLevel.gain.value = 0.12;
+    mains.connect(mainsLevel).connect(humGain);
+    noise(c, true).connect(rumble).connect(humGain);
+    humGain.connect(master);
+    mains.start();
+    // The radio: notes go through a soft echo.
+    radioGain = c.createGain();
+    radioGain.gain.value = 0.5;
+    const echo = c.createDelay(1);
+    echo.delayTime.value = 0.38;
+    const feedback = c.createGain();
+    feedback.gain.value = 0.35;
+    radioGain.connect(master);
+    radioGain.connect(echo).connect(feedback).connect(echo);
+    feedback.connect(master);
   }
   build();
+
+  // The radio plays itself: each station is a scale, a tempo and a voice; a slow pad under a wandering melody. Notes
+  // are scheduled a little ahead of the clock, a few at a time.
+  const STATIONS = [
+    { name: 'Coast FM', scale: [0, 2, 4, 7, 9], root: 220, step: 0.42, wave: 'triangle' as OscillatorType },
+    { name: 'Night Drive', scale: [0, 3, 5, 7, 10], root: 174.6, step: 0.3, wave: 'sawtooth' as OscillatorType },
+    { name: 'Raga Radio', scale: [0, 1, 4, 5, 7, 8, 11], root: 196, step: 0.5, wave: 'sine' as OscillatorType },
+  ];
+  function note(c: AudioContext, at: number, hz: number, long: number, level: number, wave: OscillatorType) {
+    const o = c.createOscillator();
+    o.type = wave;
+    o.frequency.value = hz;
+    const tone = c.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.frequency.value = 1400;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(level, at + Math.min(0.08, long / 4));
+    g.gain.exponentialRampToValueAtTime(0.0008, at + long);
+    o.connect(tone).connect(g).connect(radioGain);
+    o.start(at);
+    o.stop(at + long + 0.05);
+  }
+  setInterval(() => {
+    if (!ctx || station < 0 || ctx.state !== 'running') return;
+    const s = STATIONS[station];
+    if (due < ctx.currentTime) due = ctx.currentTime + 0.1;
+    while (due < ctx.currentTime + 0.6) {
+      const hz = (degree: number) => s.root * 2 ** ((s.scale[((degree % s.scale.length) + s.scale.length) % s.scale.length] + 12 * Math.floor(degree / s.scale.length)) / 12);
+      // The melody wanders by steps, resting now and then; every sixteenth step a chord changes under it.
+      const walk = Math.round(Math.sin(beat * 0.37) * 3 + Math.sin(beat * 0.11) * 4);
+      if (beat % 2 === 0 ? Math.random() < 0.8 : Math.random() < 0.3) note(ctx, due, hz(walk + s.scale.length), s.step * 2.5, 0.05, s.wave);
+      if (beat % 16 === 0) for (const d of [0, 2, 4]) note(ctx, due, hz(d + (Math.floor(beat / 16) % 4) - s.scale.length), s.step * 17, 0.03, 'sine');
+      beat++;
+      due += s.step;
+    }
+  }, 200);
   const resume = () => void ctx?.resume();
   addEventListener('keydown', resume, { once: true });
   addEventListener('pointerdown', resume, { once: true });
 
   return {
+    /** The radio's next station (after the last, off); its name. */
+    radio(): string {
+      station = station + 1 >= STATIONS.length ? -1 : station + 1;
+      beat = 0;
+      return station < 0 ? 'Radio off' : `Radio: ${STATIONS[station].name}`;
+    },
+    /** Where the car is, each 0–1: `dark` (night, out of town: crickets) and `town` (inside a city: its hum). */
+    ambience(dark: number, town: number) {
+      if (!ctx) return;
+      cricketGain.gain.setTargetAtTime(dark * 0.012, ctx.currentTime, 1.5);
+      humGain.gain.setTargetAtTime(town * 0.22, ctx.currentTime, 1.5);
+    },
     toggle() {
       muted = !muted;
       if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.5, ctx.currentTime, 0.1);

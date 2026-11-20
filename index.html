@@ -2,10 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>puzzlecafe</title>
-    <meta name="description" content="An endless, quiet drive along the coast, in your browser. Day turns to night; stop at a paperboxd café, fill up, keep going." />
-    <link rel="icon" href="data:," />
+    <meta name="description" content="A game parlour in your browser: pick a disk, slide it into the machine. An endless drive through a coast, mountains, a desert and seven cities; a bike brawl racer; sudoku." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Press+Start+2P&family=VT323&family=Yellowtail&display=swap" />
+    <link rel="icon" href="/icons/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+    <meta name="theme-color" content="#0b0d10" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <style>
       :root {
         --ink: #f3efe6;
@@ -17,6 +26,11 @@
         --nitro: #5ec8ff;
         --siren-red: #ff3b30;
         --siren-blue: #2f6bff;
+        --route: #3b82f6;
+        --panel: rgb(12 14 18 / 0.86);
+        --panel-hover: rgb(30 33 40 / 0.92);
+        --hover: rgb(243 239 230 / 0.07);
+        --press: rgb(243 239 230 / 0.13);
         --night: #0b0d10;
         --gap: 14px;
         --round: 14px;
@@ -36,43 +50,167 @@
       .nitro > i { display: block; height: 100%; background: var(--nitro); }
       #wanted { position: fixed; top: 16px; right: 20px; padding: 10px 14px; border-radius: var(--round); background: var(--glass); backdrop-filter: blur(10px); font: 600 22px/1 system-ui, sans-serif; letter-spacing: 2px; font-variant-numeric: tabular-nums; pointer-events: none; animation: siren 0.8s steps(1) infinite; }
       #wanted .dim { color: var(--track); }
+      #laps { position: fixed; top: 70px; right: 20px; padding: 10px 14px; border-radius: var(--round); background: var(--glass); backdrop-filter: blur(10px); font: 600 18px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; }
       #wanted.lost { animation: blink 1s steps(2) infinite; }
       @keyframes siren { 0% { box-shadow: inset 0 -3px 0 var(--siren-red); } 50% { box-shadow: inset 0 -3px 0 var(--siren-blue); } }
       @keyframes blink { 50% { opacity: 0.35; } }
       #garage { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; font: 600 clamp(26px, 3.4vw, 38px) ui-serif, Georgia, serif; text-shadow: 0 2px 14px rgb(0 0 0 / 0.6); pointer-events: none; white-space: nowrap; }
       #garage > .dim:last-child { font: 500 14px system-ui, sans-serif; }
-      body.in-garage :is(#hud, #hint, #help, #wanted, #place) { display: none; }
+      body.in-garage :is(#hud, #hint, #help, #wanted, #laps, #place, #gps, #story) { display: none; }
       .clock { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
       #hint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); font: 500 14px/1.3 system-ui, sans-serif; pointer-events: none; }
       #help { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 4px; font: 13px/1.4 system-ui, sans-serif; pointer-events: none; }
       #help kbd { display: inline-block; min-width: 34px; margin-right: 8px; color: var(--dim); font: 600 12px/1.4 ui-monospace, monospace; }
-      #map { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
-      #travel { position: fixed; right: 16px; top: 12px; display: flex; gap: 8px; }
-      #travel button { font: 600 13px system-ui, sans-serif; color: var(--ink); background: var(--glass); backdrop-filter: blur(10px); border: 1px solid var(--track); border-radius: 999px; padding: 8px 14px; cursor: pointer; }
-      #travel button:hover { background: rgb(12 14 18 / 0.75); }
-      #travel .inks { display: flex; align-items: center; gap: 7px; padding: 0 4px 0 6px; }
-      #travel .inks button { width: 22px; height: 22px; padding: 0; border: 2px solid transparent; border-radius: 3px 3px 7px 3px; rotate: -4deg; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
-      #travel .inks button[aria-pressed='true'] { border-color: #ffffff; rotate: 0deg; }
-      #place { position: fixed; top: 9vh; left: 50%; transform: translateX(-50%); font: 600 clamp(28px, 4vw, 46px) ui-serif, Georgia, serif; letter-spacing: 0.02em; text-shadow: 0 2px 14px rgb(0 0 0 / 0.5); pointer-events: none; opacity: 0; white-space: nowrap; }
+      #mapui { position: fixed; inset: 0; z-index: 3; font: 500 15px/1.4 system-ui, sans-serif; outline: 0; }
+      #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+      #map:active { cursor: grabbing; }
+      #mapui button { font: inherit; color: inherit; cursor: pointer; }
+      #mapui :focus-visible { outline: 2px solid var(--fuel); outline-offset: 2px; }
+      #mapui .side { position: absolute; inset: 0 auto 0 0; width: 320px; display: flex; flex-direction: column; background: var(--panel); backdrop-filter: blur(14px); border-right: 1px solid var(--track); }
+      #mapui .side header { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 6px; }
+      #mapui h2 { margin: 0; font: 600 22px/1.2 ui-serif, Georgia, serif; }
+      #mapui h3 { margin: 0 0 8px; font: 700 11px/1.4 system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+      #mapui .state { margin: 0; padding: 0 20px 14px; font-size: 13px; color: var(--dim); border-bottom: 1px solid var(--track); }
+      #mapui .auto { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px; border: 1px solid var(--track); border-radius: 999px; background: none; font-size: 13px; font-weight: 600; color: var(--dim); transition: background-color 0.15s; }
+      #mapui .auto::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--track); }
+      #mapui .auto[aria-pressed='true'] { color: var(--ink); }
+      #mapui .auto[aria-pressed='true']::before { background: var(--fuel); }
+      #mapui .scroll { flex: 1; overflow-y: auto; display: grid; gap: 22px; align-content: start; padding: 18px 8px 12px; }
+      #mapui section > :is(h3, p, .chips, .inks) { margin-inline: 12px; }
+      #mapui section > p { margin-block: 0; font-size: 13px; color: var(--dim); }
+      #mapui .going p { display: flex; align-items: center; justify-content: space-between; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+      #mapui .rows { list-style: none; margin: 0; padding: 0; }
+      #mapui .row { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: baseline; width: 100%; padding: 9px 12px; border: 0; border-radius: 10px; background: none; text-align: left; transition: background-color 0.15s; }
+      #mapui :is(.row, .chip, .auto, .pop button):hover { background: var(--hover); }
+      #mapui :is(.row, .chip, .auto, .pop button):active { background: var(--press); }
+      #mapui .row .name { font: 600 17px/1.3 ui-serif, Georgia, serif; }
+      #mapui .row .name i { display: inline-block; width: 12px; height: 12px; margin-right: 9px; border-radius: 2px 2px 5px 2px; rotate: -4deg; }
+      #mapui .row .far { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+      #mapui .row .tag { grid-column: 1 / -1; font-size: 13px; color: var(--dim); }
+      #mapui .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+      #mapui :is(.chip, .pop button) { padding: 7px 14px; border: 1px solid var(--track); border-radius: 999px; background: none; font-size: 14px; font-weight: 600; transition: background-color 0.15s; }
+      #mapui .inks { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
+      #mapui .inks button { width: 22px; height: 22px; padding: 0; border: 2px solid transparent; border-radius: 3px 3px 7px 3px; rotate: -4deg; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
+      #mapui .inks button[aria-pressed='true'] { border-color: var(--ink); rotate: 0deg; }
+      #mapui footer { padding: 12px 20px 16px; border-top: 1px solid var(--track); font-size: 13px; color: var(--dim); }
+      #mapui .legend { display: flex; gap: 16px; list-style: none; margin: 0 0 8px; padding: 0; }
+      #mapui .legend li { display: flex; align-items: center; gap: 6px; }
+      #mapui .legend i { display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--ink); border-radius: 50%; color: var(--ink); font: 700 9px system-ui, sans-serif; }
+      #mapui .hint { margin: 0; }
+      #mapui :is(.shut, .drawer, .zoom button) { display: grid; place-items: center; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--track); transition: background-color 0.15s; }
+      #mapui :is(.shut, .drawer, .zoom button):hover { background: var(--panel-hover); }
+      #mapui .shut { position: absolute; top: 16px; right: 16px; width: 40px; height: 40px; border-radius: 50%; font-size: 15px; }
+      #mapui button.drawer { display: none; position: absolute; top: 16px; left: 16px; height: 40px; padding: 0 16px; border-radius: 999px; font-weight: 600; }
+      #mapui .zoom { position: absolute; right: 16px; bottom: 24px; display: grid; }
+      #mapui .zoom button { width: 40px; height: 40px; font-size: 20px; line-height: 1; }
+      #mapui .zoom .in { border-radius: 12px 12px 0 0; }
+      #mapui .zoom .out { border-top: 0; border-radius: 0 0 12px 12px; }
+      #mapui .zoom .home { margin-top: 8px; border-radius: 12px; }
+      #mapui .zoom button:disabled { color: var(--dim); cursor: default; background: var(--panel); }
+      #mapui .pop { position: absolute; left: 0; top: 0; width: max-content; max-width: min(320px, calc(100vw - 24px)); box-sizing: border-box; padding: 14px 16px 16px; border: 1px solid var(--track); border-radius: var(--round); background: var(--panel); backdrop-filter: blur(14px); box-shadow: 0 12px 32px rgb(0 0 0 / 0.35); animation: pop 0.14s ease-out; }
+      @keyframes pop { from { opacity: 0; } }
+      #mapui .pop h3 { margin: 0; font: 600 20px/1.25 ui-serif, Georgia, serif; letter-spacing: 0; text-transform: none; color: var(--ink); }
+      #mapui .pop .note { margin: 2px 0 0; font-size: 13px; color: var(--dim); }
+      #mapui .pop .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+      #mapui .pop .primary { border-color: var(--ink); background: var(--ink); color: var(--night); }
+      #mapui .pop .primary:hover { background: var(--ink); filter: brightness(1.06); }
+      #mapui .pop .danger { color: var(--low); }
+      @media (max-width: 900px) {
+        #mapui .side { z-index: 1; width: min(320px, 86vw); translate: -102% 0; transition: translate 0.22s cubic-bezier(0.22, 1, 0.36, 1); box-shadow: 16px 0 40px rgb(0 0 0 / 0.35); }
+        #mapui.drawer-open .side { translate: 0 0; }
+        #mapui button.drawer { display: grid; }
+      }
+      @media (pointer: coarse) {
+        #mapui :is(.shut, .zoom button) { width: 44px; height: 44px; }
+        #mapui .drawer { height: 44px; }
+        #mapui :is(.chip, .pop button) { padding-block: 11px; }
+        #mapui .inks button { width: 32px; height: 32px; }
+      }
+      @media (prefers-reduced-motion: reduce) { #mapui, #mapui * { transition: none !important; animation: none !important; } }
+      #gps { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(10px); font: 600 15px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; }
+      #gps i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--route); color: #ffffff; font-style: normal; font-size: 15px; }
+      #story { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); width: min(44rem, calc(100% - 32px)); box-sizing: border-box; padding: 12px 16px; border-radius: var(--round); background: rgb(8 10 14 / 0.72); backdrop-filter: blur(10px); font: 500 17px/1.45 system-ui, sans-serif; text-align: center; pointer-events: none; }
+      #story b { display: block; margin-bottom: 3px; color: var(--fuel); font: 700 11px/1.4 system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; }
+      #journal { position: fixed; inset: 0; z-index: 5; overflow: auto; padding: clamp(20px, 5vw, 56px); background: rgb(8 10 14 / 0.9); backdrop-filter: blur(14px); font: 15px/1.5 system-ui, sans-serif; }
+      #journal > * { max-width: 46rem; margin-inline: auto; }
+      #journal h2 { margin-top: 0; font: 700 32px ui-serif, Georgia, serif; }
+      #journal h3 { margin-bottom: 6px; font: 600 20px ui-serif, Georgia, serif; color: var(--fuel); }
+      #journal button { display: block; width: 100%; margin-bottom: 8px; padding: 10px 14px; text-align: left; color: var(--ink); background: var(--glass); border: 1px solid var(--track); border-radius: var(--round); font: inherit; cursor: pointer; }
+      #journal button b { display: block; }
+      #journal button span, #journal p { color: var(--dim); }
+      #touchpad { position: fixed; inset: 0; pointer-events: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+      #touchpad > * { position: absolute; pointer-events: auto; }
+      #touchpad button { color: var(--ink); background: var(--glass); backdrop-filter: blur(10px); border: 1px solid var(--track); font: 600 13px system-ui, sans-serif; touch-action: none; }
+      #touchpad .keys { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); display: flex; gap: 6px; }
+      #touchpad .keys button { min-width: 44px; height: 40px; padding: 0 10px; border-radius: 12px; }
+      #touchpad .steer { left: max(18px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom)); width: 170px; height: 78px; border-radius: 39px; background: var(--glass); border: 1px solid var(--track); touch-action: none; }
+      #touchpad .steer i { position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px; border-radius: 50%; background: rgb(243 239 230 / 0.85); }
+      #touchpad .pedals { right: max(18px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px; }
+      #touchpad .pedals button { width: 76px; height: 76px; border-radius: 50%; }
+      #touchpad .pedals .gas { width: 92px; height: 92px; background: rgb(243 239 230 / 0.8); color: var(--night); }
+      #touchpad .pedals .nitro { width: 56px; height: 56px; color: var(--nitro); }
+      #touchpad .pedals .down { scale: 0.93; filter: brightness(1.4); }
+      body.touch #hud { top: max(10px, env(safe-area-inset-top)); bottom: auto; left: max(12px, env(safe-area-inset-left)); right: auto; align-items: flex-start; }
+      body.touch #hint { bottom: auto; top: 62px; }
+      body.touch #story { bottom: 124px; font-size: 15px; }
+      body.touch #gps { top: 62px; }
+      body.in-garage #touchpad :is(.steer, .pedals) { display: none; }
+      #turn { display: none; position: fixed; left: 50%; top: 40%; z-index: 4; transform: translateX(-50%); padding: 10px 16px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(10px); font: 600 14px system-ui, sans-serif; pointer-events: none; animation: place 7s ease forwards; }
+      @media (orientation: portrait) { body.touch.driving #turn { display: block; } }
       #place.show { animation: place 5s ease forwards; }
       @keyframes place { 0% { opacity: 0; } 12%, 70% { opacity: 1; } 100% { opacity: 0; } }
 
-      #landing { position: fixed; inset: 0; z-index: 10; display: grid; align-items: end; background: var(--night); }
-      #landing .hero { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-      #landing::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgb(8 10 14 / 0.88), rgb(8 10 14 / 0.25) 55%, transparent); }
-      #landing .copy { position: relative; z-index: 1; max-width: 34rem; padding: clamp(24px, 6vw, 72px); }
-      #landing h1 { margin: 0 0 12px; font-size: clamp(40px, 7vw, 72px); font-weight: 700; letter-spacing: -0.03em; }
-      #landing .lede { margin: 0 0 10px; font-size: clamp(18px, 2.4vw, 22px); font-weight: 500; }
-      #landing p { margin: 0 0 22px; line-height: 1.5; color: var(--dim); }
-      #landing button { font: 600 16px system-ui, sans-serif; color: var(--night); background: var(--ink); border: 0; border-radius: 999px; padding: 14px 28px; cursor: pointer; }
-      #landing button:disabled { opacity: 0.7; cursor: progress; }
-      #landing .keys { margin: 18px 0 0; font-size: 13px; }
-      #landing .chase { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; padding: 0; border: 0; }
-      #landing .chase legend { margin-bottom: 8px; padding: 0; font-size: 13px; color: var(--dim); }
-      #landing .chase label { position: relative; padding: 8px 14px; border: 2px solid transparent; border-radius: 999px; background: var(--glass); font-weight: 600; font-size: 14px; cursor: pointer; }
-      #landing .chase label:has(:checked) { border-color: var(--ink); }
-      #landing .chase label:has(:focus-visible) { outline: 2px solid var(--fuel); outline-offset: 2px; }
-      #landing .chase input { position: absolute; opacity: 0; pointer-events: none; }
+      /* The parlour (landing.ts): a 3D room fills the screen; the disks along the bottom are buttons laid over their 3D
+         twins; after the zoom the CRT menu covers everything and asks what that game needs. */
+      #parlour {
+        --tube: #f4ead2; --tube-dim: rgb(244 234 210 / 0.64); --tube-line: rgb(244 234 210 / 0.24); --amber: #ffb454;
+        --crt: #07090c; --veil: rgb(10 8 6 / 0.62); --accent: var(--amber);
+        --pixel: 'Press Start 2P', ui-monospace, Menlo, monospace; --term: 'VT323', ui-monospace, Menlo, monospace;
+        position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #0a0806; color: var(--tube); font: 22px/1.25 var(--term);
+      }
+      #parlour button, #parlour input { font: inherit; color: inherit; }
+      #parlour :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+      #pl-stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #pl-ui { position: absolute; inset: 0; pointer-events: none; padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 14px max(16px, env(safe-area-inset-left)); }
+      #pl-ui > * { pointer-events: auto; }
+      #parlour .top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; transition: opacity 0.3s; }
+      #pl-status { margin: 0; padding: 4px 12px; background: var(--veil); text-transform: uppercase; letter-spacing: 0.06em; }
+      #pl-status b { color: var(--amber); font-weight: 400; }
+      #parlour .switches { display: flex; flex-wrap: wrap; gap: 8px; }
+      #parlour .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+      #parlour .chips legend { float: left; margin-right: 8px; padding: 0; color: var(--tube-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+      #parlour .chips label, #parlour .key { position: relative; padding: 2px 12px; border: 1px solid var(--tube-line); background: var(--veil); text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer; }
+      #parlour .chips input { position: absolute; opacity: 0; pointer-events: none; }
+      #parlour .chips label:hover, #parlour .key:hover { border-color: var(--tube); }
+      #parlour .chips label:has(:checked) { background: var(--accent); border-color: var(--accent); color: var(--crt); }
+      #parlour .chips label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+      #pl-shelf { transition: opacity 0.3s; }
+      #parlour .disk { position: absolute; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+      #parlour .disk:focus-visible { outline-offset: 8px; }
+      #parlour .disk b, #parlour .disk span { position: absolute; left: 50%; translate: -50% 0; white-space: nowrap; text-shadow: 0 2px 6px #000, 0 0 14px #000; }
+      #parlour .disk b { top: calc(100% + 12px); font: 400 clamp(8px, 1.35vw, 12px)/1.2 var(--pixel); text-transform: uppercase; }
+      #parlour .disk span { top: calc(100% + 32px); color: var(--tube-dim); font-size: clamp(16px, 2.2vw, 20px); line-height: 1; }
+      #parlour .disk:is(:hover, :focus-visible) b { color: var(--amber); }
+      #parlour .away, #parlour .away * { opacity: 0; pointer-events: none !important; }
+      #pl-crt { position: absolute; inset: 0; z-index: 3; overflow-y: auto; background: var(--crt); opacity: 0; transition: opacity 0.25s; padding: clamp(20px, 6vh, 64px) max(16px, env(safe-area-inset-right)) clamp(20px, 6vh, 64px) max(16px, env(safe-area-inset-left)); }
+      #pl-crt.on { opacity: 1; }
+      #pl-crt::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / 0.26) 2px 3px), radial-gradient(ellipse at center, transparent 58%, rgb(0 0 0 / 0.6)); }
+      #parlour .tube { display: grid; gap: 22px; max-width: 46rem; margin-inline: auto; font-size: 24px; }
+      #parlour .tube > * { min-width: 0; margin: 0; }
+      #parlour .drive { color: var(--tube-dim); text-transform: uppercase; letter-spacing: 0.08em; }
+      #parlour .tube h1 { font: 400 clamp(22px, 5.6vw, 46px)/1.25 var(--pixel); text-transform: uppercase; text-wrap: balance; color: var(--accent); text-shadow: 0 0 22px color-mix(in srgb, var(--accent) 55%, transparent); }
+      #parlour .blurb { max-width: 36rem; }
+      #pl-options { display: grid; gap: 16px; }
+      #parlour .acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+      #parlour #pl-start { padding: 16px 22px; border: 0; background: var(--accent); color: var(--crt); font: 400 clamp(12px, 2.4vw, 16px)/1 var(--pixel); text-transform: uppercase; cursor: pointer; }
+      #pl-start::before { content: '\25B6\00A0\00A0'; animation: blink 1s steps(2) infinite; }
+      #parlour .key { padding: 10px 18px; }
+      #parlour .keys { color: var(--tube-dim); font-size: 20px; }
+      #parlour .bar { height: 22px; max-width: 30rem; border: 2px solid var(--accent); padding: 3px; }
+      #parlour .bar i { display: block; height: 100%; width: 100%; background: repeating-linear-gradient(to right, var(--accent) 0 10px, transparent 10px 14px); animation: fill 1.3s steps(14) both; }
+      #parlour .bar.wait i { animation: fill 8s steps(40) both; }
+      @keyframes fill { from { width: 0; } }
+      @media (prefers-reduced-motion: reduce) { #parlour * { animation-duration: 0.01s !important; transition: none !important; } }
       @media not (any-pointer: fine) { #help { display: none !important; } } /* keyboard controls mean nothing on a phone */
       @media (max-width: 600px) {
         #hud { left: 12px; right: 12px; bottom: 12px; gap: 8px; }
@@ -86,28 +224,38 @@
     </style>
   </head>
   <body>
-    <main id="landing">
-      <img class="hero" src="/art/coast.jpg" alt="A coupe on an empty coast road at golden hour, a paperboxd café by the sea" />
-      <div class="copy">
-        <h1>puzzlecafe</h1>
-        <p class="lede">An endless, quiet drive along the coast.</p>
-        <p>
-          Day turns to night as you go. Stop for coffee at a paperboxd café, fill up when the tank runs low, and spot
-          stickynotes and thelocalcode along the way.
-        </p>
-        <fieldset class="chase">
-          <legend>Chase mode: police on your tail</legend>
-          <label><input type="radio" name="chase" value="off" checked />Off</label>
-          <label><input type="radio" name="chase" value="easy" />Easy</label>
-          <label><input type="radio" name="chase" value="normal" />Normal</label>
-          <label><input type="radio" name="chase" value="hard" />Hard</label>
-        </fieldset>
-        <button id="start">Start driving</button>
-        <p class="keys">W A S D to drive · Shift nitro · B garage · P chase mode · M map · H all controls</p>
-        <p class="keys">Or start in the <a href="?play&amp;place=country">countryside</a>, the <a href="?play&amp;place=mountains">mountains</a> or the <a href="?play&amp;place=desert">desert</a>.</p>
-        <p class="keys" id="touch" hidden>Made for a computer with a keyboard. On a phone the car drives itself.</p>
+    <main id="parlour">
+      <canvas id="pl-stage" aria-hidden="true"></canvas>
+      <div id="pl-ui">
+        <div class="top" id="pl-top">
+          <p id="pl-status" role="status"><b>puzzlecafe</b> · wheeling the machine in…</p>
+          <div class="switches">
+            <button class="key" id="pl-sound" type="button" aria-pressed="true">Sound on</button>
+          </div>
+        </div>
+        <nav id="pl-shelf" aria-label="Game disks"></nav>
       </div>
+      <section id="pl-crt" hidden>
+        <div class="tube" id="pl-menu">
+          <p class="drive">Disk A: <span id="pl-kind"></span></p>
+          <h1 id="pl-title"></h1>
+          <p class="blurb" id="pl-blurb"></p>
+          <form id="pl-options"></form>
+          <div class="acts">
+            <button id="pl-start" type="submit" form="pl-options">Start</button>
+            <button class="key" id="pl-eject" type="button">&#x23CF; Eject disk</button>
+          </div>
+          <p class="keys" id="pl-keys"></p>
+        </div>
+        <div class="tube" id="pl-loading" hidden>
+          <p class="drive">Loading <span id="pl-loading-kind"></span></p>
+          <h1 id="pl-loading-title"></h1>
+          <div class="bar wait"><i></i></div>
+          <p class="keys" id="pl-loading-note"></p>
+        </div>
+      </section>
     </main>
+    <div id="turn">Turn your phone sideways for a wider road</div>
     <script type="module" src="/src/landing.ts"></script>
   </body>
 </html>

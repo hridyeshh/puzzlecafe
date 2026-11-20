@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHUNK, N } from './chunk.ts';
-import { CROWN, MANDIR } from './blocks.ts';
-import { DAM, inRiver, riverAt, urban } from './cities.ts';
+import { APPROACH, CROWN, DHABA, LAMP, MANDIR, POLE } from './blocks.ts';
+import { DAM, THEMES, inRiver, riverAt, sunk, themeOf, urban, waters, within } from './cities.ts';
 import { COAST_C } from './fields.ts';
 import { GRID } from './nodes.ts';
+import { biomeAt, cityStart } from './places.ts';
 import { ROAD_HALF, RoadIndex } from './roads.ts';
+import { progress, route } from './route.ts';
+import { FRAGMENTS, fragmentAt } from './story.ts';
 import { makeWorld } from './world.ts';
 
 const world = makeWorld(1);
@@ -133,9 +136,11 @@ test('mountain passes climb in hairpins at road grades, with the land rising und
 });
 
 test('Prakashi: one place every time, level, with its river; country roads end on its ring; streets and buildings clear of the river and each other', () => {
-  const c = world.fields.city!;
+  const c = world.fields.cities[0];
   assert.ok(c, 'no city within 30 km');
-  assert.deepEqual(makeWorld(1).fields.city, c);
+  assert.deepEqual(makeWorld(1).fields.cities[0], c);
+  assert.equal(c.kind, 'prakashi');
+  assert.ok(Math.hypot(c.x - 12309, c.z - 17014) < 1, 'Prakashi has moved');
   // Level ground, and the river deep in the middle of its course.
   const P = (a: number, rho: number) => [c.ox + Math.cos(c.beta + a) * rho, c.oz + Math.sin(c.beta + a) * rho] as const;
   assert.ok(Math.abs(world.fields.smooth(...P(0, c.arc + c.half + 40)) - c.level) < 1e-6, 'the riverfront is not level');
@@ -169,7 +174,7 @@ test('Prakashi: one place every time, level, with its river; country roads end o
   }
 
   // Buildings: plenty, on the city's side of the river, clear of the streets; nothing grows in the middle.
-  const blocks = world.buildings!.blocks(c.x - c.ring, c.z - c.ring, c.x + c.ring, c.z + c.ring);
+  const blocks = world.buildings(c).blocks(c.x - c.ring, c.z - c.ring, c.x + c.ring, c.z + c.ring).filter((b) => !b.out);
   assert.ok(blocks.length > 2000, `only ${blocks.length} buildings`);
   const index = new RoadIndex(streets);
   const near = { d: 0, h: 0 };
@@ -179,7 +184,7 @@ test('Prakashi: one place every time, level, with its river; country roads end o
     assert.ok(clear > 2.4, `a building ${clear.toFixed(1)} m into a street at ${b.x}, ${b.z}`);
     assert.ok(riverAt(c, b.x, b.z, at).across > c.half, `a building on the ghats or in the river at ${b.x}, ${b.z}`);
   }
-  const palaces = world.buildings!.palaces();
+  const palaces = world.buildings(c).palaces();
   assert.ok(palaces.length > 10, `only ${palaces.length} palaces on the ghats`);
   for (const p of palaces) assert.ok(riverAt(c, p.x, p.z, at).across > c.half && at.across < c.half + 15 && at.past < 0, `a palace off the riverfront at ${p.x}, ${p.z}`);
   const [cx, cz] = [Math.floor(c.x / CHUNK), Math.floor(c.z / CHUNK)];
@@ -188,14 +193,14 @@ test('Prakashi: one place every time, level, with its river; country roads end o
 });
 
 test('Prakashi thins out over its outskirts to open land, with trees in it; towers carry their spires, mandirs stand in the streets', () => {
-  const c = world.fields.city!;
+  const c = world.fields.cities[0];
   const box = [c.x - c.ring, c.z - c.ring, c.x + c.ring, c.z + c.ring] as const;
-  const blocks = world.buildings!.blocks(...box);
+  const blocks = world.buildings(c).blocks(...box).filter((b) => !b.out);
   const feet = blocks.filter((b) => b.y === 0);
   const density = (lo: number, hi: number) => feet.filter((b) => Math.hypot(b.x - c.x, b.z - c.z) >= lo && Math.hypot(b.x - c.x, b.z - c.z) < hi).length / (hi * hi - lo * lo);
   assert.ok(density(0, c.ring / 2) > 8 * density(0.85 * c.ring, c.ring), 'the city ends in a wall of buildings, not in outskirts');
 
-  const props = world.buildings!.props(...box);
+  const props = world.buildings(c).props(...box);
   const crowns = props.filter((p) => p.kind === CROWN);
   assert.ok(crowns.length > 10, `only ${crowns.length} towers`);
   for (const p of crowns) assert.ok(blocks.some((b) => b.x === p.x && b.z === p.z && Math.abs(b.y + b.h - p.y) < 1e-6), `a spire off its tower at ${p.x}, ${p.z}`);
@@ -211,7 +216,7 @@ test('Prakashi thins out over its outskirts to open land, with trees in it; towe
       const p = world.chunk(cx, cz).plants;
       if (p.length === 0) continue;
       grown++;
-      const near = world.buildings!.blocks(cx * CHUNK - 20, cz * CHUNK - 20, (cx + 1) * CHUNK + 20, (cz + 1) * CHUNK + 20);
+      const near = world.buildings(c).blocks(cx * CHUNK - 20, cz * CHUNK - 20, (cx + 1) * CHUNK + 20, (cz + 1) * CHUNK + 20);
       for (let i = 0; i < p.length; i += 6) {
         const [x, z] = [p[i] + mx, p[i + 2] + mz];
         assert.ok(near.every((b) => Math.hypot(x - b.x, z - b.z) > Math.hypot(b.w, b.d) / 2), `a plant inside a building at ${x}, ${z}`);
@@ -219,4 +224,152 @@ test('Prakashi thins out over its outskirts to open land, with trees in it; towe
     }
   }
   assert.ok(grown > 0, 'nothing grows in the outskirts');
+});
+
+test('every themed city: placed on its kind of land, apart from the others, level, with streets that join the country roads, buildings clear of them, and its landmarks', () => {
+  const cities = world.fields.cities;
+  assert.deepEqual(cities.map((c) => c.kind), THEMES.map((t) => t.id), 'a city is missing on seed 1');
+  for (const c of cities) {
+    const t = themeOf(c);
+    for (const o of cities) if (o !== c) assert.ok(Math.hypot(o.x - c.x, o.z - c.z) > o.ring + c.ring + 3000, `${c.name} is up against ${o.name}`);
+    assert.equal(biomeAt(world.fields, c.x, c.z), t.land === 'country' ? biomeAt(world.fields, c.x, c.z) : t.land, `${c.name} is not in the ${t.land}`);
+    assert.ok(Math.abs(world.heightAt(c.x + 0.6 * c.ring * Math.cos(c.beta), c.z + 0.6 * c.ring * Math.sin(c.beta)) - c.level) < 0.5, `${c.name} is not level`);
+    const { roads } = world.mapData(c.x - c.ring - 600, c.z - c.ring - 600, c.x + c.ring + 600, c.z + c.ring + 600, 16);
+    const streets = roads.filter((r) => r.city);
+    const ends = roads.filter((r) => !r.city && [0, r.x.length - 1].some((k) => Math.abs(Math.hypot(r.x[k] - c.x, r.z[k] - c.z) - c.ring) < 2)).length;
+    assert.ok(streets.length > 100 && ends > 0, `${c.name}: ${streets.length} streets, ${ends} country roads on the ring`);
+    assert.equal(!!streets.find((r) => r.deck), t.river && t.deck, `${c.name}: expressway`);
+    for (const r of streets) {
+      assert.ok(r.x.length >= 2 && r.x.every(Number.isFinite) && r.z.every(Number.isFinite), `${c.name}: a broken street`);
+      for (let k = 0; k < r.x.length; k++) {
+        assert.ok(Math.hypot(r.x[k] - c.x, r.z[k] - c.z) < c.ring + 1 || r.deck, `${c.name}: a street out of the city`);
+        if (!r.deck) assert.ok(!inRiver(c, r.x[k], r.z[k]), `${c.name}: a street in the river`);
+      }
+    }
+    const b = world.buildings(c);
+    const box = [c.x - c.ring, c.z - c.ring, c.x + c.ring, c.z + c.ring] as const;
+    const blocks = b.blocks(...box).filter((k) => !k.out);
+    assert.ok(blocks.length > 1500, `${c.name}: only ${blocks.length} buildings`);
+    const index = new RoadIndex(streets);
+    const near = { d: 0, h: 0 };
+    for (const k of blocks) assert.ok(index.near(k.x, k.z, near).d - ROAD_HALF - Math.hypot(k.w, k.d) / 2 > 2.4, `${c.name}: a building in a street at ${k.x}, ${k.z}`);
+    for (const l of b.landmarks()) {
+      assert.ok(index.near(l.x, l.z, near).d - ROAD_HALF > l.r, `${c.name}: its ${l.kind} stands in a street`);
+      for (const k of blocks) assert.ok(Math.hypot(k.x - l.x, k.z - l.z) > l.free, `${c.name}: a building in the square round its ${l.kind}`);
+      assert.ok(l.free > l.r + 6, `${c.name}: its ${l.kind} has no square round it`);
+    }
+    if (t.shrines > 0.005) assert.ok(b.props(...box).some((p) => p.kind === t.shrine), `${c.name}: no shrines`);
+    assert.ok(cityStart(world, c.kind), `${c.name}: nowhere to start`);
+  }
+  assert.deepEqual(world.buildings(cities[1]).landmarks().map((l) => l.kind), ['dome']);
+});
+
+test('the GPS finds a way by road from the spawn to every city, each hop an existing road, and following it uses it up', () => {
+  const f = world.fields;
+  let reached = 0;
+  for (const c of f.cities) {
+    const path = route(f, start.x, start.z, c.x, c.z);
+    assert.deepEqual(path[path.length - 1], [c.x, c.z]);
+    if (path.length === 1) continue; // across the sea: no road leads there (travel by the map)
+    reached++;
+    for (let k = 0; k + 2 < path.length; k++) assert.ok(Math.hypot(path[k + 1][0] - path[k][0], path[k + 1][1] - path[k][1]) < 2.2 * GRID, `${c.name}: a hop with no road`);
+    const flown = Math.hypot(c.x - start.x, c.z - start.z);
+    const { left } = progress(path, start.x, start.z);
+    assert.ok(left >= flown && left < 4 * flown, `${c.name}: ${Math.round(left)} m by road for ${Math.round(flown)} m`);
+    let rest = path;
+    for (const [x, z] of path) rest = progress(rest, x, z).path;
+    assert.equal(rest.length, 1, 'the route is not used up at its end');
+  }
+  assert.ok(reached >= 5, `roads lead to only ${reached} cities`);
+});
+
+test('each city tells its story by place: the arrival first, then the middle, and the rest only once', () => {
+  for (const c of world.fields.cities) {
+    const heard = new Set<string>();
+    assert.equal(fragmentAt(c, [], c.x + c.ring + 50, c.z, heard), null, 'a story outside the city');
+    const first = fragmentAt(c, [], c.x, c.z, heard)!;
+    assert.equal(first.id, `${c.kind}/arrive`);
+    heard.add(first.id);
+    const next = fragmentAt(c, [], c.x, c.z, heard)!;
+    assert.equal(next.id, `${c.kind}/middle`);
+    heard.add(next.id);
+    assert.equal(fragmentAt(c, [], c.x, c.z, heard), null, 'the same place speaks twice');
+    assert.ok(FRAGMENTS.filter((o) => o.city === c.kind).length >= 4, `${c.name} has little to say`);
+  }
+});
+
+test("the cities' waters lie clear of streets and buildings and are wet; streets have lamps off the asphalt; the roads in have poles, houses and a dhaba, and no café", () => {
+  let [houses, dhabas] = [0, 0];
+  for (const c of world.fields.cities) {
+    const t = themeOf(c);
+    const reach = c.ring + APPROACH;
+    const box = [c.x - reach, c.z - reach, c.x + reach, c.z + reach] as const;
+    const { roads, pois } = world.mapData(...box, 16);
+    const streets = roads.filter((r) => r.city && !r.deck);
+    const blocks = world.buildings(c).blocks(...box);
+    const props = world.buildings(c).props(...box);
+    const pools = waters(c);
+    assert.equal(pools.length > 0, t.water !== '', `${c.name}: waters`);
+    for (const w of pools) {
+      // Its middle, and (a canal's may lie under an avenue's causeway) the lowest ground along it.
+      const at = (du: number): [number, number] => [c.ox + w.cos * (w.u + du) - w.sin * w.v, c.oz + w.sin * (w.u + du) + w.cos * w.v];
+      assert.ok(Math.hypot(at(0)[0] - c.x, at(0)[1] - c.z) < c.ring - w.hv, `${c.name}: a ${w.kind} out of the city`);
+      let low = Infinity;
+      let where = at(0);
+      for (let du = -Math.max(0, w.hu - 30); du <= Math.max(0, w.hu - 30); du += 20) {
+        const h = world.heightAt(...at(du));
+        if (h < low) [low, where] = [h, at(du)];
+      }
+      assert.ok(low < c.level - w.top - 0.4, `${c.name}: its ${w.kind} is dry (${(c.level - low).toFixed(1)} m down)`);
+      assert.equal(sunk(c, ...where, low + 0.77), w.kind !== 'ice', `${c.name}: a car on the bed of its ${w.kind}`);
+      assert.ok(!sunk(c, ...where, c.level + 0.8), `${c.name}: a car over its ${w.kind} is called sunk`);
+      for (const b of blocks) assert.ok(within(c, w, b.x, b.z) < -Math.hypot(b.w, b.d) / 2, `${c.name}: a building in its ${w.kind}`);
+      if (w.kind !== 'canal') for (const r of streets) for (let k = 0; k < r.x.length; k++) assert.ok(within(c, w, r.x[k], r.z[k]) < -14, `${c.name}: a street through its ${w.kind}`);
+    }
+    for (const r of streets) for (const h of r.h) assert.equal(h, c.level, `${c.name}: a street off the level`);
+    const index = new RoadIndex(roads, true);
+    const near = { d: 0, h: 0 };
+    const lamps = props.filter((p) => p.kind === LAMP);
+    assert.ok(lamps.length > 200, `${c.name}: ${lamps.length} street lamps`);
+    for (const p of lamps) assert.ok(index.near(p.x, p.z, near).d - ROAD_HALF > 0.4, `${c.name}: a lamp on the asphalt at ${p.x}, ${p.z}`);
+    if (t.span >= 0) assert.ok(props.some((p) => p.kind === t.span), `${c.name}: nothing strung across its streets`);
+    // A walled city's wall stands clear of every street and has an opening for each it crosses.
+    const { radius, arcs } = world.buildings(c).wall();
+    assert.equal(arcs.length > 8, t.wall > 0, `${c.name}: ${arcs.length} stretches of wall`);
+    for (const [t0, t1] of arcs) {
+      assert.ok(t1 > t0, `${c.name}: a stretch of wall runs backwards`);
+      for (let a = t0; a <= t1; a += 2 / radius) assert.ok(index.near(c.x + Math.cos(a) * radius, c.z + Math.sin(a) * radius, near).d - ROAD_HALF > 2, `${c.name}: its wall across a street`);
+    }
+    if (t.wall) for (const b of blocks.filter((k) => !k.out)) assert.ok(Math.abs(Math.hypot(b.x - c.x, b.z - c.z) - radius) > Math.hypot(b.w, b.d) / 2 + 2, `${c.name}: a building in its wall`);
+    // The roads in.
+    for (const b of blocks.filter((k) => k.out)) {
+      houses++;
+      assert.ok(Math.hypot(b.x - c.x, b.z - c.z) > c.ring + 20, `${c.name}: an approach house inside the ring`);
+      assert.ok(index.near(b.x, b.z, near).d - ROAD_HALF > Math.hypot(b.w, b.d) / 2 + 2, `${c.name}: an approach house on a road`);
+    }
+    assert.ok(props.some((p) => p.kind === POLE), `${c.name}: no power lines on the roads in`);
+    for (const p of props.filter((k) => k.kind === POLE)) assert.ok(p.out && p.s > 10 && p.s < 60, `${c.name}: a pole's wires run ${p.s} m`);
+    dhabas += props.filter((p) => p.kind === DHABA).length;
+    for (const p of pois) assert.ok(Math.hypot(p.x - c.x, p.z - c.z) > c.ring + APPROACH, `${c.name}: a ${p.kind} among its approach houses`);
+  }
+  assert.ok(houses > 30 && dhabas > 0, `${houses} approach houses, ${dhabas} dhabas`);
+});
+
+test('no grid node and no house inside a track\'s ring', () => {
+  const f = world.fields;
+  assert.ok(f.tracks.length > 0);
+  for (const t of f.tracks) {
+    for (let i = Math.floor((t.x - t.ring - 200) / GRID) - 1; i <= Math.floor((t.x + t.ring + 200) / GRID) + 1; i++) {
+      for (let j = Math.floor((t.z - t.ring - 200) / GRID) - 1; j <= Math.floor((t.z + t.ring + 200) / GRID) + 1; j++) {
+        if (!f.nodes.land(i, j)) continue;
+        const [x, z] = f.nodes.nodeAt(i, j);
+        assert.ok(Math.hypot(x - t.x, z - t.z) > t.ring + 200, `${t.id}: a grid node at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+      }
+    }
+    for (const h of world.villages.houses(t.x - t.ring, t.z - t.ring, t.x + t.ring, t.z + t.ring)) {
+      assert.ok(Math.hypot(h.x - t.x, h.z - t.z) > t.ring, `${t.id}: a house at ${h.x.toFixed(0)}, ${h.z.toFixed(0)}`);
+    }
+    assert.equal(f.trackAt(t.x, t.z), t);
+    assert.equal(f.trackAt(t.x + t.ring + 2000, t.z), null);
+  }
 });

@@ -1,6 +1,6 @@
 // Draws map tiles off the main thread: land and sea, then roads, on an OffscreenCanvas. The cafés and stations on a
 // tile go back as points, so the main thread can badge them at a constant size.
-import { riverAt, urban } from './world/cities.ts';
+import { riverAt, urban, waterAt } from './world/cities.ts';
 import { COAST_C, type Sample, smoothstep } from './world/fields.ts';
 import { regionsIn } from './world/places.ts';
 import type { PoiKind } from './world/pois.ts';
@@ -35,6 +35,7 @@ const SNOW = [236, 238, 242];
 const DESERT = [222, 182, 126];
 const PAVING = [150, 140, 128]; // a city
 const RIVER = [26, 34, 44];
+const ICE = [214, 230, 238]; // a frozen lake
 const PAD = 120; // m of roads beyond the tile: strokes run on across its edge, and POIs see junctions out there
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
 
@@ -52,7 +53,7 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
   // heights lets each pixel shade against its neighbours.
   const n = px / 2;
   const s: Sample = { c: 0, smooth: 0, detail: 0, peak: 0, alpine: 0, arid: 0 };
-  const city = world.fields.city;
+  const city = world.fields.cityAt(x0 + size / 2, z0 + size / 2, size); // the one this tile may show
   const river = { across: 0, past: 0 };
   const heights = new Float32Array((n + 1) * (n + 1));
   const colours: number[][] = [];
@@ -68,7 +69,9 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
       // the river dark.
       const [wx, wz] = [x0 + (i - 0.5) * 2 * m, z0 + (j - 0.5) * 2 * m];
       if (city && Math.hypot(wx - city.x, wz - city.z) < city.ring + 20) {
-        if (h < city.water) rgb = RIVER;
+        const water = waterAt(city, wx, wz);
+        if (water) rgb = water.kind === 'ice' ? ICE : RIVER;
+        else if (h < city.water) rgb = RIVER;
         else if (h < city.level - 0.5) rgb = riverAt(city, wx, wz, river).across < 0 ? SAND : PAVING;
         else rgb = mix(rgb, PAVING, smoothstep(0.15, 0.4, urban(city, wx, wz)));
       }
@@ -90,16 +93,16 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
   g.imageSmoothingEnabled = true;
   g.drawImage(small, 0, 0, px, px);
 
-  // Roads: local ones first, then highways (wider, warm yellow), the coast road on top.
+  // Roads: local ones first, then highways (wider, warm yellow), the coast road, race circuits (red) on top.
   const { roads, pois } = world.mapData(x0 - PAD, z0 - PAD, x0 + size + PAD, z0 + size + PAD, step);
   const dpr = px / 256;
   g.lineCap = g.lineJoin = 'round';
-  for (const [tier, colour, width] of [[0, '#eee8da', 2.2], [1, '#f2cf72', 3.4], [2, '#fff6e2', 3.4]] as const) {
+  for (const [tier, colour, width] of [[0, '#eee8da', 2.2], [1, '#f2cf72', 3.4], [2, '#fff6e2', 3.4], [3, '#ff5d6c', 3.4]] as const) {
     g.strokeStyle = colour;
     g.lineWidth = width * dpr;
     g.beginPath();
     for (const r of roads) {
-      if ((r.coast ? 2 : r.half > ROAD_HALF ? 1 : 0) !== tier) continue;
+      if ((r.loop ? 3 : r.coast ? 2 : r.half > ROAD_HALF ? 1 : 0) !== tier) continue;
       r.x.forEach((x, k) => (k ? g.lineTo : g.moveTo).call(g, (x - x0) / m, (r.z[k] - z0) / m));
     }
     g.stroke();

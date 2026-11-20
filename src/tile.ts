@@ -1,7 +1,7 @@
 // A tile is one chunk at one level of detail, built off the main thread from the pure world code.
 import { type TileMesh, terrainMesh } from './terrain.ts';
 import { CHUNK, type Grid, RES, type RoadMesh, type WallMesh, colliderHeights } from './world/chunk.ts';
-import { CROWN, MANDIR } from './world/blocks.ts';
+import { APPROACH, TALL } from './world/blocks.ts';
 import { biomeAt } from './world/places.ts';
 import type { Poi } from './world/pois.ts';
 import type { World } from './world/world.ts';
@@ -61,16 +61,17 @@ function houseRecords(world: World, grid: Grid, cx: number, cz: number, res: num
 
 /** The city buildings standing in chunk (cx, cz) as records for city.ts, on the city's level ground. */
 function blockRecords(world: World, cx: number, cz: number): Float32Array {
-  const level = world.fields.city?.level ?? 0;
-  return Float32Array.from(world.blocks(cx, cz).flatMap((b) => [b.x - (cx + 0.5) * CHUNK, level + b.y, b.z - (cz + 0.5) * CHUNK, b.yaw, b.w, b.h, b.d, b.style]));
+  const level = world.fields.cityAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, APPROACH + CHUNK)?.level ?? 0;
+  // What stands outside the ring (houses on the roads in) stands on the land there, not the city's level.
+  return Float32Array.from(world.blocks(cx, cz).flatMap((b) => [b.x - (cx + 0.5) * CHUNK, (b.out ? world.heightAt(b.x, b.z) : level) + b.y, b.z - (cz + 0.5) * CHUNK, b.yaw, b.w, b.h, b.d, b.style]));
 }
 
 /** The city's props in chunk (cx, cz) as records for city.ts; beyond the nearest tiles only what stands over the roofs
  * (crowns, mandirs). */
 function propRecords(world: World, cx: number, cz: number, far: boolean): Float32Array {
-  const level = world.fields.city?.level ?? 0;
-  const props = world.props(cx, cz).filter((p) => !far || p.kind === CROWN || p.kind === MANDIR);
-  return Float32Array.from(props.flatMap((p) => [p.x - (cx + 0.5) * CHUNK, level + p.y, p.z - (cz + 0.5) * CHUNK, p.yaw, p.s, p.kind]));
+  const level = world.fields.cityAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, APPROACH + CHUNK)?.level ?? 0;
+  const props = world.props(cx, cz).filter((p) => !far || TALL.includes(p.kind));
+  return Float32Array.from(props.flatMap((p) => [p.x - (cx + 0.5) * CHUNK, (p.out ? world.heightAt(p.x, p.z) : level) + p.y, p.z - (cz + 0.5) * CHUNK, p.yaw, p.s, p.kind]));
 }
 
 export function buildTile(world: World, cx: number, cz: number, lod: number): Tile {

@@ -1,0 +1,14 @@
+{
+  "name": "puzzlecafe",
+  "short_name": "puzzlecafe",
+  "description": "An endless, quiet drive: a coast, mountains, a desert, and seven cities.",
+  "start_url": "/?play&continue",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

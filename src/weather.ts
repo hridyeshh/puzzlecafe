@@ -51,6 +51,7 @@ export function createWeather(scene: THREE.Scene, start: string | null, season: 
   if (year === 0 && season !== 'spring') year = 1;
   let kind: Kind = (KINDS as string[]).includes(start ?? '') ? (start as Kind) : 'clear';
   let left = SPELL;
+  let held = ''; // the weather the city the car is in keeps to
   // Start already in it, rather than fading in.
   [cover.value, wet.value, snow.value, mist.value] = [LOOK[kind].cover, LOOK[kind].wet, LOOK[kind].snow, LOOK[kind].mist];
   snowCover.value = kind === 'snow' ? 0.8 : 0;
@@ -111,8 +112,14 @@ export function createWeather(scene: THREE.Scene, start: string | null, season: 
     /**
      * Advance by dt seconds (`hours` of game time) where the car is (`biome`, `height` m): fade toward the weather,
      * draw the next in time, and move the year on a season a game day; each season blends into the next over its last third.
+     * `keep`: the weather a city keeps to (Saptadweep's rain, Sutanuti's fog): it sets in on arriving, and four spells
+     * in five are it again.
      */
-    update(dt: number, hours: number, biome: Biome, height: number) {
+    update(dt: number, hours: number, biome: Biome, height: number, keep = '') {
+      if (keep !== held) {
+        held = keep;
+        if ((KINDS as string[]).includes(keep)) set(keep as Kind);
+      }
       year = (year + hours / 24) % 4;
       const now = Math.floor(year);
       const blend = THREE.MathUtils.smoothstep(year - now, 0.67, 1);
@@ -125,7 +132,8 @@ export function createWeather(scene: THREE.Scene, start: string | null, season: 
         const odds = ODDS[biome === 'sea' ? 'coast' : biome];
         let roll = Math.random();
         const pick = odds.find(([, p]) => (roll -= p) < 0)?.[0] ?? 'clear';
-        set(pick === 'snow' && height < 300 ? 'rain' : pick);
+        if ((KINDS as string[]).includes(held) && Math.random() < 0.8) set(held as Kind);
+        else set(pick === 'snow' && height < 300 ? 'rain' : pick);
       }
       const target = LOOK[kind];
       const k = Math.min(1, (dt / FADE) * 3);

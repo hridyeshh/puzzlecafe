@@ -1,5 +1,6 @@
 // The world: pure functions of a seed. Areas around chunks are cached; chunks are built on demand.
-import { MANDIR, MANDIR_FOOT, makeBlocks } from './blocks.ts';
+import { APPROACH, type Blocks, FOOT, makeBlocks } from './blocks.ts';
+import type { City } from './cities.ts';
 import { type Area, CHUNK, buildChunk, farAt, latticeDist, sampleGrid, shape } from './chunk.ts';
 import { COAST_C, type Sample, makeFields } from './fields.ts';
 import { placePois } from './pois.ts';
@@ -43,17 +44,30 @@ export function makeWorld(seed: number) {
   }
 
   const villages = makeVillages(fields, area, heightAt);
-  // The city's buildings, spires and towers, made the first time a tile near it asks.
-  const c = fields.city;
-  const buildings = c ? makeBlocks(seed, c, () => roads.grid(c.x - c.ring - 20, c.z - c.ring - 20, c.x + c.ring + 20, c.z + c.ring + 20).roads.filter((r) => r.city)) : null;
+  // Each city's buildings, spires and towers, made the first time a tile near it asks.
+  const built0 = new Map<City, Blocks>(
+    fields.cities.map((c, n) => [c, makeBlocks(seed + n * 7919, c, () => roads.grid(c.x - c.ring - APPROACH, c.z - c.ring - APPROACH, c.x + c.ring + APPROACH, c.z + c.ring + APPROACH).roads)]),
+  );
+  /** The buildings of city `c`. */
+  const buildings = (c: City) => built0.get(c)!;
+  /** Those of the city, if any, that chunk-sized box [x0, x1) × [z0, z1) may touch. */
+  const blocksIn = (x0: number, z0: number, x1: number, z1: number) => {
+    const c = fields.cityAt((x0 + x1) / 2, (z0 + z1) / 2, APPROACH + CHUNK);
+    return c ? buildings(c) : null;
+  };
   /** Houses whose middles are in chunk (cx, cz), widened by `margin` m. */
   const houses = (cx: number, cz: number, margin = 0) =>
     villages.houses(cx * CHUNK - margin, cz * CHUNK - margin, (cx + 1) * CHUNK + margin, (cz + 1) * CHUNK + margin);
   /** What plants keep clear of in chunk (cx, cz) and 20 m around: houses, the city's buildings and its mandirs. */
   const built = (cx: number, cz: number) => {
     const box = [cx * CHUNK - 20, cz * CHUNK - 20, (cx + 1) * CHUNK + 20, (cz + 1) * CHUNK + 20] as const;
-    const mandirs = (buildings?.props(...box) ?? []).filter((p) => p.kind === MANDIR).map((p) => ({ x: p.x, z: p.z, w: 2 * MANDIR_FOOT * p.s, d: 2 * MANDIR_FOOT * p.s }));
-    return [...villages.houses(...box), ...(buildings?.blocks(...box) ?? []), ...mandirs];
+    const b = blocksIn(...box);
+    const shrines = (b?.props(...box) ?? []).filter((p) => p.kind in FOOT).map((p) => ({ x: p.x, z: p.z, w: 2 * FOOT[p.kind] * p.s, d: 2 * FOOT[p.kind] * p.s }));
+    // A landmark's own footprint, as a square whose half-diagonal is its radius.
+    const marks = (b?.landmarks() ?? [])
+      .filter((l) => l.x > box[0] - l.r && l.x < box[2] + l.r && l.z > box[1] - l.r && l.z < box[3] + l.r)
+      .map((l) => ({ x: l.x, z: l.z, w: l.r * Math.SQRT2, d: l.r * Math.SQRT2 }));
+    return [...villages.houses(...box), ...(b?.blocks(...box) ?? []), ...shrines, ...marks];
   };
 
   /** The right lane of the coast road nearest the origin, heading with the sea on the right. */
@@ -114,10 +128,12 @@ export function makeWorld(seed: number) {
     villages,
     houses,
     buildings,
+    /** The road between two neighbouring grid nodes, as points (see roads.ts). */
+    roadBetween: roads.between,
     /** City buildings whose middles are in chunk (cx, cz). */
-    blocks: (cx: number, cz: number) => buildings?.blocks(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK) ?? [],
+    blocks: (cx: number, cz: number) => blocksIn(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK)?.blocks(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK) ?? [],
     /** The city's props (rooftop tanks, signs, crowns, mandirs) whose middles are in chunk (cx, cz). */
-    props: (cx: number, cz: number) => buildings?.props(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK) ?? [],
+    props: (cx: number, cz: number) => blocksIn(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK)?.props(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK) ?? [],
     chunk: (cx: number, cz: number) => buildChunk(fields, area(cx, cz), cx, cz, built(cx, cz)), // plants keep clear of buildings
     /** Chunk (cx, cz) sampled at `res` cells a side for distant tiles; roads carve it only when `roads` is set. */
     grid: (cx: number, cz: number, res: number, roads: boolean) => sampleGrid(fields, roads ? area(cx, cz) : null, cx, cz, res),

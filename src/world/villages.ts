@@ -54,7 +54,7 @@ export function makeVillages(f: Fields, area: (cx: number, cz: number) => Area, 
       const z = (j + 0.15 + 0.7 * rand(seed, i, j, 62 + 2 * k)) * CELL;
       const c = f.continent(x, z);
       if (c < 0.07 || f.alpine(x, z) > 0.3 || f.arid(x, z) > 0.3) continue;
-      if (f.city && Math.hypot(x - f.city.x, z - f.city.z) < f.city.ring + 400) continue; // not up against a city
+      if (f.cityAt(x, z, 400) || f.trackAt(x, z, 400)) continue; // not up against a city or a track
       let around = 0;
       for (let a = 0; a < 4; a++) around += land(x + Math.cos(a * 1.57) * 140, z + Math.sin(a * 1.57) * 140) / 4;
       const score = land(x, z) - around + 25 * (1 - smoothstep(0.07, 0.3, c));

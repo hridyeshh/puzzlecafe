@@ -10,6 +10,11 @@ const CONTROLS = [
   ['B', 'garage'],
   ['P', 'chase mode'],
   ['C', 'camera'],
+  ['E', 'radio'],
+  ['K', 'story subtitles on/off'],
+  ['J', 'journal'],
+  ['L', 'copy a link to here'],
+  ['[ ]', 'autodrive: next turn left, right'],
   ['T', 'skip an hour'],
   ['N', 'next weather'],
   ['G', 'next season'],
@@ -19,7 +24,8 @@ const CONTROLS = [
   ['H', 'this card'],
 ];
 
-export function createHud() {
+/** The HUD; `controls` is the card of keys H shows (the drive's by default; a race has its own). */
+export function createHud(controls: string[][] = CONTROLS) {
   const root = document.body.appendChild(document.createElement('div'));
   root.id = 'hud';
   root.innerHTML =
@@ -33,10 +39,18 @@ export function createHud() {
   const stars = document.body.appendChild(document.createElement('div'));
   stars.id = 'wanted';
   stars.hidden = true;
+  const laps = document.body.appendChild(document.createElement('div'));
+  laps.id = 'laps';
+  laps.hidden = true;
+  const gps = document.body.appendChild(document.createElement('div'));
+  gps.id = 'gps';
+  gps.hidden = true;
+  gps.innerHTML = '<i>↑</i><span></span>';
+  const [needle, far] = [gps.firstElementChild as HTMLElement, gps.lastElementChild as HTMLElement];
   let shown = '';
   const help = document.body.appendChild(document.createElement('div'));
   help.id = 'help';
-  help.innerHTML = CONTROLS.map(([key, what]) => `<div><kbd>${key}</kbd>${what}</div>`).join('');
+  help.innerHTML = controls.map(([key, what]) => `<div><kbd>${key}</kbd>${what}</div>`).join('');
   setTimeout(() => (help.hidden = true), 12_000);
   addEventListener('keydown', (e) => {
     if (e.code === 'KeyH' && !e.repeat) help.hidden = !help.hidden;
@@ -66,6 +80,21 @@ export function createHud() {
       const text = `${'★'.repeat(heat)}<span class="dim">${'★'.repeat(5 - heat)}</span> ${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
       if (text !== shown) stars.innerHTML = shown = text;
       stars.classList.toggle('lost', lost);
+    },
+    /** On a race track: seconds into the lap under way and the best lap there (null for none); a null lap hides it. */
+    laps(lap: number | null, best: number | null) {
+      laps.hidden = lap === null;
+      if (lap === null) return;
+      const time = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+      const text = `Lap ${time(lap)}${best === null ? '' : ` · Best ${time(best)}`}`;
+      if (laps.textContent !== text) laps.textContent = text;
+    },
+    /** The GPS: `m` metres by road to go and the bearing of the next turn (radians, + to the right of the nose); null hides it. */
+    gps(m: number | null, bearing = 0) {
+      gps.hidden = m === null;
+      if (m === null) return;
+      needle.style.rotate = `${bearing}rad`;
+      far.textContent = m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`;
     },
     /** The name of the region the car has just entered, shown for a few seconds. */
     place(name: string) {

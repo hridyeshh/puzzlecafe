@@ -10,7 +10,6 @@ import {
   linearDepth,
   max,
   mix,
-  mx_noise_float,
   positionLocal,
   positionWorld,
   sin,
@@ -18,9 +17,11 @@ import {
   time,
   transformNormalToView,
   uniform,
+  vec2,
   vec3,
   viewportLinearDepth,
 } from 'three/tsl';
+import { noise2 } from './noise.ts';
 
 const SIZE = 6000; // m across; fog hides the edge long before
 const SEGMENTS = 192;
@@ -75,7 +76,8 @@ export function createOcean(environment?: THREE.Node) {
   const depth = viewportLinearDepth.sub(linearDepth()).mul(cameraFar.sub(cameraNear));
   // Foam where the water thins at the shore, and surf lines that roll in toward the beach.
   const surf = smoothstep(0.72, 1, sin(depth.mul(2.2).sub(time.mul(1.3)))).mul(smoothstep(3.5, 0.6, depth));
-  const churn = mx_noise_float(vec3(xz.mul(0.35), time.mul(0.6))).mul(0.5).add(0.5);
+  // Two layers sliding past each other, so the foam churns rather than drifts.
+  const churn = noise2(xz.mul(0.35).add(vec2(time.mul(0.5), time.mul(-0.3)))).add(noise2(xz.mul(0.47).add(vec2(time.mul(-0.3), time.mul(-0.4))))).mul(0.3).add(0.5);
   const foam = max(smoothstep(1.2, 0, depth), surf.mul(0.8)).mul(churn);
   // Turquoise over sand, deepening to blue offshore, as in the concept art.
   const water = mix(mix(color(0x3cb9ba), color(0x1a7d9e), smoothstep(0, 5, depth)), color(0x0b3f6e), smoothstep(5, 16, depth));

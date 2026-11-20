@@ -1,21 +1,49 @@
-// The map (M): sea, land, roads, paperboxd cafés and petrol stations, and your pins. Workers draw it in tiles that are
-// kept as bitmaps, so dragging and zooming only move pictures around. Drag pans; the wheel zooms about the pointer.
-// Pins are stickynotes sticky notes in its four highlighter colours: click a road to pin it, click a pin to drive there,
-// right-click (or ctrl-click) to take it off. They are kept in this browser.
+// The map (M): sea, land, roads, paperboxd cafés and petrol stations, the cities, your pins and the GPS's route. Workers
+// draw it in tiles that are kept as bitmaps, so dragging and zooming only move pictures around.
+// Around it: a panel of places on the left (the cities, the nearest of each kind of country, your pins; a drawer on a
+// narrow screen), zoom and back-to-the-car buttons, and a card for the point last clicked with what can be done there:
+// route to it, jump to it, pin it. Drag pans; the wheel, a pinch, + and - zoom; the arrows pan; 0 goes back to the car.
+// Pins are stickynotes sticky notes in its four highlighter colours, kept in this browser.
+// While the map is up the drive waits, unless autodrive is on: then the car's marker moves along (see main.ts).
 import type { MapJob, MapTile } from './mapworker.ts';
-import { BIOMES, type Biome, roadNear } from './world/places.ts';
+import { themeOf } from './world/cities.ts';
+import { circuit, trackStart } from './world/tracks.ts';
+import { BIOMES, type Biome, biomeAt, findPlace, regionAt, roadNear } from './world/places.ts';
 import type { World } from './world/world.ts';
 
-const TRAVEL: Record<Exclude<Biome, 'sea'>, string> = { coast: 'Coast', country: 'Countryside', mountains: 'Mountains', desert: 'Desert' };
+const COUNTRY: Record<Exclude<Biome, 'sea'>, string> = { coast: 'Coast', country: 'Countryside', mountains: 'Mountains', desert: 'Desert' };
 
 const ZOOMS = [3, 6, 12, 24, 48]; // metres per screen pixel; each level doubles, so a coarser tile can stand in
 const TILE = 256; // screen pixels a side
-const KEEP = 120; // tiles kept, up to 1 MB each on a high-density screen
+const KEEP = matchMedia('(any-pointer: fine)').matches ? 120 : 40; // tiles kept, up to 1 MB each on a high-density screen; fewer on a phone
 const SEA = '#4a8ca0';
+const HALO = 'rgba(12, 14, 18, 0.72)'; // behind whatever is written or drawn over the map
+const CITY = '#ffe2a8'; // the cities' names: lamplight
 // The stickynotes extension's highlighter swatches.
 const INKS = { yellow: '#f2d14b', pink: '#ef8fb7', blue: '#86b6ea', green: '#93cf8c' };
 type Ink = keyof typeof INKS;
-type Pin = { x: number; z: number; yaw: number; ink: Ink };
+type Road = { x: number; z: number; yaw: number }; // a spot in a road's right lane, facing along it
+type Pin = Road & { ink: Ink };
+
+/** A point picked on the map: what to call it, and what can be done there. */
+interface Pick {
+  x: number;
+  z: number;
+  title: string;
+  note: string;
+  road: Road | null; // the road there, to route to, jump to and pin; none in the sea or far from any road
+  place?: string; // jumping there starts at this place (a city's own start) rather than on that road
+  pin?: Pin; // it is this pin
+}
+
+export interface MapActions {
+  /** Start the drive again elsewhere: `place=<city>` or `at=x,z,yaw`. */
+  travel(where: string): void;
+  /** Set the GPS's destination, or clear it. */
+  routeTo(to: { x: number; z: number } | null): void;
+  /** Switch autodrive on or off. */
+  toggleAuto(): void;
+}
 
 /** localStorage, which can be missing or full (private windows): then pins last the visit. */
 function load<T>(key: string, fallback: T): T {
@@ -33,62 +61,275 @@ function save(key: string, value: unknown) {
   }
 }
 
-/** Map badges by place kind: fill and label. */
-const BADGES = { cafe: ['#111111', 'pb'], bookstore: ['#2f5d46', 'bk'], station: ['#1f8a83', 'F'] } as const;
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text) e.textContent = text;
+  if (e instanceof HTMLButtonElement) e.type = 'button';
+  return e;
+}
 
-/**
- * `travel` starts the drive again elsewhere, given as `place=<biome>` (the nearest road in that kind of country: the
- * buttons along the top of the map) or `at=x,z,yaw` (a pin).
- */
-export function createMap(world: World, travel: (where: string) => void) {
-  const canvas = document.body.appendChild(document.createElement('canvas'));
-  canvas.id = 'map';
-  canvas.hidden = true;
-  const bar = document.body.appendChild(document.createElement('div'));
-  bar.id = 'travel';
-  bar.hidden = true;
-  for (const biome of BIOMES) {
-    const b = bar.appendChild(document.createElement('button'));
-    b.textContent = TRAVEL[biome];
-    b.title = `Go to the nearest ${TRAVEL[biome].toLowerCase()}`;
-    b.addEventListener('click', () => travel(`place=${biome}`));
+/** A distance in words: 850 m, 3.2 km, 21 km. */
+const span = (m: number) => (m < 950 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : m < 9950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** Map badges by place kind: fill, letters, and what the legend calls it. */
+const BADGES = { cafe: ['#15171c', 'pb', 'café'], bookstore: ['#2f5d46', 'bk', 'books'], station: ['#1f8a83', 'F', 'fuel'], track: ['#d62828', 'RT', 'track'] } as const;
+
+export function createMap(world: World, actions: MapActions) {
+  // The interface's own colours (index.html), for what is drawn on the canvas.
+  const token = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  const [INK, ROUTE, ACCENT, CAR] = [token('--ink', '#f3efe6'), token('--route', '#3b82f6'), token('--fuel', '#e9c46a'), token('--low', '#e76f51')];
+  const coarse = matchMedia('(pointer: coarse)').matches;
+
+  const root = document.body.appendChild(el('div'));
+  root.id = 'mapui';
+  root.hidden = true;
+  root.tabIndex = -1;
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-label', 'Map');
+  root.innerHTML =
+    '<canvas id="map" role="img" aria-label="The world around you: roads, cities, cafés, fuel and your pins"></canvas>' +
+    '<aside class="side" aria-label="Places">' +
+    '<header><h2>Map</h2><button type="button" class="auto" aria-pressed="false" title="Autodrive (Q)">Autodrive</button></header>' +
+    '<p class="state"></p>' +
+    '<div class="scroll">' +
+    '<section class="going" hidden><h3>Route</h3><p><span class="left"></span><button type="button" class="chip clear">Clear</button></p></section>' +
+    '<section><h3>Cities</h3><ul class="rows cities"></ul></section>' +
+    '<section><h3>Tracks</h3><ul class="rows tracks"></ul></section>' +
+    '<section><h3>Nearest</h3><div class="chips"></div></section>' +
+    '<section><h3>Your pins</h3><div class="inks" role="group" aria-label="Colour of new pins"></div><ul class="rows pins"></ul><p class="empty"></p></section>' +
+    '</div>' +
+    '<footer><ul class="legend"></ul><p class="hint"></p></footer>' +
+    '</aside>' +
+    '<button type="button" class="drawer" aria-expanded="false">Places</button>' +
+    '<button type="button" class="shut" aria-label="Close the map" title="Close (M)">✕</button>' +
+    '<div class="zoom"><button type="button" class="in" aria-label="Zoom in" title="Zoom in (+)">+</button><button type="button" class="out" aria-label="Zoom out" title="Zoom out (-)">−</button>' +
+    '<button type="button" class="home" aria-label="Back to the car" title="Back to the car (0)"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/><path d="M10 1v3.5M10 15.5V19M1 10h3.5M15.5 10H19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>' +
+    '<div class="pop" hidden><h3></h3><p class="note"></p><div class="acts"></div></div>';
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector(selector) as T;
+  const canvas = $<HTMLCanvasElement>('#map');
+  const side = $('.side');
+  const pop = $('.pop');
+  $('.hint').textContent = coarse ? 'Tap the map to route, jump or pin there. Drag to move, pinch to zoom.' : 'Click the map to route, jump or pin there. Drag to move, scroll to zoom.';
+  $('.empty').textContent = `No pins yet. ${coarse ? 'Tap' : 'Click'} a road, then Pin it, to keep a spot you love.`;
+  for (const [fill, letters, name] of Object.values(BADGES)) {
+    const item = $('.legend').appendChild(el('li'));
+    item.appendChild(el('i', '', letters)).style.background = fill;
+    item.append(name);
   }
-  const city = world.fields.city;
-  if (city) {
-    const b = bar.appendChild(document.createElement('button'));
-    b.textContent = city.name;
-    b.title = `Go to ${city.name}, the city of light`;
-    b.addEventListener('click', () => travel('place=city'));
-  }
+
   const pins = load<Pin[]>('puzzlecafe.pins', []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.yaw) && p.ink in INKS);
   let ink = load<Ink>('puzzlecafe.ink', 'yellow');
   if (!(ink in INKS)) ink = 'yellow';
-  const swatches = bar.appendChild(document.createElement('div'));
-  swatches.className = 'inks';
-  for (const [name, hex] of Object.entries(INKS)) {
-    const b = swatches.appendChild(document.createElement('button'));
-    b.style.background = hex;
-    b.title = `Pin roads in ${name}`;
-    b.setAttribute('aria-label', `${name} pins`);
-    b.setAttribute('aria-pressed', String(name === ink));
-    b.addEventListener('click', () => {
-      ink = name as Ink;
-      save('puzzlecafe.ink', ink);
-      for (const s of swatches.children) s.setAttribute('aria-pressed', String(s === b));
-      draw();
-    });
-  }
   const g = canvas.getContext('2d')!;
   const tiles = new Map<string, MapTile>(); // least recently drawn first
   const asked = new Set<string>();
   const idle: Worker[] = [];
   let hired = false;
   let zoom = 1;
-  let cx = 0; // world point at the centre of the screen
+  let cx = 0; // world point at the middle of the map that shows
   let cz = 0;
   let car = { x: 0, z: 0, yaw: 0 };
-  let drag: { x: number; y: number; cx: number; cz: number } | null = null;
-  let wheel = 0;
+  let auto = false;
+  let path: [number, number][] = []; // the GPS's route, as drawn: along the roads
+  let picked: Pick | null = null;
+  let listed = { x: NaN, z: NaN }; // where the car was when the panel's distances were last written
+
+  // The panel is docked over the map's left on a wide screen, and a drawer on a narrow one.
+  const wide = matchMedia('(min-width: 901px)');
+  /** Screen px the docked panel covers. */
+  const inset = () => (wide.matches ? side.offsetWidth : 0);
+  /** The middle of the map that shows, in screen px. */
+  const mid = (): [number, number] => [(innerWidth + inset()) / 2, innerHeight / 2];
+  const toWorld = (sx: number, sy: number): [number, number] => [cx + (sx - mid()[0]) * ZOOMS[zoom], cz + (sy - mid()[1]) * ZOOMS[zoom]];
+  const toScreen = (x: number, z: number): [number, number] => [mid()[0] + (x - cx) / ZOOMS[zoom], mid()[1] + (z - cz) / ZOOMS[zoom]];
+  const far = (x: number, z: number) => span(Math.hypot(x - car.x, z - car.z));
+  const nameAt = (x: number, z: number) => regionAt(world.fields, x, z).name;
+
+  function drawer(open: boolean) {
+    root.classList.toggle('drawer-open', open);
+    side.inert = !wide.matches && !open; // off screen: out of the tab order too
+    $('.drawer').setAttribute('aria-expanded', String(open));
+  }
+  $('.drawer').addEventListener('click', () => drawer(!root.classList.contains('drawer-open')));
+  wide.addEventListener('change', () => {
+    drawer(false);
+    draw();
+  });
+
+  // ---------- the panel
+
+  /** A row of the panel: a name, a line under it, how far it is; `swatch`: a sticky note's colour before the name. */
+  function row(name: string, tag: string, onClick: () => void, swatch = '') {
+    const li = el('li');
+    const b = li.appendChild(el('button', 'row'));
+    const title = b.appendChild(el('span', 'name', name));
+    if (swatch) {
+      const note = el('i');
+      note.style.background = swatch;
+      title.prepend(note);
+    }
+    const away = b.appendChild(el('span', 'far'));
+    if (tag) b.appendChild(el('span', 'tag', tag));
+    b.addEventListener('click', onClick);
+    return { li, away };
+  }
+
+  /** Show `pick` in the middle of the map, at zoom `level` or closer, with its card. */
+  function goTo(pick: Pick, level = zoom) {
+    zoom = Math.min(zoom, level);
+    [cx, cz] = [pick.x, pick.z];
+    drawer(false);
+    show(pick);
+  }
+
+  const cityRows = world.fields.cities.map((c) => {
+    const tag = capital(themeOf(c).tag);
+    const r = row(c.name, tag, () => {
+      const road = roadNear(world, c.x, c.z, (x, z) => Math.hypot(x - c.x, z - c.z) < c.ring);
+      goTo({ x: c.x, z: c.z, title: c.name, note: `${tag} · ${far(c.x, c.z)} away`, road, place: c.kind }, 3);
+    });
+    $('.cities').append(r.li);
+    return { c, away: r.away };
+  });
+  // The race tracks: jumping to one starts on its grid.
+  const trackRows = world.fields.tracks.map((t) => {
+    const r = row(t.name, `Race track · ${(circuit(t).length / 1000).toFixed(1)} km a lap`, () =>
+      goTo({ x: t.x, z: t.z, title: t.name, note: `Race track · ${far(t.x, t.z)} away`, road: trackStart(t) }, 3),
+    );
+    $('.tracks').append(r.li);
+    return { t, away: r.away };
+  });
+  $('.tracks').closest('section')!.hidden = trackRows.length === 0;
+
+  for (const biome of BIOMES) {
+    const b = $('.chips').appendChild(el('button', 'chip', COUNTRY[biome]));
+    const kind = COUNTRY[biome].toLowerCase();
+    b.title = `Find the nearest ${kind}`;
+    b.addEventListener('click', () => {
+      const road = findPlace(world, biome, car.x, car.z);
+      if (road) goTo({ x: road.x, z: road.z, title: nameAt(road.x, road.z) || COUNTRY[biome], note: `The nearest ${kind} · ${far(road.x, road.z)} away`, road }, 2);
+      else goTo({ x: car.x, z: car.z, title: `No ${kind} near`, note: 'None within 90 km of here.', road: null });
+    });
+  }
+
+  const swatches = $('.inks');
+  for (const [name, hex] of Object.entries(INKS)) {
+    const b = swatches.appendChild(el('button'));
+    b.style.background = hex;
+    b.title = `Pin in ${name}`;
+    b.setAttribute('aria-label', `${name} pins`);
+    b.setAttribute('aria-pressed', String(name === ink));
+    b.addEventListener('click', () => {
+      ink = name as Ink;
+      save('puzzlecafe.ink', ink);
+      for (const s of swatches.children) s.setAttribute('aria-pressed', String(s === b));
+    });
+  }
+
+  const pinPick = (p: Pin): Pick => ({ x: p.x, z: p.z, title: nameAt(p.x, p.z) || 'Open road', note: `Your pin · ${far(p.x, p.z)} away`, road: p, pin: p });
+  let pinRows: { p: Pin; away: HTMLElement }[] = [];
+  /** The pins' rows, after a pin is added or taken off. */
+  function listPins() {
+    const rows = pins.map((p) => ({ p, ...row(nameAt(p.x, p.z) || 'Open road', '', () => goTo(pinPick(p)), INKS[p.ink]) }));
+    pinRows = rows;
+    $('.pins').replaceChildren(...rows.map((r) => r.li));
+    $('.empty').hidden = pins.length > 0;
+    refresh();
+  }
+
+  /** How far everything in the panel is from the car now, and how long the route still is. */
+  function refresh() {
+    listed = { x: car.x, z: car.z };
+    for (const r of cityRows) r.away.textContent = far(r.c.x, r.c.z);
+    for (const r of trackRows) r.away.textContent = far(r.t.x, r.t.z);
+    for (const r of pinRows) r.away.textContent = far(r.p.x, r.p.z);
+    $('.going').hidden = path.length === 0;
+    let m = path.length ? Math.hypot(path[0][0] - car.x, path[0][1] - car.z) : 0;
+    for (let k = 0; k + 1 < path.length; k++) m += Math.hypot(path[k + 1][0] - path[k][0], path[k + 1][1] - path[k][1]);
+    $('.left').textContent = `${span(m)} to go`;
+  }
+  $('.clear').addEventListener('click', () => actions.routeTo(null));
+
+  function state() {
+    $('.auto').setAttribute('aria-pressed', String(auto));
+    $('.state').textContent = auto ? 'The car drives on while you look.' : 'The drive waits while the map is open.';
+  }
+  $('.auto').addEventListener('click', () => actions.toggleAuto()); // follow() hears of it on the next frame
+
+  // ---------- the card of the point picked
+
+  /** What is at world (x, z): a pin within reach of the pointer, else the nearest road if it is near, else just the place. */
+  function pickAt(x: number, z: number): Pick {
+    const pin = pins.find((p) => Math.hypot(p.x - x, p.z - z) < 14 * ZOOMS[zoom]);
+    if (pin) return pinPick(pin);
+    const near = roadNear(world, x, z);
+    const road = near && Math.hypot(near.x - x, near.z - z) < Math.max(60, 36 * ZOOMS[zoom]) ? near : null;
+    const [px, pz] = road ? [road.x, road.z] : [x, z];
+    const kind = biomeAt(world.fields, px, pz);
+    const city = world.fields.cityAt(px, pz, 0);
+    const what = city ? capital(themeOf(city).tag) : kind === 'sea' ? 'Sea' : COUNTRY[kind];
+    return { x: px, z: pz, title: nameAt(px, pz) || (kind === 'sea' ? 'Open sea' : 'Open country'), note: `${what} · ${far(px, pz)} away${road ? '' : '. No road here to drive to.'}`, road };
+  }
+
+  function act(text: string, className: string, title: string, onClick: () => void) {
+    const b = el('button', className, text);
+    if (title) b.title = title;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  /** Put up the card for `p` (null: take it down). */
+  function show(p: Pick | null) {
+    picked = p;
+    pop.hidden = !p;
+    if (p) {
+      $('.pop h3').textContent = p.title;
+      $('.pop .note').textContent = p.note;
+      const acts = $('.pop .acts');
+      const road = p.road;
+      acts.hidden = !road;
+      acts.replaceChildren();
+      if (road) {
+        acts.append(
+          act('Route here', 'primary', 'Set the GPS: follow its arrow, or let autodrive take you', () => {
+            actions.routeTo(road);
+            show(null);
+          }),
+          act('Jump here', '', 'Start the drive again from here, at the same hour', () => actions.travel(p.place ? `place=${p.place}` : `at=${road.x.toFixed(1)},${road.z.toFixed(1)},${road.yaw.toFixed(3)}`)),
+          p.pin
+            ? act('Remove pin', 'danger', '', () => {
+                pins.splice(pins.indexOf(p.pin!), 1);
+                save('puzzlecafe.pins', pins);
+                listPins();
+                show(null);
+              })
+            : act('Pin it', '', 'Keep this spot, in the colour picked in the panel', () => {
+                const pin: Pin = { x: road.x, z: road.z, yaw: road.yaw, ink };
+                pins.push(pin);
+                save('puzzlecafe.pins', pins);
+                listPins();
+                show(pinPick(pin));
+              }),
+        );
+      }
+    }
+    draw();
+  }
+
+  /** The card sits above its point (below, near the top of the screen), kept on the map that shows. */
+  function placeCard() {
+    if (!picked) return;
+    const [sx, sy] = toScreen(picked.x, picked.z);
+    const [w, h] = [pop.offsetWidth, pop.offsetHeight];
+    const left = inset() + 12;
+    pop.style.visibility = sx > left - 16 && sx < innerWidth + 4 && sy > -4 && sy < innerHeight + 4 ? 'visible' : 'hidden';
+    const x = Math.max(left, Math.min(innerWidth - w - 12, sx - w / 2));
+    pop.style.translate = `${Math.round(x)}px ${Math.round(sy - h - 20 >= 12 ? sy - h - 20 : sy + 20)}px`;
+  }
+
+  // ---------- the map
 
   function hire() {
     hired = true;
@@ -110,8 +351,19 @@ export function createMap(world: World, travel: (where: string) => void) {
     }
   }
 
+  /** Text with a dark halo, so it reads over any ground. */
+  function write(text: string, x: number, y: number, font: string, fill: string, halo: number) {
+    g.font = font;
+    g.lineJoin = 'round';
+    g.lineWidth = halo;
+    g.strokeStyle = HALO;
+    g.strokeText(text, x, y);
+    g.fillStyle = fill;
+    g.fillText(text, x, y);
+  }
+
   function draw() {
-    if (canvas.hidden) return;
+    if (root.hidden) return;
     const dpr = Math.min(devicePixelRatio, 2);
     const w = Math.round(innerWidth * dpr);
     const h = Math.round(innerHeight * dpr);
@@ -121,8 +373,9 @@ export function createMap(world: World, travel: (where: string) => void) {
     }
     const px = Math.round(TILE * dpr);
     const m = ZOOMS[zoom] / dpr; // metres per canvas pixel
-    const ox = Math.round(w / 2 - cx / m); // canvas position of world (0, 0)
-    const oy = Math.round(h / 2 - cz / m);
+    const [mx, my] = mid();
+    const ox = Math.round(mx * dpr - cx / m); // canvas position of world (0, 0)
+    const oy = Math.round(my * dpr - cz / m);
     const step = Math.max(8, Math.round((ZOOMS[zoom] * 2.5) / 8) * 8);
     g.fillStyle = SEA;
     g.fillRect(0, 0, w, h);
@@ -147,10 +400,10 @@ export function createMap(world: World, travel: (where: string) => void) {
         standIn(tx, tz, px, sx, sy);
         if (asked.has(key)) continue;
         const job = { seed: world.seed, key, x0: tx * px * m, z0: tz * px * m, m, px, step };
-        missing.push([Math.hypot(sx + px / 2 - w / 2, sy + px / 2 - h / 2), job]);
+        missing.push([Math.hypot(sx + px / 2 - mx * dpr, sy + px / 2 - my * dpr), job]);
       }
     }
-    // Nearest the middle of the screen first.
+    // Nearest the middle of the map first.
     missing.sort((a, b) => a[0] - b[0]);
     for (const [, job] of missing) {
       const worker = idle.pop();
@@ -169,30 +422,77 @@ export function createMap(world: World, travel: (where: string) => void) {
       if (ZOOMS[zoom] <= 12) badge(x, y, fill, label, dpr);
       else dot(x, y, fill, dpr);
     }
-    // Region names when zoomed out, white with a dark halo.
-    if (ZOOMS[zoom] >= 12) {
-      g.font = `600 ${16 * dpr}px ui-serif, Georgia, serif`;
-      g.lineWidth = 5 * dpr;
-      g.strokeStyle = 'rgba(12, 14, 18, 0.7)';
-      g.fillStyle = '#ffffff';
-      for (const r of regions) {
-        g.strokeText(r.name, ox + r.x / m, oy + r.z / m);
-        g.fillText(r.name, ox + r.x / m, oy + r.z / m);
-      }
+    // Region names when zoomed out.
+    if (ZOOMS[zoom] >= 12) for (const r of regions) write(r.name, ox + r.x / m, oy + r.z / m, `600 ${16 * dpr}px ui-serif, Georgia, serif`, INK, 5 * dpr);
+    // The race tracks: a badge at each, named when close enough to care.
+    for (const t of world.fields.tracks) {
+      const [x, y] = [ox + t.x / m, oy + t.z / m];
+      if (x < -100 * dpr || x > w + 100 * dpr || y < -100 * dpr || y > h + 100 * dpr) continue;
+      const [fill, label] = BADGES.track;
+      if (ZOOMS[zoom] <= 24) {
+        badge(x, y, fill, label, dpr);
+        write(t.name, x, y + 22 * dpr, `600 ${12 * dpr}px system-ui, sans-serif`, INK, 4 * dpr);
+      } else dot(x, y, fill, dpr);
     }
-    // The city's name, at every zoom.
-    if (city) {
-      g.font = `700 ${(ZOOMS[zoom] >= 12 ? 22 : 18) * dpr}px ui-serif, Georgia, serif`;
-      g.lineWidth = 6 * dpr;
-      g.strokeStyle = 'rgba(12, 14, 18, 0.75)';
-      g.fillStyle = '#ffe2a8';
+    // The cities' names at every zoom, and what each is known for when close enough to care.
+    for (const city of world.fields.cities) {
       const [x, y] = [ox + city.x / m, oy + city.z / m];
-      g.strokeText(city.name, x, y);
-      g.fillText(city.name, x, y);
+      if (x < -300 * dpr || x > w + 300 * dpr || y < -100 * dpr || y > h + 100 * dpr) continue;
+      const size = ZOOMS[zoom] >= 12 ? 22 : 19;
+      write(city.name, x, y, `700 ${size * dpr}px ui-serif, Georgia, serif`, CITY, 6 * dpr);
+      if (ZOOMS[zoom] <= 24) write(themeOf(city).tag, x, y + (size * 0.5 + 11) * dpr, `600 ${12 * dpr}px system-ui, sans-serif`, INK, 4 * dpr);
+    }
+    // The GPS's route from the car on, cased so it reads over a highway's yellow.
+    if (path.length) {
+      g.lineJoin = g.lineCap = 'round';
+      for (const [colour, width] of [[HALO, 9], [ROUTE, 5]] as const) {
+        g.strokeStyle = colour;
+        g.lineWidth = width * dpr;
+        g.beginPath();
+        g.moveTo(ox + car.x / m, oy + car.z / m);
+        for (const [x, z] of path) g.lineTo(ox + x / m, oy + z / m);
+        g.stroke();
+      }
+      const [x, z] = path[path.length - 1];
+      dot(ox + x / m, oy + z / m, ROUTE, dpr * 1.7);
     }
     for (const p of pins) note(ox + p.x / m, oy + p.z / m, p.ink, dpr);
+    // The point picked: a ring (wider round a pin's note).
+    if (picked) {
+      const [x, y] = [ox + picked.x / m, oy + picked.z / m];
+      g.beginPath();
+      g.arc(x, y, (picked.pin ? 17 : 9) * dpr, 0, Math.PI * 2);
+      g.lineWidth = 5.5 * dpr;
+      g.strokeStyle = HALO;
+      g.stroke();
+      g.lineWidth = 2.5 * dpr;
+      g.strokeStyle = INK;
+      g.stroke();
+      if (!picked.pin) dot(x, y, ACCENT, dpr * 0.75);
+    }
     drawCar(ox + car.x / m, oy + car.z / m, dpr);
-    legend(h, dpr);
+
+    // The scale, bottom left of the map that shows.
+    const length = [50, 100, 200, 500, 1000, 2000, 5000, 10000].filter((v) => v / ZOOMS[zoom] <= 140).pop()!;
+    const [bx, by, bw] = [(inset() + 20) * dpr, h - 22 * dpr, (length / ZOOMS[zoom]) * dpr];
+    g.lineCap = 'butt';
+    g.lineJoin = 'miter';
+    for (const [colour, width] of [[HALO, 5.5], [INK, 2]] as const) {
+      g.strokeStyle = colour;
+      g.lineWidth = width * dpr;
+      g.beginPath();
+      g.moveTo(bx, by - 6 * dpr);
+      g.lineTo(bx, by);
+      g.lineTo(bx + bw, by);
+      g.lineTo(bx + bw, by - 6 * dpr);
+      g.stroke();
+    }
+    g.textAlign = 'left';
+    write(length >= 1000 ? `${length / 1000} km` : `${length} m`, bx + bw + 8 * dpr, by - 3 * dpr, `600 ${12 * dpr}px system-ui, sans-serif`, INK, 4 * dpr);
+
+    $<HTMLButtonElement>('.in').disabled = zoom === 0;
+    $<HTMLButtonElement>('.out').disabled = zoom === ZOOMS.length - 1;
+    placeCard();
   }
 
   /** While a tile loads, the nearest coarser tile that covers it stands in, scaled up. */
@@ -201,30 +501,30 @@ export function createMap(world: World, travel: (where: string) => void) {
       const f = 2 ** up;
       const ux = Math.floor(tx / f);
       const uz = Math.floor(tz / f);
-      const coarse = tiles.get(`${zoom + up}/${ux}/${uz}/${px}`);
-      if (!coarse) continue;
+      const coarser = tiles.get(`${zoom + up}/${ux}/${uz}/${px}`);
+      if (!coarser) continue;
       const part = px / f;
-      g.drawImage(coarse.bitmap, (tx - ux * f) * part, (tz - uz * f) * part, part, part, sx, sy, px, px);
+      g.drawImage(coarser.bitmap, (tx - ux * f) * part, (tz - uz * f) * part, part, part, sx, sy, px, px);
       return;
     }
   }
 
   function badge(x: number, y: number, fill: string, label: string, dpr: number) {
     g.fillStyle = fill;
-    g.strokeStyle = '#ffffff';
+    g.strokeStyle = INK;
     g.lineWidth = 2 * dpr;
     g.beginPath();
     g.arc(x, y, 10 * dpr, 0, Math.PI * 2);
     g.fill();
     g.stroke();
-    g.fillStyle = '#ffffff';
+    g.fillStyle = INK;
     g.font = `700 ${9 * dpr}px system-ui, sans-serif`;
     g.fillText(label, x, y + 0.5 * dpr);
   }
 
   function dot(x: number, y: number, fill: string, dpr: number) {
     g.fillStyle = fill;
-    g.strokeStyle = '#ffffff';
+    g.strokeStyle = INK;
     g.lineWidth = 1.5 * dpr;
     g.beginPath();
     g.arc(x, y, 4 * dpr, 0, Math.PI * 2);
@@ -263,13 +563,20 @@ export function createMap(world: World, travel: (where: string) => void) {
     g.restore();
   }
 
+  /** The car: an arrowhead the way it faces, in a soft disc so it is found at a glance. */
   function drawCar(x: number, y: number, dpr: number) {
     g.save();
     g.translate(x, y);
+    g.globalAlpha = 0.25;
+    g.fillStyle = CAR;
+    g.beginPath();
+    g.arc(0, 0, 18 * dpr, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 1;
     g.rotate(Math.atan2(Math.cos(car.yaw), Math.sin(car.yaw))); // heading (sin, cos) in screen x, y
-    g.fillStyle = '#e76f51';
-    g.strokeStyle = '#ffffff';
+    g.strokeStyle = INK;
     g.lineWidth = 2 * dpr;
+    g.lineJoin = 'round';
     g.beginPath();
     g.moveTo(12 * dpr, 0);
     g.lineTo(-8 * dpr, 7 * dpr);
@@ -281,100 +588,161 @@ export function createMap(world: World, travel: (where: string) => void) {
     g.restore();
   }
 
-  function legend(h: number, dpr: number) {
-    g.fillStyle = 'rgba(12, 14, 18, 0.6)';
-    g.beginPath();
-    g.roundRect(8 * dpr, 10 * dpr, 150 * dpr, 126 * dpr, 12 * dpr);
-    g.fill();
-    g.textAlign = 'center';
-    badge(24 * dpr, 28 * dpr, ...BADGES.cafe, dpr);
-    badge(24 * dpr, 58 * dpr, ...BADGES.bookstore, dpr);
-    badge(24 * dpr, 88 * dpr, ...BADGES.station, dpr);
-    note(24 * dpr, 118 * dpr, ink, dpr);
-    g.textAlign = 'left';
-    g.fillStyle = '#ffffff';
-    g.font = `600 ${13 * dpr}px system-ui, sans-serif`;
-    g.fillText('paperboxd café', 42 * dpr, 28 * dpr);
-    g.fillText('paperboxd books', 42 * dpr, 58 * dpr);
-    g.fillText('fuel', 42 * dpr, 88 * dpr);
-    g.fillText('your pins', 42 * dpr, 118 * dpr);
-    const hint = 'drag to move · scroll to zoom · click a road to pin it · click a pin to go there · right-click to unpin · M to close';
-    g.font = `${12 * dpr}px system-ui, sans-serif`;
-    g.fillStyle = 'rgba(12, 14, 18, 0.6)';
-    g.beginPath();
-    g.roundRect(8 * dpr, h - 31 * dpr, g.measureText(hint).width + 14 * dpr, 26 * dpr, 13 * dpr);
-    g.fill();
-    g.fillStyle = '#ffffff';
-    g.fillText(hint, 15 * dpr, h - 18 * dpr);
-  }
+  // ---------- moving about
 
+  /** Step to zoom level `next`, keeping the world point under screen (ax, ay) where it is. */
+  function zoomTo(next: number, ax = mid()[0], ay = mid()[1]) {
+    next = Math.max(0, Math.min(ZOOMS.length - 1, next));
+    if (next === zoom) return;
+    cx += (ax - mid()[0]) * (ZOOMS[zoom] - ZOOMS[next]);
+    cz += (ay - mid()[1]) * (ZOOMS[zoom] - ZOOMS[next]);
+    zoom = next;
+    draw();
+  }
+  function home() {
+    [cx, cz] = [car.x, car.z];
+    draw();
+  }
+  $('.in').addEventListener('click', () => zoomTo(zoom - 1));
+  $('.out').addEventListener('click', () => zoomTo(zoom + 1));
+  $('.home').addEventListener('click', home);
+
+  // One finger (or the mouse) drags the map, or clicks it; two pinch: each time they spread or close by half, a level.
+  const fingers = new Map<number, { x: number; y: number }>();
+  let drag: { x: number; y: number; cx: number; cz: number; moved: boolean } | null = null;
+  let pinch = 0; // how far apart the fingers were at the last step; 0 when not pinching
+  const spread = () => {
+    const [a, b] = [...fingers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
   canvas.addEventListener('pointerdown', (e) => {
-    drag = { x: e.clientX, y: e.clientY, cx, cz };
+    drawer(false);
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
+    drag = fingers.size === 1 ? { x: e.clientX, y: e.clientY, cx, cz, moved: false } : null;
+    pinch = fingers.size === 2 ? spread() : 0;
   });
   canvas.addEventListener('pointermove', (e) => {
+    const finger = fingers.get(e.pointerId);
+    if (!finger) {
+      // Just passing over: a pin can be clicked.
+      const [x, z] = toWorld(e.clientX, e.clientY);
+      canvas.style.cursor = pins.some((p) => Math.hypot(p.x - x, p.z - z) < 14 * ZOOMS[zoom]) ? 'pointer' : '';
+      return;
+    }
+    [finger.x, finger.y] = [e.clientX, e.clientY];
+    if (pinch) {
+      const d = spread();
+      if (d < pinch * 1.5 && d > pinch / 1.5) return;
+      const [a, b] = [...fingers.values()];
+      zoomTo(zoom + (d > pinch ? -1 : 1), (a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinch = d;
+      return;
+    }
     if (!drag) return;
+    drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) >= 5;
+    if (!drag.moved) return;
     cx = drag.cx - (e.clientX - drag.x) * ZOOMS[zoom];
     cz = drag.cz - (e.clientY - drag.y) * ZOOMS[zoom];
     draw();
   });
-  canvas.addEventListener('pointerup', (e) => {
-    if (drag && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) click(e);
+  const lift = (e: PointerEvent) => {
+    fingers.delete(e.pointerId);
+    if (drag && !drag.moved && e.type === 'pointerup') show(pickAt(...toWorld(e.clientX, e.clientY)));
     drag = null;
-  });
+    pinch = 0;
+  };
+  canvas.addEventListener('pointerup', lift);
+  canvas.addEventListener('pointercancel', lift);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
-  /** A click that didn't drag: on a pin, drive to it (right- or ctrl-click: take it off); elsewhere, pin the nearest road. */
-  function click(e: PointerEvent) {
-    const x = cx + (e.clientX - innerWidth / 2) * ZOOMS[zoom];
-    const z = cz + (e.clientY - innerHeight / 2) * ZOOMS[zoom];
-    const hit = pins.find((p) => Math.hypot(p.x - x, p.z - z) < 12 * ZOOMS[zoom]);
-    const off = e.button === 2 || e.ctrlKey;
-    if (hit && !off) return travel(`at=${hit.x.toFixed(1)},${hit.z.toFixed(1)},${hit.yaw.toFixed(3)}`);
-    if (hit) pins.splice(pins.indexOf(hit), 1);
-    else if (!off) {
-      const road = roadNear(world, x, z);
-      if (road) pins.push({ ...road, ink });
-    }
-    save('puzzlecafe.pins', pins);
-    draw();
-  }
-  canvas.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    wheel += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // lines (Firefox) to pixels
-    if (Math.abs(wheel) < 50) return; // trackpads send many small steps
-    const next = Math.max(0, Math.min(ZOOMS.length - 1, zoom + Math.sign(wheel)));
-    wheel = 0;
-    if (next === zoom) return;
-    // Keep the point under the pointer where it is.
-    cx += (e.clientX - innerWidth / 2) * (ZOOMS[zoom] - ZOOMS[next]);
-    cz += (e.clientY - innerHeight / 2) * (ZOOMS[zoom] - ZOOMS[next]);
-    zoom = next;
-    draw();
-  });
-
-  return {
-    get open() {
-      return !canvas.hidden;
+  let wheel = 0;
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      wheel += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // lines (Firefox) to pixels
+      if (Math.abs(wheel) < 50) return; // trackpads send many small steps
+      zoomTo(zoom + Math.sign(wheel), e.clientX, e.clientY);
+      wheel = 0;
     },
-    /** Open centred on the car at world (x, z), or close. */
-    toggle(x: number, z: number, yaw: number) {
-      canvas.hidden = !canvas.hidden;
-      bar.hidden = canvas.hidden;
-      if (canvas.hidden) return;
+    { passive: false },
+  );
+  addEventListener('resize', draw);
+
+  // Keys, while the map is up: its own, and of the drive's only those in PASS reach it (main.ts hears them after this).
+  const PASS = ['KeyM', 'Escape', 'KeyQ', 'KeyV'];
+  const PAN: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  addEventListener(
+    'keydown',
+    (e) => {
+      if (root.hidden) return;
+      if (!PASS.includes(e.code)) e.stopPropagation();
+      const pan = PAN[e.code];
+      if (pan) {
+        e.preventDefault();
+        cx += pan[0] * 96 * ZOOMS[zoom];
+        cz += pan[1] * 96 * ZOOMS[zoom];
+        draw();
+      } else if (e.key === '+' || e.key === '=') zoomTo(zoom - 1);
+      else if (e.key === '-' || e.key === '_') zoomTo(zoom + 1);
+      else if (e.key === '0') home();
+    },
+    true,
+  );
+
+  const api = {
+    get open() {
+      return !root.hidden;
+    },
+    /** Open on the car at world (x, z), `driving`: is autodrive on; or close. */
+    toggle(x: number, z: number, yaw: number, driving: boolean) {
+      if (!root.hidden) return api.close();
+      root.hidden = false;
       if (!hired) hire();
       car = { x, z, yaw };
-      cx = x;
-      cz = z;
-      draw();
+      auto = driving;
+      [cx, cz] = [x, z];
+      drawer(false);
+      state();
+      refresh();
+      show(null);
+      root.focus({ preventScroll: true });
     },
     close() {
-      canvas.hidden = bar.hidden = true;
+      root.hidden = true;
+      picked = null;
+      pop.hidden = true;
+      if (document.activeElement instanceof HTMLElement && root.contains(document.activeElement)) document.activeElement.blur();
     },
-    /** Move the car marker while the map is open. */
-    follow(x: number, z: number, yaw: number) {
+    /** Esc: put away the innermost thing that is open: the card, the drawer, then the map. */
+    back() {
+      if (picked) show(null);
+      else if (root.classList.contains('drawer-open')) drawer(false);
+      else api.close();
+    },
+    /** The GPS's route, as the grid nodes still to pass and the destination (empty: none): drawn along the roads between them. */
+    route(points: [number, number][]) {
+      path = points.flatMap((p, k) => {
+        const road = k > 0 ? world.roadBetween(points[k - 1][0], points[k - 1][1], p[0], p[1]) : [];
+        return road.length ? road : [p];
+      });
+      if (root.hidden) return;
+      refresh();
+      draw();
+    },
+    /** Each frame the map is up: where the car is now, and whether autodrive has it. */
+    follow(x: number, z: number, yaw: number, driving: boolean) {
+      if (driving === auto && Math.hypot(x - car.x, z - car.z) < ZOOMS[zoom] / 2 && Math.abs(yaw - car.yaw) < 0.02) return;
       car = { x, z, yaw };
+      if (driving !== auto) {
+        auto = driving;
+        state();
+      }
+      if (!(Math.hypot(x - listed.x, z - listed.z) < 250)) refresh();
       draw();
     },
   };
+  $('.shut').addEventListener('click', () => api.close());
+  listPins();
+  return api;
 }

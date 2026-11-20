@@ -33,8 +33,8 @@ function centre(seed: number, i: number, j: number): [number, number] {
 
 /** The region (x, z) is in: the nearest centre's, named for the kind of country at it (or at x, z if that is sea). */
 export function regionAt(f: Fields, x: number, z: number): { id: string; name: string; biome: Biome; x: number; z: number } {
-  const c = f.city;
-  if (c && Math.hypot(x - c.x, z - c.z) < c.ring + 50) return { id: 'city', name: c.name, biome: 'country', x: c.x, z: c.z };
+  const c = f.cityAt(x, z, 50);
+  if (c) return { id: `city ${c.kind}`, name: c.name, biome: 'country', x: c.x, z: c.z };
   const ci = Math.floor(x / CELL);
   const cj = Math.floor(z / CELL);
   let best: [number, number, number, number] = [0, 0, 0, 0];
@@ -63,7 +63,7 @@ export function regionsIn(f: Fields, x0: number, z0: number, x1: number, z1: num
       const [px, pz] = centre(f.seed, i, j);
       if (px < x0 || px >= x1 || pz < z0 || pz >= z1) continue;
       const r = regionAt(f, px, pz);
-      if (r.name && r.id !== 'city') out.push({ name: r.name, x: px, z: pz }); // the map names cities itself
+      if (r.name && !r.id.startsWith('city')) out.push({ name: r.name, x: px, z: pz }); // the map names cities itself
     }
   }
   return out;
@@ -119,12 +119,13 @@ export function findPlace(world: World, biome: Exclude<Biome, 'sea'>, x: number,
  * Where travelling to the city starts: the right lane of the expressway on stilts, at its middle, heading with the river
  * on the right and the ghats on the left, as in the concept art (h: the deck's height). Else the riverfront avenue.
  */
-export function cityStart(world: World): { x: number; z: number; yaw: number; h?: number } | null {
-  const c = world.fields.city;
+export function cityStart(world: World, kind: string): { x: number; z: number; yaw: number; h?: number } | null {
+  const c = world.fields.cities.find((o) => o.kind === kind) ?? (kind === 'city' ? world.fields.cities[0] : null);
   if (!c) return null;
-  const deck = world.buildings?.deck();
+  const deck = world.buildings(c).deck();
   if (!deck) {
-    const rho = c.arc + c.half + FRONT;
+    // The riverfront avenue; with no river, a street in the middle.
+    const rho = c.river ? c.arc + c.half + FRONT : Math.hypot(c.x - c.ox, c.z - c.oz);
     return roadNear(world, c.ox + Math.cos(c.beta + 0.02) * rho, c.oz + Math.sin(c.beta + 0.02) * rho, (x, z) => Math.hypot(x - c.x, z - c.z) < c.ring);
   }
   const k = Math.floor(deck.x.length * 0.25); // the yantra hangs over the river ~900 m ahead

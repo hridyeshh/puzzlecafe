@@ -1,4 +1,5 @@
 // Places along roads: paperboxd cafés and bookstores, petrol stations and hoardings. Anchored to road geometry, so pure and local.
+import { APPROACH } from './blocks.ts';
 import { COAST_C, type Fields } from './fields.ts';
 import { hash } from './hash.ts';
 import { biomeAt } from './places.ts';
@@ -59,6 +60,8 @@ export function placePois(
   const place = (kind: PoiKind, ax: number, az: number, ah: number, nx: number, nz: number, side: number, pick: number, half: number) => {
     if (ax < x0 || ax >= x1 || az < z0 || az >= z1 || seen.has(pick)) return;
     if (junctions.some((j) => Math.hypot(j.x - ax, j.z - az) < CLEAR)) return;
+    if (f.cityAt(ax, az, APPROACH + 40)) return; // a city dresses the roads into it itself (blocks.ts)
+    if (f.trackAt(ax, az, 60)) return; // nor on a track's site (track.ts dresses it)
     const sx = nx * side;
     const sz = nz * side;
     const x = ax + sx * (SETBACK[kind] + half - ROAD_HALF);
@@ -81,7 +84,7 @@ export function placePois(
   };
 
   for (const r of roads) {
-    if (r.city) continue; // cities place their own
+    if (r.city || r.track) continue; // cities and tracks place their own
     if (r.coast) {
       // Where the coast road crosses the lines x = m·LINE and z = m·LINE.
       for (let k = 0; k + 1 < r.x.length; k++) {

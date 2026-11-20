@@ -50,7 +50,7 @@ export function createAutodrive(world: World, grip = GRIP) {
    * An inland road starting on the coast road's segment k, if the car decides (once, 30%) to turn into it; with a
    * target, if the road points at it better than the coast road does.
    */
-  function branch(roads: Road[], from: Road, k: number, dx: number, dz: number, toward: Target): Cursor | null {
+  function branch(roads: Road[], from: Road, k: number, dx: number, dz: number, toward: Target, turn: number): Cursor | null {
     if (!from.coast) return null;
     for (const r of roads) {
       if (r.coast) continue;
@@ -65,6 +65,10 @@ export function createAutodrive(world: World, grip = GRIP) {
           if (pointing(toward, r.x[end], r.z[end], tx, tz) > pointing(toward, r.x[end], r.z[end], dx, dz)) return c;
           continue;
         }
+        if (turn) {
+          if (Math.sign(dx * tz - dz * tx) === turn) return c; // a side road on the side asked for (right is +)
+          continue;
+        }
         const key = `side ${Math.round(r.x[end])},${Math.round(r.z[end])}`;
         let take = choices.get(key);
         if (take === undefined) choices.set(key, (take = Math.random() < 0.3 ? 1 : 0));
@@ -77,9 +81,10 @@ export function createAutodrive(world: World, grip = GRIP) {
   return {
     /**
      * Pedals and steering for a car at world (x, z) heading `yaw` at `v` m/s, or null with no road nearby. At junctions
-     * it takes the way that points most nearly at world point `toward`, if given; it cruises at up to `cruise` m/s.
+     * it takes the way that points most nearly at world point `toward`, if given, or the leftmost (`turn` -1) or
+     * rightmost (1) way; it cruises at up to `cruise` m/s.
      */
-    drive(x: number, z: number, yaw: number, v: number, toward: Target = null, cruise = CRUISE): Intent | null {
+    drive(x: number, z: number, yaw: number, v: number, toward: Target = null, cruise = CRUISE, turn = 0): Intent | null {
       const roads = world.area(Math.floor(x / CHUNK), Math.floor(z / CHUNK)).roads;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
@@ -126,11 +131,12 @@ export function createAutodrive(world: World, grip = GRIP) {
         walked += gap;
         px = r.x[vi];
         pz = r.z[vi];
-        let next = branch(roads, r, k, dx, dz, toward);
+        let next = branch(roads, r, k, dx, dz, toward, turn);
         if (next) {
           px = next.r.x[next.sign > 0 ? 0 : next.r.x.length - 1];
           pz = next.r.z[next.sign > 0 ? 0 : next.r.z.length - 1];
         } else if (sign > 0 ? vi + 1 < r.x.length : vi - 1 >= 0) next = { r, k: sign > 0 ? vi : vi - 1, sign };
+        else if (r.loop) next = { r, k: sign > 0 ? 0 : r.x.length - 2, sign }; // a closed loop's end is its start
         else {
           const options = ways(roads, r, px, pz, dx, dz);
           if (options.length > 0 && toward) {
@@ -139,6 +145,7 @@ export function createAutodrive(world: World, grip = GRIP) {
           } else if (options.length > 0) {
             const key = `${Math.round(px)},${Math.round(pz)}`;
             let pick = choices.get(key);
+            if (turn && options.length > 1) choices.set(key, (pick = turn > 0 ? options.length - 1 : 0)); // sorted left to right
             if (pick === undefined) {
               pick = Math.floor(Math.random() * options.length);
               choices.set(key, pick);

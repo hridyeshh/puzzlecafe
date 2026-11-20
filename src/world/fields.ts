@@ -1,9 +1,10 @@
 // The noise fields everything else is built from: continentalness (land and sea), the road-safe height, and hills.
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
-import { type City, cityFade, cityGap, cityGround, placeCity } from './cities.ts';
+import { type City, REACH, cityFade, cityGap, cityGround, cityNear, placeCities } from './cities.ts';
 import { hash, mulberry32 } from './hash.ts';
 import { type Nodes, makeNodes } from './nodes.ts';
 import { type Passes, makePasses } from './passes.ts';
+import { TRACK_REACH, type Track, placeTracks, trackFade, trackGap, trackGround } from './tracks.ts';
 
 /** Continentalness of the coast road. The sea is C < 0 and C grows inland. */
 export const COAST_C = 0.05;
@@ -33,9 +34,14 @@ export interface Fields {
   seed: number;
   nodes: Nodes; // the inland road grid
   passes: Passes; // the mountain passes on it, whose ridges are part of the smooth height
-  city: City | null; // Prakashi: it levels the land inside its ring
+  cities: City[]; // each levels the land inside its ring
+  /** The city (x, z) is in or within `reach` m of (by default, as far as it changes the land). */
+  cityAt(x: number, z: number, reach?: number): City | null;
+  tracks: Track[]; // race circuits, each levelling the land inside its ring
+  /** The track (x, z) is in or within `reach` m of the ring of (by default, as far as it changes the land). */
+  trackAt(x: number, z: number, reach?: number): Track | null;
   continent(x: number, z: number): number;
-  /** Continentalness as roads see it: inside a city's ring it is as if the sea, so inland roads end on the ring. */
+  /** Continentalness as roads see it: inside a city's or a track's ring it is as if the sea, so inland roads end on the ring. */
   open(x: number, z: number): number;
   smooth(x: number, z: number): number;
   sample(x: number, z: number, out: Sample): Sample;
@@ -105,22 +111,37 @@ export function makeFields(seed: number): Fields {
     const rise = t >= 1 ? 1 + HILLSIDE * smoothstep(1, 14, t) : t <= BEACH ? 0 : ((t - BEACH) / (1 - BEACH)) ** 1.6;
     return Math.min(c, 0.2) * 150 + Math.max(c - 0.2, 0) * 60 + up * rise + Math.min(sw, 0) * smoothstep(0, 0.06, c) + 260 * liftAt(x, z);
   };
-  const city = placeCity(seed, { continent, alpine: alpineAt, arid: (x, z) => aridAt(x, z, alpineAt(x, z)), base: (x, z) => baseAt(x, z, continent(x, z)) });
-  const open = city ? (x: number, z: number) => Math.min(continent(x, z), COAST_C + cityGap(city, x, z)) : continent;
+  const probe = { continent, alpine: alpineAt, arid: (x: number, z: number) => aridAt(x, z, alpineAt(x, z)), base: (x: number, z: number) => baseAt(x, z, continent(x, z)) };
+  const cities = placeCities(seed, probe);
+  const cityAt = (x: number, z: number, reach = REACH) => cityNear(cities, x, z, reach);
+  const tracks = placeTracks(seed, probe, cities);
+  const trackAt = (x: number, z: number, reach = TRACK_REACH) => tracks.find((t) => Math.hypot(x - t.x, z - t.z) < t.ring + reach) ?? null;
+  const open = (x: number, z: number) => {
+    let c = continent(x, z);
+    for (const city of cities) c = Math.min(c, COAST_C + cityGap(city, x, z));
+    for (const t of tracks) c = Math.min(c, COAST_C + trackGap(t, x, z));
+    return c;
+  };
   const nodes = makeNodes(seed, open, COAST_C + 0.03); // grid nodes stay this far inland of the coast road (and 300 m out of a city)
   const passes = makePasses(seed, nodes, alpineAt, (x, z) => baseAt(x, z, continent(x, z)));
-  // Passes level the land under them and raise their ridges on it; a city levels its own.
+  // Passes level the land under them and raise their ridges on it; a city levels its own, and so does a track.
   const smoothAt = (x: number, z: number, c: number) => {
     const h = baseAt(x, z, c);
     if (c < 0) return h;
-    return city ? cityGround(city, x, z, h + passes.ridge(x, z, h)) : h + passes.ridge(x, z, h);
+    const city = cityAt(x, z);
+    const ground = city ? cityGround(city, x, z, h + passes.ridge(x, z, h)) : h + passes.ridge(x, z, h);
+    const track = trackAt(x, z);
+    return track ? trackGround(track, x, z, ground) : ground;
   };
 
   return {
     seed,
     nodes,
     passes,
-    city,
+    cities,
+    cityAt,
+    tracks,
+    trackAt,
     continent,
     open,
     smooth: (x, z) => smoothAt(x, z, continent(x, z)),
@@ -152,8 +173,15 @@ export function makeFields(seed: number): Fields {
       // Mesas in the desert: flat-topped buttes with steep sides (the rock colour finds them by slope).
       const mesa = d > 0 ? smoothstep(0.42, 0.5, buttes.noise(x / 900, z / 900)) * 55 * d : 0;
       out.peak = peak * 250 * a + mesa;
+      const city = cityAt(x, z);
       if (city) {
         const flat = 1 - cityFade(city, x, z); // no hills in a city
+        out.detail *= flat;
+        out.peak *= flat;
+      }
+      const track = trackAt(x, z);
+      if (track) {
+        const flat = 1 - trackFade(track, x, z); // nor on a track
         out.detail *= flat;
         out.peak *= flat;
       }

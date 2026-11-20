@@ -1,5 +1,5 @@
-# Models for the web: each GLB in art-src/cars/ and art-src/prakashi/ (Tripo, in Figma Weave), art-src/cafes/ and
-# art-src/props/ (TRELLIS.2),
+# Models for the web: each GLB in art-src/cars/, art-src/prakashi/, art-src/arcade/ and art-src/bikes/ (Tripo, in Figma Weave),
+# art-src/cafes/ and art-src/props/ (TRELLIS.2),
 # made from the reference shot beside it, is copied to public/<the same folder>/ with its textures cut down (base
 # colour 2048 px, metal/roughness and normals 1024 px, all JPEG). A car's reference shot becomes its garage thumbnail;
 # cafés and props are then packed by gltfpack (meshopt, quantized; the loader in src/props.ts unpacks them), some
@@ -15,7 +15,7 @@ from PIL import Image
 
 HERE = Path(__file__).parent
 SIZES = {'baseColorTexture': 2048}  # every other texture: 1024
-SIMPLIFY = {'pump': 0.25, 'palace': 0.12, 'shikhara': 0.6}  # triangles kept: four pumps at every station, ~140 palaces on the ghats
+SIMPLIFY = {'pump': 0.25, 'palace': 0.12, 'shikhara': 0.6, 'cabinet': 0.1, 'sport': 0.02}  # triangles kept: four pumps at every station, ~140 palaces on the ghats; the parlour's cabinet from 1.9M; up to 14 bikes in a race from 1.9M
 
 
 def textures_by_role(gltf):
