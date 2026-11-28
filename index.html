@@ -4,14 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>puzzlecafe</title>
-    <meta name="description" content="A game parlour in your browser: pick a disk, slide it into the machine. An endless drive through a coast, mountains, a desert and seven cities, and sudoku." />
+    <meta name="description" content="Calm daily puzzles: sudoku and more, new every morning and the same for everyone. And Open Road, an endless quiet drive." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Press+Start+2P&family=VT323&family=Yellowtail&display=swap" />
-    <link rel="icon" href="/icons/icon-192.png" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" />
+    <link rel="icon" href="/favicon.ico" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/icon-180.png" />
-    <meta name="theme-color" content="#0b0d10" />
+    <meta name="theme-color" content="#f4f3ef" />
+    <script>if (/[?&]play(&|=|$)/.test(location.search)) document.documentElement.classList.add('to-drive'); // the drive: no flash of the page</script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -35,7 +36,8 @@
         --gap: 14px;
         --round: 14px;
       }
-      html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--ink); font-family: system-ui, sans-serif; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f3ef; color: var(--ink); font-family: system-ui, sans-serif; }
+      .to-drive body, body.driving { background: var(--night); }
       canvas { display: block; }
       #debug { position: fixed; top: 8px; left: 8px; margin: 0; padding: 6px 8px; font: 12px/1.4 ui-monospace, monospace; background: rgb(0 0 0 / 0.55); pointer-events: none; }
       #hud { position: fixed; left: 20px; bottom: 20px; display: flex; gap: var(--gap); align-items: flex-end; font: 500 13px/1.3 system-ui, sans-serif; pointer-events: none; }
@@ -60,6 +62,7 @@
       .clock { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
       #hint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); font: 500 14px/1.3 system-ui, sans-serif; pointer-events: none; }
       #help { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 4px; font: 13px/1.4 system-ui, sans-serif; pointer-events: none; }
+      #help.mini > div:not(:last-child) { display: none; }
       #help kbd { display: inline-block; min-width: 34px; margin-right: 8px; color: var(--dim); font: 600 12px/1.4 ui-monospace, monospace; }
       #panel { position: fixed; left: 50%; bottom: 20px; z-index: 2; display: flex; gap: 6px; padding: 10px; translate: -50% 0; border-radius: var(--round); background: var(--glass); backdrop-filter: blur(10px); font: 500 14px/1 system-ui, sans-serif; transition: opacity 0.3s, translate 0.3s; }
       #panel.away { opacity: 0; translate: -50% 12px; pointer-events: none; }
@@ -170,61 +173,144 @@
       #place.show { animation: place 5s ease forwards; }
       @keyframes place { 0% { opacity: 0; } 12%, 70% { opacity: 1; } 100% { opacity: 0; } }
 
-      /* The parlour (landing.ts): a 3D room fills the screen; the disks along the bottom are buttons laid over their 3D
-         twins; after the zoom the CRT menu covers everything and asks what that game needs. */
-      #parlour {
-        --tube: #f4ead2; --tube-dim: rgb(244 234 210 / 0.64); --tube-line: rgb(244 234 210 / 0.24); --amber: #ffb454;
-        --crt: #07090c; --veil: rgb(10 8 6 / 0.62); --accent: var(--amber);
-        --pixel: 'Press Start 2P', ui-monospace, Menlo, monospace; --term: 'VT323', ui-monospace, Menlo, monospace;
-        position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #0a0806; color: var(--tube); font: 22px/1.25 var(--term);
+      /* The front page (landing.ts) and the puzzles' pages: a light café look, with custom properties of its own (the
+         drive's --ink is light text for the HUD). #home scrolls on its own over the page, so body stays locked for
+         the drive. */
+      :is(#home, #drive, .puzzle) {
+        --c-page: #f4f3ef; --c-ink: #1e1e1b; --c-soft: #56554f; --c-quiet: #7c7b75; --c-line: #e3e1da; --c-focus: #2f62d8;
+        --serif: 'Instrument Serif', Georgia, serif; --sans: 'Instrument Sans', system-ui, sans-serif;
+        color: var(--c-ink); font: 16px/1.5 var(--sans);
       }
-      #parlour button, #parlour input { font: inherit; color: inherit; }
-      #parlour :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-      #pl-stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-      #pl-ui { position: absolute; inset: 0; pointer-events: none; padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 14px max(16px, env(safe-area-inset-left)); }
-      #pl-ui > * { pointer-events: auto; }
-      #parlour .top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; transition: opacity 0.3s; }
-      #pl-status { margin: 0; padding: 4px 12px; background: var(--veil); text-transform: uppercase; letter-spacing: 0.06em; }
-      #pl-status b { color: var(--amber); font-weight: 400; }
-      #parlour .byline { display: grid; justify-items: start; gap: 6px; }
-      #pl-credit { padding: 2px 12px; background: var(--veil); color: var(--tube-dim); font-size: 18px; text-decoration: none; text-transform: uppercase; letter-spacing: 0.06em; }
-      #pl-credit b { color: var(--amber); font-weight: 400; }
-      #pl-credit:hover { color: var(--tube); }
-      #parlour .switches { display: flex; flex-wrap: wrap; gap: 8px; }
-      #parlour .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
-      #parlour .chips legend { float: left; margin-right: 8px; padding: 0; color: var(--tube-dim); text-transform: uppercase; letter-spacing: 0.06em; }
-      #parlour .chips label, #parlour .key { position: relative; padding: 2px 12px; border: 1px solid var(--tube-line); background: var(--veil); text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer; }
-      #parlour .chips input { position: absolute; opacity: 0; pointer-events: none; }
-      #parlour .chips label:hover, #parlour .key:hover { border-color: var(--tube); }
-      #parlour .chips label:has(:checked) { background: var(--accent); border-color: var(--accent); color: var(--crt); }
-      #parlour .chips label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
-      #pl-shelf { transition: opacity 0.3s; }
-      #parlour .disk { position: absolute; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
-      #parlour .disk:focus-visible { outline-offset: 8px; }
-      #parlour .disk b, #parlour .disk span { position: absolute; left: 50%; translate: -50% 0; white-space: nowrap; text-shadow: 0 2px 6px #000, 0 0 14px #000; }
-      #parlour .disk b { top: calc(100% + 12px); font: 400 clamp(8px, 1.35vw, 12px)/1.2 var(--pixel); text-transform: uppercase; }
-      #parlour .disk span { top: calc(100% + 32px); color: var(--tube-dim); font-size: clamp(16px, 2.2vw, 20px); line-height: 1; }
-      #parlour .disk:is(:hover, :focus-visible) b { color: var(--amber); }
-      #parlour .away, #parlour .away * { opacity: 0; pointer-events: none !important; }
-      #pl-crt { position: absolute; inset: 0; z-index: 3; overflow-y: auto; background: var(--crt); opacity: 0; transition: opacity 0.25s; padding: clamp(20px, 6vh, 64px) max(16px, env(safe-area-inset-right)) clamp(20px, 6vh, 64px) max(16px, env(safe-area-inset-left)); }
-      #pl-crt.on { opacity: 1; }
-      #pl-crt::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / 0.26) 2px 3px), radial-gradient(ellipse at center, transparent 58%, rgb(0 0 0 / 0.6)); }
-      #parlour .tube { display: grid; gap: 22px; max-width: 46rem; margin-inline: auto; font-size: 24px; }
-      #parlour .tube > * { min-width: 0; margin: 0; }
-      #parlour .drive { color: var(--tube-dim); text-transform: uppercase; letter-spacing: 0.08em; }
-      #parlour .tube h1 { font: 400 clamp(22px, 5.6vw, 46px)/1.25 var(--pixel); text-transform: uppercase; text-wrap: balance; color: var(--accent); text-shadow: 0 0 22px color-mix(in srgb, var(--accent) 55%, transparent); }
-      #parlour .blurb { max-width: 36rem; }
-      #pl-options { display: grid; gap: 16px; }
-      #parlour .acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
-      #parlour #pl-start { padding: 16px 22px; border: 0; background: var(--accent); color: var(--crt); font: 400 clamp(12px, 2.4vw, 16px)/1 var(--pixel); text-transform: uppercase; cursor: pointer; }
-      #pl-start::before { content: '\25B6\00A0\00A0'; animation: blink 1s steps(2) infinite; }
-      #parlour .key { padding: 10px 18px; }
-      #parlour .keys { color: var(--tube-dim); font-size: 20px; }
-      #parlour .bar { height: 22px; max-width: 30rem; border: 2px solid var(--accent); padding: 3px; }
-      #parlour .bar i { display: block; height: 100%; width: 100%; background: repeating-linear-gradient(to right, var(--accent) 0 10px, transparent 10px 14px); animation: fill 1.3s steps(14) both; }
-      #parlour .bar.wait i { animation: fill 8s steps(40) both; }
-      @keyframes fill { from { width: 0; } }
-      @media (prefers-reduced-motion: reduce) { #parlour * { animation-duration: 0.01s !important; transition: none !important; } }
+      :is(#home, #drive, .puzzle) :focus-visible { outline: 3px solid var(--c-focus); outline-offset: 3px; }
+      #home { position: fixed; inset: 0; z-index: 10; overflow-y: auto; display: flex; flex-direction: column; background: var(--c-page); visibility: hidden; }
+      #home.on { visibility: visible; }
+      #home a { color: inherit; }
+      #home h2 { margin: 0; font: 400 clamp(32px, 5vw, 44px)/1.1 var(--serif); text-align: center; text-wrap: balance; }
+      #home h2 em { color: var(--c-quiet); }
+      .px { image-rendering: pixelated; }
+      .scene { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+      .wrap { width: min(1160px, 100% - 2 * max(16px, 2rem)); margin-inline: auto; }
+      .hero { position: relative; flex: none; height: clamp(520px, 78svh, 760px); overflow: hidden; }
+      .hero > .scene { object-position: 55% 60%; }
+      .hero::after { content: ''; position: absolute; inset: 0; background: radial-gradient(60% 38% at 50% 30%, rgb(20 50 110 / 0.3), transparent); pointer-events: none; }
+      .hero > :not(img) { position: relative; z-index: 1; }
+      .hero nav { display: flex; justify-content: center; padding: max(20px, env(safe-area-inset-top)) 12px 0; }
+      .pillnav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 4px; padding: 6px 6px 6px 18px; border-radius: 28px; background: #fff; box-shadow: 0 8px 24px rgb(20 40 80 / 0.18); }
+      .pillnav a { display: flex; align-items: center; gap: 7px; padding: 12px 10px; font-size: 14px; text-decoration: none; }
+      .pillnav a i { width: 7px; height: 7px; border-radius: 50%; background: var(--dot); }
+      .pillnav .mark { margin-right: 10px; padding-inline: 0; font: 24px/1 var(--serif); }
+      .pillnav .streak { margin-left: 4px; padding: 10px 14px; border-radius: 999px; background: #fff4cc; font-size: 13px; font-weight: 600; }
+      .hero-text { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: clamp(48px, 9vh, 88px) 16px 0; color: #fff; text-align: center; text-shadow: 0 1px 10px rgb(20 50 110 / 0.3); }
+      .hero-text > * { margin: 0; }
+      .hero-text h1 { max-width: 14ch; font: 400 clamp(44px, 9vw, 84px)/1 var(--serif); letter-spacing: -0.015em; text-wrap: balance; text-shadow: 0 2px 20px rgb(20 50 110 / 0.25); }
+      .hero-text .date { font-size: 14px; letter-spacing: 0.04em; }
+      .hero-text p { font-size: 18px; text-wrap: balance; }
+      #today { position: relative; margin-top: -260px; }
+      #home.back #today { margin-top: -220px; }
+      .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
+      .card { display: flex; flex-direction: column; padding: 12px; border-radius: 26px; background: #fff; box-shadow: 0 24px 50px rgb(30 30 27 / 0.14); text-decoration: none; }
+      .card .tile { position: relative; display: grid; place-items: center; height: 210px; border-radius: 18px; background: var(--tile); }
+      #home.back .card .tile { height: 180px; }
+      .card .tile svg { width: 120px; height: 120px; }
+      .card .foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 18px 12px 10px; }
+      .card .words { display: flex; flex-direction: column; gap: 4px; }
+      .card strong { font: 400 34px/1 var(--serif); }
+      .card .note, .mini span { font-size: 14px; color: var(--c-soft); font-variant-numeric: tabular-nums; }
+      .badge { position: absolute; top: 12px; right: 12px; padding: 5px 10px; border-radius: 999px; background: #e4f2e6; color: #23633a; font-size: 12px; font-weight: 600; }
+      .pill { flex: none; padding: 12px 18px; border-radius: 999px; background: var(--c-ink); color: #fff; font-size: 14px; font-weight: 600; line-height: 20px; }
+      .pill.solved { background: none; color: var(--c-ink); box-shadow: inset 0 0 0 1px var(--c-line); }
+      .pill.soon { background: var(--c-line); color: var(--c-soft); }
+      .card.solved { opacity: 0.92; }
+      .card.soon { box-shadow: 0 16px 40px rgb(30 30 27 / 0.08); }
+      .card.soon strong, .mini.soon strong { color: var(--c-soft); }
+      .card.next { translate: 0 -14px; box-shadow: 0 30px 60px rgb(30 30 27 / 0.2); }
+      #games { padding-block: 80px 40px; }
+      .shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; margin-top: 22px; }
+      .mini { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 18px; background: #fff; box-shadow: 0 1px 0 var(--c-line); text-decoration: none; }
+      .mini svg { width: 44px; height: 44px; background: var(--tile); }
+      .mini strong { font-size: 17px; font-weight: 600; line-height: 1.2; }
+      .mini span { margin-top: -6px; font-size: 13px; }
+      .road { position: relative; display: flex; align-items: flex-end; width: 100%; height: 220px; margin-top: 22px; padding: 0; overflow: hidden; border: 0; border-radius: 24px; color: #fff; font: inherit; text-align: left; }
+      button.road { cursor: pointer; }
+      .road > .scene { object-position: 30% 63%; }
+      .road .glass { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 16px; padding: 10px 10px 10px 20px; border-radius: 28px; background: rgb(30 30 27 / 0.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); font-size: 14px; }
+      .road strong { font: 400 26px/1.1 var(--serif); }
+      .road .tag { padding: 8px 12px; border-radius: 999px; background: #fff; color: var(--c-ink); font-size: 12px; font-weight: 600; }
+      #week { padding-block: 32px 40px; }
+      .box { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 24px 32px; padding: 28px; border-radius: 24px; background: #fff; }
+      .box > div:first-child { flex: 1 1 240px; }
+      #week h2 { font-size: 34px; text-align: left; }
+      .box p { margin: 6px 0 0; font-size: 15px; color: var(--c-soft); }
+      .days { flex: 2 1 420px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; text-align: center; }
+      .days a { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--c-soft); text-decoration: none; }
+      #home .days a { color: var(--c-soft); }
+      .days i { display: grid; place-items: center; height: 56px; border-radius: 14px; background: #d8eedc; color: #23633a; font-size: 15px; font-style: normal; font-weight: 600; }
+      .days .none i { background: none; box-shadow: inset 0 0 0 1.5px #cfcbc0; }
+      #home .days .now { color: var(--c-ink); font-weight: 600; }
+      .days .now i { background: #f3c64a; color: var(--c-ink); }
+      #home footer { margin-top: auto; padding-top: 56px; }
+      .credits { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; padding: 0 16px 20px; font-size: 13px; color: var(--c-soft); }
+      .grass { position: relative; height: 64px; overflow: hidden; }
+      .grass > .scene { object-position: 50% 100%; }
+      .rise { animation: rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 70ms) both; }
+      @keyframes rise { from { opacity: 0; transform: translateY(48px); } }
+      @media (hover: hover) {
+        :is(a.card, a.mini, button.road) { transition: translate 0.25s ease, box-shadow 0.25s ease; }
+        :is(a.card, a.mini, button.road):hover { translate: 0 -6px; box-shadow: 0 30px 60px rgb(30 30 27 / 0.18); }
+        a.card.next:hover { translate: 0 -20px; }
+      }
+      @media (max-width: 480px) { /* the wordmark over one row of links; the streak shows in Your week */
+        .pillnav { padding: 6px 10px; }
+        .pillnav .mark { flex-basis: 100%; justify-content: center; margin: 0; padding: 8px 0 0; }
+        .pillnav :is(.wide, .streak) { display: none; }
+        .card .tile, #home.back .card .tile { height: 140px; }
+        .card .tile svg { width: 88px; height: 88px; }
+      }
+
+      /* The drive's options, and the veil while it loads. */
+      #drive { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); box-sizing: border-box; padding: 0; border: 0; border-radius: 26px; background: #fff; box-shadow: 0 30px 80px rgb(20 30 50 / 0.3); }
+      #drive form { padding: 28px; }
+      #drive[open] { animation: open 0.2s ease-out; }
+      @keyframes open { from { opacity: 0; transform: scale(0.96); } }
+      #drive::backdrop { background: rgb(30 30 27 / 0.45); }
+      #drive h2 { margin: 0; font: 400 40px/1 var(--serif); }
+      #drive p { margin: 6px 0 18px; color: var(--c-soft); }
+      #drive fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 0; border: 0; }
+      #drive legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; color: var(--c-soft); }
+      #drive label { position: relative; padding: 9px 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--c-line); font-size: 14px; cursor: pointer; }
+      #drive label:has(:checked) { background: var(--c-ink); color: #fff; box-shadow: none; }
+      #drive label:has(:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+      #drive input { position: absolute; opacity: 0; pointer-events: none; }
+      #drive .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+      #drive button { padding: 13px 22px; border: 0; border-radius: 999px; background: var(--c-ink); color: #fff; font: 600 15px var(--sans); cursor: pointer; }
+      #drive button.ghost { background: none; color: var(--c-ink); box-shadow: inset 0 0 0 1px var(--c-line); }
+      #drive .keys { margin: 16px 0 0; font-size: 13px; }
+      #veil { position: fixed; inset: 0; z-index: 20; display: none; place-content: center; gap: 18px; padding: 24px; background: var(--night); color: var(--ink); text-align: center; font: 16px/1.5 'Instrument Sans', system-ui, sans-serif; }
+      .to-drive #veil, #veil.on { display: grid; }
+      #veil h2 { margin: 0; font: 400 clamp(36px, 6vw, 56px)/1 'Instrument Serif', Georgia, serif; }
+      #veil .bar { width: min(320px, 70vw); height: 3px; margin: 0 auto; overflow: hidden; border-radius: 2px; background: var(--track); }
+      #veil .bar i { display: block; width: 40%; height: 100%; background: var(--ink); animation: slide 1.2s ease-in-out infinite; }
+      @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      #veil p { margin: 0; color: var(--dim); font-size: 14px; }
+
+      /* A puzzle's page (sudoku.ts and the games after it): the bar, the tools, the end line. Boards style themselves. */
+      .puzzle { position: fixed; inset: 0; z-index: 9; overflow-y: auto; box-sizing: border-box; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: var(--c-page); }
+      .puzzle .sheet { display: grid; gap: 16px; width: min(560px, 100%); margin: 0 auto; }
+      .puzzle .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .puzzle .title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+      .puzzle h1 { margin: 0; font: 400 clamp(36px, 8vw, 48px)/1 var(--serif); }
+      .puzzle .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--c-soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+      .puzzle :is(.back, .clock, select, .tools button) { min-height: 44px; box-sizing: border-box; padding: 0 16px; border: 0; border-radius: 999px; background: #fff; box-shadow: inset 0 0 0 1px var(--c-line); color: var(--c-ink); font: 600 14px/44px var(--sans); text-decoration: none; }
+      .puzzle .clock { font-variant-numeric: tabular-nums; }
+      .puzzle select { padding-right: 12px; font-weight: 500; cursor: pointer; }
+      .puzzle .tools { display: flex; flex-wrap: wrap; gap: 8px; }
+      .puzzle .tools button { flex: 1 1 auto; cursor: pointer; }
+      .puzzle .tools button[aria-pressed='true'] { background: var(--c-ink); color: #fff; box-shadow: none; }
+      .puzzle .won { margin: 0; padding: 14px 16px; border-radius: 18px; background: #e4f2e6; color: #23633a; font-weight: 600; text-align: center; }
+      .puzzle .keys { margin: 0; color: var(--c-soft); font-size: 13px; }
+      @media (pointer: coarse) { .puzzle .keys { display: none; } }
+      @media (hover: hover) { .puzzle :is(.back, select, .tools button):hover { box-shadow: inset 0 0 0 1px var(--c-soft); } }
+      @media (prefers-reduced-motion: reduce) { :is(#home, #drive, #veil, .puzzle), :is(#home, #drive, #veil, .puzzle) * { animation: none !important; transition: none !important; } }
       @media not (any-pointer: fine) { #help { display: none !important; } } /* keyboard controls mean nothing on a phone */
       @media (max-width: 600px) {
         #hud { left: 12px; right: 12px; bottom: 12px; gap: 8px; }
@@ -238,40 +324,60 @@
     </style>
   </head>
   <body>
-    <main id="parlour">
-      <canvas id="pl-stage" aria-hidden="true"></canvas>
-      <div id="pl-ui">
-        <div class="top" id="pl-top">
-          <div class="byline">
-            <p id="pl-status" role="status"><b>puzzlecafe</b> · wheeling the machine in…</p>
-            <a id="pl-credit" href="https://thefaber.in" target="_blank" rel="noopener">a <b>thefaber</b> production</a>
-          </div>
-          <div class="switches">
-            <button class="key" id="pl-sound" type="button" aria-pressed="true">Sound on</button>
-          </div>
-        </div>
-        <nav id="pl-shelf" aria-label="Game disks"></nav>
-      </div>
-      <section id="pl-crt" hidden>
-        <div class="tube" id="pl-menu">
-          <p class="drive">Disk A: <span id="pl-kind"></span></p>
-          <h1 id="pl-title"></h1>
-          <p class="blurb" id="pl-blurb"></p>
-          <form id="pl-options"></form>
-          <div class="acts">
-            <button id="pl-start" type="submit" form="pl-options">Start</button>
-            <button class="key" id="pl-eject" type="button">&#x23CF; Eject disk</button>
-          </div>
-          <p class="keys" id="pl-keys"></p>
-        </div>
-        <div class="tube" id="pl-loading" hidden>
-          <p class="drive">Loading <span id="pl-loading-kind"></span></p>
-          <h1 id="pl-loading-title"></h1>
-          <div class="bar wait"><i></i></div>
-          <p class="keys" id="pl-loading-note"></p>
+    <main id="home">
+      <header class="hero">
+        <img class="scene px" src="/art/scene.svg" alt="A pixel-art meadow above the sea; on a café table, a sudoku and a cup of coffee" />
+        <nav aria-label="Main">
+          <span class="pillnav" id="nav">
+            <a class="mark" href="/">puzzlecafe</a>
+            <a href="#today" class="wide" style="--dot: #e2762e"><i></i>Today</a>
+            <a href="#games" style="--dot: #e5b636"><i></i>Games</a>
+            <a href="#week" style="--dot: #d16ba5" id="nav-week" hidden><i></i>Archive</a>
+            <a href="#road" style="--dot: #4e9a5a"><i></i>Open Road</a>
+          </span>
+        </nav>
+        <div class="hero-text" id="hero-text"></div>
+      </header>
+      <section id="today" aria-label="Today's puzzles"><div class="wrap cards" id="today-cards"></div></section>
+      <section id="games">
+        <div class="wrap">
+          <h2>Also on the table <em>any time you like</em></h2>
+          <div class="shelf" id="shelf"></div>
+          <div id="road"></div>
         </div>
       </section>
+      <section id="week" hidden>
+        <div class="wrap box">
+          <div><h2>Your week</h2><p id="week-note"></p></div>
+          <div class="days" id="days"></div>
+        </div>
+      </section>
+      <footer>
+        <p class="credits">
+          <span>puzzlecafe · a <a href="https://thefaber.in" rel="noopener">thefaber</a> production</span>
+          <a href="https://paperboxd.in" rel="noopener">paperboxd</a>
+          <a href="https://www.stickynotes.in" rel="noopener">stickynotes</a>
+        </p>
+        <div class="grass" aria-hidden="true"><img class="scene px" src="/art/scene.svg" alt="" /></div>
+      </footer>
     </main>
+    <dialog id="drive" aria-labelledby="drive-title">
+      <form id="drive-form">
+        <h2 id="drive-title">Open Road</h2>
+        <p>An endless, quiet drive: a coast, mountains, a desert and seven cities. Day turns to night as you go.</p>
+        <div id="drive-options"></div>
+        <div class="acts">
+          <button type="submit">Start driving</button>
+          <button type="button" class="ghost" id="drive-close">Not now</button>
+        </div>
+        <p class="keys">W A S D drive · Shift nitro · M map · B garage · P chase · H all keys</p>
+      </form>
+    </dialog>
+    <div id="veil" role="status">
+      <h2>Open Road</h2>
+      <div class="bar"><i></i></div>
+      <p id="veil-note">Loading the road · W A S D drive · M map · H all keys</p>
+    </div>
     <div id="turn">Turn your phone sideways for a wider road</div>
     <script type="module" src="/src/landing.ts"></script>
   </body>

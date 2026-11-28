@@ -316,6 +316,8 @@ const TANK = 45_000; // m a full tank lasts at a steady cruise
 let fuel = Math.min(1, Math.max(0, Number(params.get('fuel') ?? saved.fuel ?? 1)));
 let zen = params.has('zen') || touch; // Z: endless fuel (phones start in it: there is no key to refuel with)
 let nitro = 1; // Shift: the boost tank, 0–1
+let upsideDown = 0; // s the car has lain on its roof or side, stopped; at 3 it rights itself
+const up = new THREE.Vector3();
 let spent = false; // it ran dry: no boost until Shift is let go (held, it would fire every other frame as the tank refilled a hair)
 const hud = createHud();
 // Chase mode (P): police, then a helicopter, chase you. Off unless picked on the landing page or with
@@ -369,7 +371,10 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') resetCar();
   if (e.code === 'KeyZ') zen = !zen;
   if (e.code === 'KeyM') map.toggle(currPos.x + origin.x, currPos.z + origin.z, carYaw(), auto);
-  if (e.code === 'Escape') map.back();
+  if (e.code === 'Escape') {
+    if (map.open) map.back();
+    else hud.toggleHelp(); // the key people try first when lost
+  }
   if (e.code === 'KeyV') audio.toggle();
   if (e.code === 'KeyE') hud.place(audio.radio());
   if (e.code === 'KeyL') share();
@@ -700,8 +705,16 @@ renderer.setAnimationLoop((time) => {
   // Fuel burns with distance (more on the throttle); hold F beside a pump to fill up.
   const v = car.speed();
   if (!zen) fuel = Math.max(0, fuel - ((Math.abs(v) * dt) / TANK) * (0.5 + 0.5 * intent.throttle));
+  // On its roof or side and stopped: say how to right it, and after 3 s right it anyway (not everyone remembers R).
+  up.set(0, 1, 0).applyQuaternion(currQuat);
+  upsideDown = up.y < 0.3 && Math.abs(v) < 2 ? upsideDown + dt : 0;
+  if (upsideDown > 3) {
+    resetCar();
+    upsideDown = 0;
+  }
   let message = '';
-  if (Math.abs(v) < 1 && atPump()) {
+  if (upsideDown > 0.5) message = touch ? 'Flipping back…' : 'Upside down: press R to flip back (or wait)';
+  else if (Math.abs(v) < 1 && atPump()) {
     if (held('KeyF') && fuel < 1) fuel = Math.min(1, fuel + 0.25 * dt);
     message = fuel >= 1 ? 'Tank full' : held('KeyF') ? `Refuelling… ${Math.round(fuel * 100)}%` : 'Hold F to refuel';
   } else if (chase.phase === 'busted') message = 'Busted';

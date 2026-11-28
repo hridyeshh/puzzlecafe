@@ -5,13 +5,12 @@ weather) with richer graphics and distinct places: a coast, mountains, countrysi
 city. The places are fictional but feel real, and the user's products live in them the way brands live in the real
 world: hoardings by the road, paperboxd bookstore cafés and bookstores, stickynotes and thelocalcode. Texture, not ads.
 
-The front page is a parlour of calm games (the user, 2026-11-28: "this website will be about calm games, like sudoku,
-crossword and etc. keeping the open world car game that has the smoothness and the graphics that i want"): the drive
-and sudoku today, more puzzles later. The bike game is gone.
+The front page is a table of calm daily puzzles (the user, 2026-11-28: "this website will be about calm games, like
+sudoku, crossword and etc. keeping the open world car game that has the smoothness and the graphics that i want"):
+option 4, "scene with floating cards", built 2026-11-28 (6.5): the drive and sudoku today, the other puzzles as each
+is built. The bike game is gone.
 The site and its puzzles are for web and phones; the open-world drive is desktop only, and no games are built inside
-the drive (the user, 2026-11-28). A new front page is being chosen from four directions drawn after a Mobbin search
-(today's-puzzles band, chunky game shelf, café table, lighter 2D cabinet):
-https://claude.ai/artifact/PPtHncogGpqPnrgrwS6wEY
+the drive (the user, 2026-11-28).
 
 Single player. Roads are empty: no traffic and no traffic lights (only the opt-in chase mode's police).
 Lanes, road signs and petrol pumps are in.
@@ -187,7 +186,7 @@ Exit status (2026-10-26):
 - All three brands in the first five minutes: within 250 m in 4.1 minutes (paperboxd at once, a hoarding by the spawn,
   and a café at 2 min; stickynotes 1.4 min; thelocalcode 4.1 min). Passing within 40 m of each takes 6.4 minutes.
 - Phone at Low: boots and autodrives in a 390×844 emulation. Not tried on a real phone.
-- Demo link: needs a deploy, which is the user's call (their other sites are on Vercel).
+- Demo link: deployed by the user 2026-11-29 to Vercel (thefaber's team, project `puzzlecafe`) at https://puzzlecafe.in; `.vercelignore` keeps `.env`, `art-src/`, `docs/` and `dist/` out of the upload. The user found the drive laggy there; the host only serves files (the player's GPU draws every frame), so compare `?play&debug&q=medium` there and on localhost on a cool laptop before changing anything.
 
 Steps (each is ticked here when done, so a new session can resume):
 - [x] 1.1 World: fields, roads, carving, POIs; tests (determinism, seams, road height = terrain at the road centre, no
@@ -844,7 +843,8 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       `public/arcade/`). A disk's Start writes its options to the URL (`?play&place=…&chase=…`, kept choices in
       localStorage as before) and imports the game without a reload; the CRT shows it loading and the parlour goes when
       it is up. `?play` (the map's travel links) and `?sudoku` skip the parlour (`?race` went with the bike game). The trailer clips and
-      `public/art/coast.jpg` are no longer used.
+      `public/art/coast.jpg` are no longer used. Superseded 2026-11-28 by the front page of 6.5: the parlour's markup,
+      its 3D code and `public/arcade/` are gone (the masters stay in `art-src/arcade/`).
       The user, 2026-11-17: "keep parlour room": the neon room and the Room switch are gone (its master stays in
       `art-src/arcade/room-neon.jpg`).
 - [x] 6.2 Sudoku. Done 2026-11-17: `src/sudokugrid.ts` (pure: a bitmask solver that picks the most constrained cell, a
@@ -883,9 +883,46 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       sudoku (reuses `sudokugrid.ts`), kakuro, nonogram, bridges, a loop puzzle, the crossword (a 5×5 mini daily), word
       ladder, letter wheel, word search, solitaire, mahjong solitaire, memory pairs. Each is a daily puzzle from the
       date, pure and tested like `sudokugrid.ts`, on web and phones. The front page is chosen from the four directions
-      on https://claude.ai/artifact/PPtHncogGpqPnrgrwS6wEY (not chosen yet).
+      on https://claude.ai/artifact/PPtHncogGpqPnrgrwS6wEY (not chosen yet). The user, 2026-11-28: the landing page
+      like Cofounder's site on Mobbin (pixel-art scene, glass nav, off-white two-tone sections), and after sign-in
+      B's layout without its brutalist look, calmed with A. Drafted (landing and signed-in home, desktop and phone) on
+      https://claude.ai/artifact/BSrKd1hVPj1k6eWQpo7bSx, the user's second account; the hero is an SVG stand-in until
+      Figma art. Sign-in itself is Phase 7; until then "signed in" is progress kept in the browser. Waiting on the
+      user's verdict; the user asked for five better directions from Mobbin, landing and signed-in home; three were
+      built on the canvas's "Options 1 · 2 · 4" page (today band, illustrated cards, scene with floating cards).
+      Chosen 2026-11-28: option 4, scene with floating cards (`O4Landing`, `O4Home` on the canvas): the pixel scene
+      full-bleed, a white pill nav with coloured dots, a big centred serif line (Instrument Serif), today's three
+      big cards rising out of the scene, the other games as small cards, an Open Road banner, pixel grass at the
+      foot; signed in, the greeting over the scene, solved cards fade back, the next one rises.
+      [x] Built 2026-11-28 in place of the parlour: design `docs/superpowers/specs/2026-11-28-front-page-design.md`,
+      plan `docs/superpowers/plans/2026-11-28-front-page.md`. `index.html` (`#home`, the drive's `<dialog id="drive">`,
+      a loading veil, `.puzzle` for every game's page) and `src/landing.ts` (one `GAMES` list; `LOAD` maps a game to
+      its module, and a game without one shows "Soon"); no three.js on the front page (~5 KB of script gzipped plus
+      the 9 KB scene). "Signed in" is `src/progress.ts`: one log in localStorage, `puzzlecafe.days`
+      (`{ 'YYYY-MM-DD': { game: { s, done?, level? } } }`), written by each daily game and read for the greeting, the
+      card states (new, started, solved, soon; the next one lifted), the streak and Your week (last seven days, each
+      linking to that day's sudoku); tested in `progress.test.ts`. Sign in, its section and the account button wait
+      for Phase 7. Open Road is a banner that opens the dialog (start place, chase, graphics, kept as before) on a
+      computer, and a note on phones. Sudoku is reskinned to the page (`start(params)`; `?sudoku&level=…`,
+      `&date=YYYY-MM-DD` for a past day, `=random`). The scene is still the canvas's SVG stand-in
+      (`public/art/scene.svg`): the final pixel art goes through Figma, candidates for the user to pick. Checked in
+      headless Chrome at 1440×900 and 390×844, first visit and returning; the dialog reaches the drive and `?play`
+      goes straight in with no flash of the page. The user judges it.
+      Games chosen 2026-11-28 ("go with your proposed set, add solitaire"): Killer Sudoku, Nonogram, Bridges, Word
+      Ladder, Loop, Kakuro, Solitaire, then The Mini last (its clues are hand-written). Nonogram pictures come from a
+      CC0 pixel-icon pack (Kenney 1-Bit Pack, licence to confirm) filtered by a solver for unique solutions, plus
+      about twenty of our own (cup, coupe, paperboxd book, sticky note); 10×10 weekdays, 15×15 weekends; the date
+      picks from the library, nothing is generated daily.
+      [x] Logo and favicon (the user, 2026-11-28: "use mobbin mcp and our design principles and generate a logo for it
+      that will also be it's favicon"), GPT Image 2.5 in the Figma file "puzzlecafe — logo"
+      (https://www.figma.com/design/JlWq9e5tY9OooEfcXhcx3y); files and prompts in `art-src/logo/`. Round 1, cute
+      characters the stickynotes way (`ip-as-logo`), turned down: "something crafty or artsy not a doll kind of thing,
+      it can be a puzzle". Round 2: one jigsaw piece in six crafts (cut paper, linocut, risograph, gouache,
+      embroidery, a cup-shaped piece). Picked 2026-11-29: `round2/1-paper.png`, an orange cut-paper piece on sky
+      blue, cut to `public/favicon.ico` (16/32/48) and `public/icons/icon-{180,192,512}.png` in place of the car
+      photo; `index.html` links the favicon.
 
-### Phase 7: accounts, the Go backend and Topic of the day (designed 2026-11-28; starts after 6.5)
+### Phase 7: accounts, the Go backend and Topic of the day (designed 2026-11-28; next, before the rest of 6.5)
 Design: `docs/superpowers/specs/2026-11-28-topic-of-the-day-design.md` (draft; the user asked to save it and build
 the games first, so it is not yet approved). In short: puzzlecafe gets its own accounts (email link or Google) and a
 Go backend built like `../Stickynotes/stickynotes-backend` (replacing "No backend" above), which saves puzzle results so
@@ -898,14 +935,25 @@ which summarises it once and adds it to one notebook per user, "Fun fact · Topi
 optional (approach A; one thefaber sign-on later). Order: 7.1 backend, accounts and puzzle results; 7.2 Topic of the
 day and the email; 7.3 the stickynotes connection (stickynotes needs notebooks, a permission step and a notes job).
 Open for the user: the launch genres, the sending domain (waits on the name), the email hour (proposed 07:00 local).
+- [ ] 7.1 Planned 2026-11-28: `docs/superpowers/plans/2026-11-28-accounts-backend.md` (10 tasks). The Go service
+      lives in its own repo, `puzzlecafe-backend`, beside this one as `stickynotes-backend` is (the user, 2026-11-29:
+      "following our process"; the user creates the repo; the plan's `backend/` is that repo's root, and its Railway
+      root is `/`); one opaque session cookie through a Vercel rewrite of `/api/*` (no CORS, no JWT);
+      Google or an emailed link (Resend), the email being the account; results in the shape of `progress.ts`'s log,
+      synced from the browser (a solved day never un-solves); an archive page for signed-in players. Genres move to
+      7.2 with the topics. Its backend tasks (1–4) touch only `backend/`; its site tasks wait on the front page. Needs
+      the user: a puzzlecafe Google OAuth client, a sending domain before it goes live (a thefaber.in subdomain would
+      do), Railway (the site is on Vercel at puzzlecafe.in since 2026-11-29, so the sending domain can be puzzlecafe.in).
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
 decision (the chase mode's police are the one exception, and only when it is on).
 
 ## Next steps
-- Next session (the user, 2026-11-28): build all the calm games (6.5), then the backend and Topic of the day
-  (Phase 7). Pick the games and the front page first.
+- The backend first (the user, 2026-11-29): 7.1 in its own repo, `puzzlecafe-backend`, once the user has created it.
+  Then the calm games (6.5), one at a time, each lighting up its card on the front page (built 2026-11-28): Killer
+  Sudoku next, then Nonogram, Bridges, Word Ladder, Loop, Kakuro, Solitaire, The Mini. Then Topic of the day (7.2).
+  The front page's final scene art (Figma candidates) when the user wants it.
 - The look (Decisions, "The look: natural and textured"): steps 1–4 done 2026-11-28; next, step 5 (road).
   Measuring note: Chrome uncapped (`--disable-frame-rate-limit`, `?fps=max`) gave 18–135 ms for grass that costs under
   1 ms; capped at a 2× device scale (4320×2430, GPU-bound) with the meshes toggled inside one page gives steady figures.
@@ -924,6 +972,11 @@ decision (the chase mode's police are the one exception, and only when it is on)
   at 80 km/h), and the camera follows a heading eased from the car's (~0.3 s), its target kept above the ground so it
   rises ahead of bumps instead of jumping. Autodrive, gamepad and touch steer as before. Not yet felt by the user; a
   headless key-tap test could not drive the car (Playwright's keys did not reach it).
+- Friendlier controls, 2026-11-29 (the user: a friend flipped the car and could not remember the key). A car on its
+  roof or side (up vector y < 0.3) and below 2 m/s shows "Upside down: press R to flip back (or wait)" after 0.5 s and
+  rights itself at 3 s (phones too). The controls card no longer goes: 12 s after the first key (it used to count from
+  load, so a slow load used it up unseen) it shrinks to one line, "H Esc controls", bottom right; Esc opens it when
+  the map is shut. Checked headless (car flipped through `puzzlecafe.car.body`).
 - Cars, checked 2026-11-28 (the user: cars like slowroads' "if that brings smoothness and clear graphics"): the coupe
   (GLB) is 55k triangles, 5 draws (and 5 shadow draws), a 2048 colour map and three 1024 maps, and costs ~0.7 ms at
   4320×2430 (noisy, a hot machine), so a simpler car could save at most that. Simple is not cheap by itself: the old

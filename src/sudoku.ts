@@ -1,40 +1,27 @@
-// Sudoku, the parlour's third disk: a 9 × 9 board on the cabinet's CRT. Today's puzzle (the same for everyone on a
-// date) or a random one; pencil notes; mistakes shown or not; undo; progress kept per puzzle in localStorage.
+// Sudoku: a 9 × 9 board in the front page's café look (the page around it is `.puzzle` in index.html). Today's
+// puzzle, the same for everyone on a date and level; a past day's (?sudoku&date=YYYY-MM-DD); or a random one
+// (?sudoku=random). Pencil notes, mistakes shown or not, undo; progress kept per puzzle in localStorage, and each
+// daily's summary in the page's log (progress.ts).
+import { dayKey, dayName, readLog, record } from './progress.ts';
 import { type Level, LEVELS, dailySeed, generate, peers } from './sudokugrid.ts';
 
 const STYLE = `
-#sudoku { --tube: #f4ead2; --dim: rgb(244 234 210 / 0.6); --line: rgb(244 234 210 / 0.22); --accent: #7ee0a1; --bad: #ff6b6b;
-  --crt: #07090c; --cell: #0e1218; --given: #f4ead2; --mine: #7ee0a1; --pick: rgb(126 224 161 / 0.22);
-  position: fixed; inset: 0; z-index: 9; overflow-y: auto; background: var(--crt); color: var(--tube); font: 22px/1.2 'VT323', ui-monospace, monospace;
-  display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
-#sudoku::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / 0.22) 2px 3px), radial-gradient(ellipse at center, transparent 60%, rgb(0 0 0 / 0.55)); }
-#sudoku .wrap { display: grid; gap: 16px; width: min(560px, 100%); }
-#sudoku header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
-#sudoku h1 { margin: 0; font: 400 clamp(16px, 4vw, 24px)/1.2 'Press Start 2P', ui-monospace, monospace; color: var(--accent); text-transform: uppercase; }
-#sudoku .meta { color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
-#sudoku .board { display: grid; grid-template-columns: repeat(9, 1fr); aspect-ratio: 1; width: 100%; border: 3px solid var(--tube); background: var(--line); gap: 1px; }
-#sudoku .board button { all: unset; box-sizing: border-box; position: relative; display: grid; place-items: center; background: var(--cell); font: 400 clamp(22px, 6vw, 34px)/1 'VT323', ui-monospace, monospace; color: var(--mine); cursor: pointer; }
-#sudoku .board button:nth-child(9n+3), #sudoku .board button:nth-child(9n+6) { box-shadow: 2px 0 0 var(--tube); z-index: 1; }
-#sudoku .board button:nth-child(n+19):nth-child(-n+27), #sudoku .board button:nth-child(n+46):nth-child(-n+54) { border-bottom: 2px solid var(--tube); }
-#sudoku .board .given { color: var(--given); }
-#sudoku .board .see { background: color-mix(in srgb, var(--cell), white 6%); }
-#sudoku .board .same { color: #ffd166; }
-#sudoku .board .on { background: var(--pick); }
-#sudoku .board .bad { color: var(--bad); }
-#sudoku .board button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-#sudoku .notes { position: absolute; inset: 2px; display: grid; grid-template-columns: repeat(3, 1fr); font-size: clamp(9px, 2.2vw, 13px); color: var(--dim); }
+#sudoku .board { display: grid; grid-template-columns: repeat(9, 1fr); gap: 1px; aspect-ratio: 1; width: 100%; box-sizing: border-box; overflow: hidden; border: 2px solid var(--c-ink); border-radius: 14px; background: #d6d2c7; box-shadow: 0 24px 50px rgb(30 30 27 / 0.1); }
+#sudoku .board button { all: unset; position: relative; display: grid; place-items: center; box-sizing: border-box; background: #fff; color: var(--c-focus); font: 500 clamp(22px, 6vw, 32px)/1 var(--sans); cursor: pointer; }
+#sudoku .board button:nth-child(9n+3), #sudoku .board button:nth-child(9n+6) { box-shadow: 2px 0 0 var(--c-ink); z-index: 1; }
+#sudoku .board button:nth-child(n+19):nth-child(-n+27), #sudoku .board button:nth-child(n+46):nth-child(-n+54) { border-bottom: 2px solid var(--c-ink); }
+#sudoku .board .given { color: var(--c-ink); font-weight: 600; }
+#sudoku .board .see { background: #f4f3ef; }
+#sudoku .board .same { background: #fbebc0; }
+#sudoku .board .on { background: #dce6fb; }
+#sudoku .board .bad { color: #c8452f; }
+#sudoku .board button:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
+#sudoku .notes { position: absolute; inset: 2px; display: grid; grid-template-columns: repeat(3, 1fr); color: var(--c-soft); font-size: clamp(9px, 2.2vw, 12px); font-weight: 500; }
 #sudoku .notes i { display: grid; place-items: center; font-style: normal; }
 #sudoku .pad { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
-#sudoku .tools { display: flex; flex-wrap: wrap; gap: 8px; }
-#sudoku .pad button, #sudoku .tools button { padding: 8px 4px; border: 1px solid var(--line); background: var(--cell); color: var(--tube); font: inherit; cursor: pointer; text-transform: uppercase; letter-spacing: 0.04em; }
-#sudoku .pad button { font-size: 28px; }
-#sudoku .pad button:disabled { opacity: 0.25; cursor: default; }
-#sudoku .tools button { flex: 1 1 auto; padding-inline: 12px; }
-#sudoku :is(.pad, .tools) button:hover:not(:disabled) { border-color: var(--tube); }
-#sudoku .tools [aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--crt); }
-#sudoku .won { margin: 0; padding: 12px 14px; border: 2px solid var(--accent); color: var(--accent); text-align: center; }
-#sudoku .keys { margin: 0; color: var(--dim); font-size: 18px; }
-@media (pointer: coarse) { #sudoku .keys { display: none; } }
+#sudoku .pad button { min-height: 52px; padding: 0; border: 0; border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 1px var(--c-line); color: var(--c-ink); font: 500 26px var(--sans); cursor: pointer; }
+#sudoku .pad button:disabled { opacity: 0.3; cursor: default; }
+@media (hover: hover) { #sudoku .pad button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--c-soft); } }
 `;
 
 const LEVEL_NAMES = Object.keys(LEVELS) as Level[];
@@ -50,9 +37,16 @@ function kept(key: string, value?: string): string | null {
   }
 }
 
-export function startSudoku({ daily, level: asked, showMistakes }: { daily: boolean; level: string; showMistakes: boolean }) {
+export function start(params: URLSearchParams) {
+  const daily = params.get('sudoku') !== 'random';
+  const asked = params.get('level') ?? kept('puzzlecafe.sudoku.level') ?? 'medium';
   const level: Level = (LEVEL_NAMES as string[]).includes(asked) ? (asked as Level) : 'medium';
-  const seed = daily ? dailySeed(new Date(), level) : Math.floor(Math.random() * 2 ** 31);
+  if (params.has('level')) kept('puzzlecafe.sudoku.level', level);
+  // The day: today, or a past one from the week (never a day to come).
+  const today = new Date(), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(params.get('date') ?? '');
+  const picked = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : today;
+  const date = picked > today || Number.isNaN(picked.getTime()) ? today : picked, day = dayKey(date);
+  const seed = daily ? dailySeed(date, level) : Math.floor(Math.random() * 2 ** 31);
   const { puzzle, solution } = generate(seed, level);
   const store = `puzzlecafe.sudoku.${seed}`;
   // Progress: the numbers written in, the notes (a bitmask per cell), the time spent.
@@ -64,26 +58,31 @@ export function startSudoku({ daily, level: asked, showMistakes }: { daily: bool
     // a bad save: start afresh
   }
   const undo: { i: number; cell: number; note: number }[] = [];
-  let at = Math.max(0, cells.findIndex((n) => !n)), noting = false;
+  let at = Math.max(0, cells.findIndex((n) => !n)), noting = false, showMistakes = kept('puzzlecafe.sudoku.mistakes') !== 'hide';
   const solved = () => cells.every((n, i) => n === solution[i]);
   let done = solved();
 
   document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`);
   const root = document.createElement('main');
   root.id = 'sudoku';
-  root.innerHTML = `<div class="wrap">
-    <header><h1>Sudoku</h1><span class="meta" id="su-meta"></span></header>
+  root.className = 'puzzle';
+  root.innerHTML = `<div class="sheet">
+    <div class="bar"><a class="back" href="${location.pathname}">← Today</a><span class="clock" id="su-clock" aria-label="Time"></span></div>
+    <div class="title">
+      <h1>Sudoku</h1>
+      <span class="meta"><span>${daily ? dayName(date) : 'A random one'}</span><select id="su-level" aria-label="Level">${LEVEL_NAMES.map((l) => `<option value="${l}"${l === level ? ' selected' : ''}>${l[0].toUpperCase()}${l.slice(1)}</option>`).join('')}</select></span>
+    </div>
     <div class="board" role="grid" aria-label="Sudoku board"></div>
     <div class="pad" aria-label="Numbers">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" data-n="${n}">${n}</button>`).join('')}</div>
     <div class="tools">
-      <button type="button" id="su-notes" aria-pressed="false">Notes (N)</button>
+      <button type="button" id="su-notes" aria-pressed="false">Notes</button>
       <button type="button" id="su-erase">Erase</button>
-      <button type="button" id="su-undo">Undo (Z)</button>
+      <button type="button" id="su-undo">Undo</button>
+      <button type="button" id="su-mistakes" aria-pressed="${showMistakes}">Show mistakes</button>
       ${daily ? '' : '<button type="button" id="su-new">New puzzle</button>'}
-      <button type="button" id="su-leave">Back to the parlour</button>
     </div>
-    <p class="won" id="su-won" hidden></p>
-    <p class="keys">1–9 fill · N notes · arrows move · Backspace clear · Z undo · Esc back to the parlour</p>
+    <p class="won" id="su-won" role="status" hidden></p>
+    <p class="keys">1–9 fill · N notes · arrows move · Backspace clear · Z undo · Esc back to today</p>
   </div>`;
   document.body.append(root);
   const board = root.querySelector('.board') as HTMLElement;
@@ -96,17 +95,23 @@ export function startSudoku({ daily, level: asked, showMistakes }: { daily: bool
     return b;
   });
   const pad = [...root.querySelectorAll<HTMLButtonElement>('.pad button')];
-  const meta = root.querySelector('#su-meta') as HTMLElement;
+  const clockOut = root.querySelector('#su-clock') as HTMLElement;
   const won = root.querySelector('#su-won') as HTMLElement;
   const notesButton = root.querySelector('#su-notes') as HTMLButtonElement;
-  const showTime = () => (meta.textContent = `${daily ? "Today's" : 'Random'} · ${level} · ${clock(seconds)}`);
+  const mistakesButton = root.querySelector('#su-mistakes') as HTMLButtonElement;
+  const levelPick = root.querySelector('#su-level') as HTMLSelectElement;
+  const showTime = () => (clockOut.textContent = clock(seconds));
   const showWon = () => {
     won.hidden = false;
-    won.textContent = `Solved in ${clock(seconds)}. ${daily ? 'A new one tomorrow.' : 'Another?'}`;
+    won.textContent = `Solved in ${clock(seconds)}. ${!daily ? 'Another?' : day === dayKey(new Date()) ? 'A new one tomorrow.' : ''}`;
   };
 
   function save() {
     kept(store, JSON.stringify({ cells, notes, seconds: Math.floor(seconds) }));
+    // The page's log: a daily counts once something is written in; a solved day stays solved whatever level comes next.
+    if (!daily || !(done || cells.some((n, i) => n !== puzzle[i]) || notes.some(Boolean))) return;
+    if (!done && readLog()[day]?.sudoku?.done) return;
+    record('sudoku', day, { s: Math.floor(seconds), level, ...(done ? { done: true as const } : {}) });
   }
   function draw() {
     const pick = cells[at];
@@ -121,6 +126,7 @@ export function startSudoku({ daily, level: asked, showMistakes }: { daily: bool
     });
     for (const p of pad) p.disabled = cells.filter((n) => n === Number(p.dataset.n)).length >= 9; // all nine placed
     notesButton.setAttribute('aria-pressed', String(noting));
+    mistakesButton.setAttribute('aria-pressed', String(showMistakes));
     showTime();
   }
   function select(i: number) {
@@ -158,14 +164,23 @@ export function startSudoku({ daily, level: asked, showMistakes }: { daily: bool
     noting = !noting;
     draw();
   };
-  const leave = () => (location.href = location.pathname); // the parlour again
+  const leave = () => (location.href = location.pathname); // the front page again
   pad.forEach((p) => p.addEventListener('click', () => write(Number(p.dataset.n))));
   notesButton.addEventListener('click', toggleNotes);
+  mistakesButton.addEventListener('click', () => {
+    showMistakes = !showMistakes;
+    kept('puzzlecafe.sudoku.mistakes', showMistakes ? 'show' : 'hide');
+    draw();
+  });
+  levelPick.addEventListener('change', () => {
+    kept('puzzlecafe.sudoku.level', levelPick.value);
+    location.search = `?sudoku${daily ? '' : '=random'}${params.get('date') ? `&date=${day}` : ''}&level=${levelPick.value}`;
+  });
   root.querySelector('#su-erase')!.addEventListener('click', () => write(0));
   root.querySelector('#su-undo')!.addEventListener('click', back);
-  root.querySelector('#su-leave')!.addEventListener('click', leave);
   root.querySelector('#su-new')?.addEventListener('click', () => location.reload());
   addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLSelectElement) return; // the level list takes its own keys
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       back();

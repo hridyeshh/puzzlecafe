@@ -1,0 +1,5 @@
+.env*
+art-src
+docs
+dist
+.superpowers

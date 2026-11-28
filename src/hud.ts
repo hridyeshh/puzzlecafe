@@ -13,7 +13,7 @@ const CONTROLS = [
   ['E', 'radio'],
   ['R', 'back on the wheels'],
   ['Mouse', 'time, weather, season'],
-  ['H', 'this card'],
+  ['H Esc', 'controls'], // last: the one line left when the card shrinks
 ];
 
 /** One control on the panel: a stepper (◂ value ▸) with `step`, else a button that shows `show()` and runs `press`. */
@@ -97,9 +97,12 @@ export function createHud() {
   const help = document.body.appendChild(document.createElement('div'));
   help.id = 'help';
   help.innerHTML = CONTROLS.map(([key, what]) => `<div><kbd>${key}</kbd>${what}</div>`).join('');
-  setTimeout(() => (help.hidden = true), 12_000);
+  // 12 s after the first key (not from load: a slow load used up the time unseen) the card shrinks to its last line
+  // instead of going, so how to get it back stays on screen.
+  const toggleHelp = () => help.classList.toggle('mini');
+  addEventListener('keydown', () => setTimeout(() => help.classList.add('mini'), 12_000), { once: true });
   addEventListener('keydown', (e) => {
-    if (e.code === 'KeyH' && !e.repeat) help.hidden = !help.hidden;
+    if (e.code === 'KeyH' && !e.repeat) toggleHelp();
   });
 
   const get = (selector: string) => root.querySelector(selector) as HTMLElement;
@@ -109,6 +112,7 @@ export function createHud() {
   const boost = get('.nitro > i');
   const clock = get('.clock');
   return {
+    toggleHelp,
     /** `fuel` is 0–1, or null in zen mode; `message` is the hint line, empty for none; `nitro` 0–1. */
     update(kmh: number, fuel: number | null, hours: number, message: string, nitro: number) {
       boost.style.width = `${nitro * 100}%`;
