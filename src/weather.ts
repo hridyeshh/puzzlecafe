@@ -1,5 +1,5 @@
-// Weather and seasons. Weather: clear, cloudy, fog, rain or snow, changing every few minutes to suit the place (N skips
-// ahead). Seasons: spring, summer, autumn and winter, one a game day (G skips ahead). Their state is a handful of
+// Weather and seasons. Weather: clear, cloudy, fog, rain or snow, changing every few minutes to suit the place (the panel
+// picks). Seasons: spring, summer, autumn and winter, one a game day (the panel picks too). Their state is a handful of
 // uniforms the sky, the ground, the plants, the road and the sound read; rain and snow fall around the camera.
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cameraPosition, color, float, mod, normalize, positionLocal, sin, smoothstep, time, uniform, uv, vec3 } from 'three/tsl';
@@ -96,18 +96,20 @@ export function createWeather(scene: THREE.Scene, start: string | null, season: 
   fallers.renderOrder = 1;
   scene.add(fallers);
 
-  addEventListener('keydown', (e) => {
-    if (e.repeat) return;
-    if (e.code === 'KeyN') set(KINDS[(KINDS.indexOf(kind) + 1) % KINDS.length]);
-    if (e.code === 'KeyG') year = (Math.floor(year) + 1) % 4;
-  });
-
   return {
     get kind() {
       return kind;
     },
     get season() {
       return SEASONS[Math.floor(year) % 4];
+    },
+    /** The panel's ◂ ▸: the weather before or after this one (clear, cloudy, fog, rain, snow), faded into. */
+    stepWeather(by: number) {
+      set(KINDS[(KINDS.indexOf(kind) + by + KINDS.length) % KINDS.length]);
+    },
+    /** The season before or after this one, from its start. */
+    stepSeason(by: number) {
+      year = (Math.floor(year) + by + 4) % 4;
     },
     /**
      * Advance by dt seconds (`hours` of game time) where the car is (`biome`, `height` m): fade toward the weather,

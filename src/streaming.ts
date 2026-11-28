@@ -1,17 +1,19 @@
 // Streams tiles around the car: workers build them nearest first, here they become meshes, props, plants and colliders.
 import * as THREE from 'three/webgpu';
-import { attribute, color, cos, float, fract, fwidth, max, mix, normalView, normalWorld, positionView, positionWorld, smoothstep, step, uniform, uv, vec2, vec3, vertexColor } from 'three/tsl';
+import { Fn, If, attribute, cameraViewMatrix, color, cos, float, fract, fwidth, max, mix, normalWorld, positionWorld, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, vertexColor } from 'three/tsl';
 import { RAPIER, addFixed, addTerrain } from './physics.ts';
 import { blockMesh, disposeBlocks, disposeProps, propMeshes } from './city.ts';
 import { disposeHouses, houseMesh } from './houses.ts';
-import { noise2, noise3, noiseSharp } from './noise.ts';
-import { disposePlants, plantCollider, plantMeshes } from './plants.ts';
+import { noise2, noiseSharp } from './noise.ts';
+import type { Ground } from './grass.ts';
+import { FAR_BAND, NEAR, REST, createFlora, plantCollider } from './plants.ts';
 import { makeProp, makeSign } from './props.ts';
-import { RED_ROCK, ROCK, terrainIndex } from './terrain.ts';
+import { RED_ROCK, ROCK, type TileMesh, terrainIndex } from './terrain.ts';
 import { LODS, type Tile } from './tile.ts';
 import { grassTint, snowCover, wet, winter } from './weather.ts';
 import { FOOT } from './world/blocks.ts';
-import { CHUNK, type RoadMesh } from './world/chunk.ts';
+import { CHUNK, RES, type RoadMesh, STEP } from './world/chunk.ts';
+import { smoothstep as ease } from './world/fields.ts';
 import { ROAD_HALF, TRACK_HALF } from './world/roads.ts';
 
 /** World position and heading of a petrol station. */
@@ -22,21 +24,98 @@ export interface Station {
 }
 
 interface Loaded {
+  cx: number;
+  cz: number;
   lod: number;
   group: THREE.Group; // placed at the tile centre
   body: RAPIER.RigidBody | null; // fixed, at the tile centre, holding its colliders: a rebase moves one body, not thousands of colliders
   owned: THREE.BufferGeometry[]; // geometries only this tile uses
-  flora: THREE.Mesh[];
   homes: THREE.Mesh | null; // the tile's village houses
   town: THREE.Mesh | null; // the tile's city buildings
   kit: THREE.Mesh[]; // their props: rooftop tanks and towers, aerials, signs, crowns, mandirs
   stations: Station[];
+  casters: THREE.Object3D[]; // what casts shadows when the tile is near
+  surface: TileMesh | null; // the full-detail ground, for the grass; null once let go
+  pads: { x: number; z: number; r: number }[]; // cafés', stations' and bookstores' pads (world x, z, radius)
 }
 
-// The ground: the tile's vertex colours (grass, dry grass, sand, rock, gravel), with detail drawn per pixel from noise
-// anchored to the world (hence the origin): drier and greener patches, grain, rock on steep ground, wet sand at the sea.
+// Ground textures (CC0, sources in art-src/ground/README.md). Each repeats every power of two metres, so it lines up
+// across the origin's jumps (whole chunks) with no offset. A colour map adds detail, not colour: it is divided by its
+// own mean (measured once loaded), so the vertex colours, the golden patches and the season still set the hue, and far
+// off, where the mipmaps average it out, the ground looks as it did before.
+const maps: Promise<void>[] = [];
+function groundMap(file: string, mean?: THREE.Vector3) {
+  const t = new THREE.Texture();
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = mean ? 8 : 4; // normal maps need less
+  if (mean) t.colorSpace = THREE.SRGBColorSpace;
+  const img = new Image();
+  img.src = `/ground/${file}.jpg`;
+  maps.push(img.decode().then(() => {
+    t.image = img;
+    t.needsUpdate = true;
+    if (mean) {
+      // The mean in linear light, from a quarter-size copy (each of its pixels a 4×4 average, close enough in sRGB).
+      const g = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }).getContext('2d', { willReadFrequently: true })!;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, 0, 0, 256, 256);
+      const px = g.getImageData(0, 0, 256, 256).data;
+      const sum = [0, 0, 0];
+      for (let i = 0; i < px.length; i++) if (i % 4 < 3) sum[i % 4] += ((px[i] / 255 + 0.055) / 1.055) ** 2.4;
+      mean.fromArray(sum.map((v) => v / 65536));
+    }
+  }));
+  return t;
+}
+/** Resolves once the ground's textures are in, for the first frame. */
+export const groundReady = () => Promise.all(maps);
+/** Where a texture is read: coordinates in metres, and their screen derivatives taken where every pixel runs them, so a
+ * texture can be read inside a branch only some pixels take (WGSL allows only reads with given derivatives there). */
+interface Plane {
+  uv: THREE.Node<'vec2'>;
+  dx: THREE.Node<'vec2'>;
+  dy: THREE.Node<'vec2'>;
+}
+/** A colour map and its normal map, repeating every `size` m; `detail` is the colour divided by its mean. */
+function groundPair(name: string, size: number, normals = true) {
+  const mean = uniform(new THREE.Vector3(0.5, 0.5, 0.5));
+  const colour = groundMap(name, mean.value);
+  const normal = normals ? groundMap(`${name}_n`) : null;
+  const read = (t: THREE.Texture, c: Plane) => texture(t, c.uv.div(size)).grad(c.dx.div(size), c.dy.div(size)).rgb;
+  return {
+    detail: (c: Plane) => read(colour, c).div(mean),
+    bump: (c: Plane) => read(normal!, c).mul(2).sub(1), // tangent space, OpenGL's way up
+  };
+}
+const GRASS = groundPair('grass', 4); // ambientCG Grass004 (1.4 m; drawn larger, so its clumps last into the distance)
+const STRAW = groundPair('dry', 4); // Poly Haven grass_ground (2.5 m)
+const SAND = groundPair('sand', 8); // Poly Haven coast_sand_01: sand and fine gravel
+const STONE = groundPair('rock', 8); // Poly Haven tiger_rock
+const ASPHALT = groundPair('asphalt', 4, false); // Poly Haven asphalt_02
+/** `read()` into a variable where `on`, else `none`: a texture is read only where it shows (most ground is just grass). */
+function only(on: THREE.Node<'bool'>, none: THREE.Node<'vec3'>, read: () => THREE.Node<'vec3'>) {
+  const v = vec3(none).toVar();
+  If(on, () => {
+    v.assign(read());
+  });
+  return v;
+}
+/** The triplanar sum of `read(k)` for the sides k (0 east, 1 top, 2 north) by weights `w`, skipping those weighted 0. */
+function sides(w: THREE.Node<'vec3'>, read: (k: number) => THREE.Node<'vec3'>) {
+  const v = vec3(0).toVar();
+  for (const [k, wk] of [w.x, w.y, w.z].entries()) {
+    If(wk.greaterThan(0), () => {
+      v.addAssign(read(k).mul(wk));
+    });
+  }
+  return v;
+}
+
+// The ground: the tile's vertex colours (grass, dry grass, sand, rock, gravel) with the textures above for detail, and
+// noise anchored to the world (hence the origin) for drier and greener patches; rock on steep ground, wet sand at the sea.
 // In a city it is paved where the city is built up, patchy where it thins out into open land, and sand down by its river.
-const originXZ = uniform(new THREE.Vector2());
+/** The floating origin's world x, z, for shaders that anchor noise to the world. */
+export const originXZ = uniform(new THREE.Vector2());
 /** The city: its middle (world x, z), the radius of its ring (negative: no city) and its level. */
 export const townAt = uniform(new THREE.Vector4(0, 0, -1, 0));
 /** That city's paving. */
@@ -45,45 +124,75 @@ const ground = new THREE.MeshStandardNodeMaterial({ vertexColors: true });
 {
   const p = positionWorld.xz.add(originXZ);
   const y = positionWorld.y;
-  const patches = smoothstep(-0.3, 0.45, noise2(p.mul(0.022))); // golden dry grass over most of it
-  const mottle = noise2(p.mul(0.16)).mul(0.08);
-  const grain = noise2(p.mul(0.6)).add(noise2(p.mul(2.7))).mul(0.06).add(mottle).add(1);
+  // Golden dry grass over most of it, broken into clumps of green and dry about 15 m across, and lighter and darker.
+  const patches = smoothstep(-0.3, 0.45, noise2(p.mul(0.022)).add(noise2(p.mul(0.07)).mul(0.3)));
+  const straw = smoothstep(0.3, 0.7, patches); // which grass texture: the same patches with a sharper edge, so most pixels read one
+  const mottle = noise2(p.mul(0.11)).mul(0.14).add(1);
+  const soil = attribute('soil', 'float');
   // Steep ground is rock: by the smooth normal, and by the triangle's own (from screen-space derivatives), so a cliff a
   // single tall triangle wide in a far tile is rock too, not a blend of the grass above it and the sand below.
-  const faceWorld = positionWorld.dFdx().cross(positionWorld.dFdy()).normalize();
-  const sheer = smoothstep(0.75, 0.55, faceWorld.y.abs());
+  const facet = positionWorld.dFdx().cross(positionWorld.dFdy()).normalize();
+  const sheer = smoothstep(0.75, 0.55, facet.y.abs());
   const steep = max(smoothstep(0.85, 0.6, normalWorld.y), sheer);
-  // Rock: blotches of lighter and darker stone, and gullies: noise over the ground plan alone, which on a steep face
-  // runs straight down it. (Level bands read as stripes or a concrete wall; 3D noise sliced by a slope, as contours.)
-  const gully = smoothstep(-0.3, 0.5, noise2(p.mul(0.07)));
-  const blotch = noise3(p.mul(0.09), y.mul(0.09)).mul(0.16).add(grain).sub(0.03);
-  const stone = mix(vec3(...ROCK), vec3(...RED_ROCK), smoothstep(0.4, 0.6, attribute('arid', 'float')));
-  const rock = stone.mul(blotch.mul(gully.mul(0.4).add(0.66))).div(vertexColor()); // the material multiplies by the vertex colour
-  const shore = smoothstep(0.9, 0.25, y); // wet sand at the waterline
-  const dry = mix(mix(vec3(1), vec3(1.4, 1.16, 0.68), patches).mul(grain).mul(grassTint), rock, steep) // the season, on what grows
-    .mul(mix(float(1), float(0.62), shore))
-    .mul(wet.mul(-0.2).add(1)); // rain darkens it
+  // Cliff faces are lit by their own facets rather than normals smoothed into the level ground around them.
+  const base = mix(normalWorld, facet.mul(facet.dot(normalWorld).sign()), sheer).normalize();
+  // Rock is mapped from all three sides (triplanar), weighted by which way the ground faces, so a cliff is not smeared.
+  // Sharp weights, and none under a twentieth of the largest, so most of a face reads one side, not three.
+  const facing = base.abs().pow(vec3(8));
+  const side = facing.mul(step(facing.x.max(facing.y).max(facing.z).mul(0.05), facing));
+  const w = side.div(side.x.add(side.y).add(side.z));
   // Snow lies on level enough ground where it is cold (inland, not desert): after snowfall, and all winter.
   const lying = max(snowCover, winter).mul(attribute('cold', 'float')).mul(smoothstep(0.55, 0.9, normalWorld.y));
   const ring = smoothstep(townAt.z.add(25), townAt.z.sub(5), p.sub(townAt.xy).length()).mul(step(0, townAt.z));
   const sand = ring.mul(smoothstep(townAt.w.sub(0.3), townAt.w.sub(1.2), y));
   const paved = smoothstep(0.12, 0.4, attribute('town', 'float').add(noise2(p.mul(0.03)).mul(0.12)));
-  const paved0 = paving.mul(grain).mul(wet.mul(-0.25).add(1));
-  const urban = mix(mix(dry, paved0.div(vertexColor()), paved), color(0xb39d78).mul(grain).div(vertexColor()), sand);
-  ground.colorNode = mix(urban, vec3(0.92, 0.94, 0.97).div(vertexColor()), lying);
-  ground.roughnessNode = mix(float(0.95), float(0.4), shore);
-  // Cliff faces are lit by their own facets rather than normals smoothed into the level ground around them, and they
-  // are rough: a bump from noise (the screen-space derivative of a height in metres, after Mikkelsen's "Bump Mapping
-  // Unparametrized Surfaces"), fading out with distance before it would shimmer.
-  const [sx, sy] = [positionView.dFdx(), positionView.dFdy()];
-  const face = sx.cross(sy).normalize();
-  const n = mix(normalView, face.mul(face.dot(normalView).sign()), sheer).normalize();
-  const relief = noise3(p.mul(0.3), y.mul(0.22)).mul(0.5).add(gully.mul(0.6))
-    .mul(steep)
-    .mul(smoothstep(160, 40, positionView.z.negate()));
-  const [r1, r2] = [sy.cross(n), n.cross(sx)];
-  const det = sx.dot(r1);
-  ground.normalNode = det.abs().mul(n).sub(det.sign().mul(relief.dFdx().mul(r1).add(relief.dFdy().mul(r2)))).normalize();
+  /** Each Fn's planes: from above, from the east (x) and from the north (z). Their derivatives are taken first. */
+  const planes = () => {
+    const [dx, dy] = [positionWorld.dFdx().toVar(), positionWorld.dFdy().toVar()];
+    return {
+      top: { uv: positionWorld.xz, dx: dx.xz, dy: dy.xz },
+      east: { uv: positionWorld.zy, dx: dx.zy, dy: dy.zy },
+      north: { uv: positionWorld.xy, dx: dx.xy, dy: dy.xy },
+    };
+  };
+  ground.colorNode = Fn(() => {
+    const { top, east, north } = planes();
+    const [st, so, pick, pv, sd, wt] = [steep.toVar(), soil.toVar(), straw.toVar(), paved.toVar(), sand.toVar(), w.toVar()];
+    const green = only(pick.lessThan(0.998), vec3(1), () => GRASS.detail(top));
+    const dry = only(pick.greaterThan(0.002), vec3(1), () => STRAW.detail(top));
+    const grit = only(max(so, sd).greaterThan(0.002), vec3(1), () => SAND.detail(top));
+    const cut = only(st.greaterThan(0.002), vec3(1), () => sides(wt, (k) => STONE.detail([east, top, north][k])));
+    const tar = only(pv.greaterThan(0.002), vec3(1), () => ASPHALT.detail(top));
+    const gully = smoothstep(-0.3, 0.5, noise2(p.mul(0.07))); // gullies running down a face
+    const stone = mix(vec3(...ROCK), vec3(...RED_ROCK), smoothstep(0.4, 0.6, attribute('arid', 'float')));
+    const rock = stone.mul(cut).mul(mottle).mul(gully.mul(0.4).add(0.66)).div(vertexColor()); // the material multiplies by the vertex colour
+    const growth = mix(mix(vec3(1), mix(green, dry, pick), 1.5).max(0), grit, so); // the grass at more contrast
+    const shore = smoothstep(0.9, 0.25, y); // wet sand at the waterline
+    const land = mix(growth.mul(mix(vec3(1), vec3(1.4, 1.16, 0.68), patches)).mul(mottle).mul(grassTint), rock, st) // the season, on what grows
+      .mul(mix(float(1), float(0.62), shore))
+      .mul(wet.mul(-0.2).add(1)); // rain darkens it
+    const paved0 = tar.mul(paving).mul(wet.mul(-0.25).add(1));
+    const urban = mix(mix(land, paved0.div(vertexColor()), pv), grit.mul(color(0xb39d78)).div(vertexColor()), sd);
+    return mix(urban, vec3(0.92, 0.94, 0.97).div(vertexColor()), lying);
+  })();
+  ground.roughnessNode = mix(float(0.95), float(0.4), smoothstep(0.9, 0.25, y));
+  // Relief from the normal maps, blended onto the ground's normal the "whiteout" way (Ben Golus, "Normal Mapping for a
+  // Triplanar Shader"): what grows and the sand from above, rock from all three sides. Snow and paving lie smooth.
+  ground.normalNode = Fn(() => {
+    const { top, east, north } = planes();
+    const [st, so, pick, wt, b] = [steep.toVar(), soil.toVar(), straw.toVar(), w.toVar(), base.toVar()];
+    const flat = vec3(0, 0, 1);
+    const green = only(pick.lessThan(0.998), flat, () => GRASS.bump(top));
+    const dry = only(pick.greaterThan(0.002), flat, () => STRAW.bump(top));
+    const grit = only(so.greaterThan(0.002), flat, () => SAND.bump(top));
+    const t = mix(mix(green, dry, pick), grit, so);
+    const growing = vec3(t.x.add(b.x), b.y, t.y.add(b.z)).normalize();
+    const cliff = only(st.greaterThan(0.002), b, () => sides(wt, (k) => {
+      const t = STONE.bump([east, top, north][k]);
+      return [vec3(t.z.abs().mul(b.x), t.y.add(b.y), t.x.add(b.z)), vec3(t.x.add(b.x), t.z.abs().mul(b.y), t.y.add(b.z)), vec3(t.x.add(b.x), t.y.add(b.y), t.z.abs().mul(b.z))][k];
+    }).normalize());
+    return cameraViewMatrix.mul(vec4(mix(mix(growing, cliff, st), b, max(lying, paved)), 0)).xyz.normalize();
+  })();
 }
 
 // Asphalt with a dashed centre line and solid edge lines, painted from uv (x: dash periods, y: metres across). A mark of
@@ -164,6 +273,7 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
   const key = (cx: number, cz: number) => `${cx},${cz}`;
   const ring = (cx: number, cz: number) => Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz));
   const lodAt = (cx: number, cz: number) => (ring(cx, cz) > last ? -1 : LODS.findIndex((l) => ring(cx, cz) <= l.reach));
+  const flora = createFlora(scene, origin); // every tile's plants, in a few draws
 
   function place(t: Tile): Loaded {
     const x = t.cx * CHUNK + CHUNK / 2 - origin.x;
@@ -179,6 +289,7 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
     geometry.setAttribute('cold', new THREE.BufferAttribute(t.mesh.cold, 1));
     geometry.setAttribute('arid', new THREE.BufferAttribute(t.mesh.arid, 1));
     geometry.setAttribute('town', new THREE.BufferAttribute(t.mesh.town, 1));
+    geometry.setAttribute('soil', new THREE.BufferAttribute(t.mesh.soil, 1));
     // Terrain receives shadows but casts none: with a low sun, hill shadows would end at the shadow map's edge.
     // Slopes facing away from the sun already darken through lighting.
     const terrain = new THREE.Mesh(geometry, ground);
@@ -243,19 +354,18 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       }
     }
 
-    // Plants: instanced per kind; trunks and rocks get colliders.
-    const plants = t.plants;
-    const flora = plants ? plantMeshes(plants) : [];
-    for (const mesh of flora) group.add(mesh);
-    const p = plants ?? new Float32Array();
-    for (let i = 0; i < p.length; i += 6) {
+    // Plants: batched with the other tiles' (far tiles bring only their trees, as billboards); at full detail trunks
+    // and rocks get colliders.
+    const p = t.plants ?? new Float32Array();
+    if (p.length > 0) flora.set(key(t.cx, t.cz), x + origin.x, z + origin.z, p, t.lod > 0 ? FAR_BAND : ring(t.cx, t.cz) <= 1 ? NEAR : REST);
+    for (let i = 0; body && i < p.length; i += 6) {
       const shape = plantCollider(p[i + 5], p[i + 3]);
       if (!shape) continue;
       const desc = shape.shape === 'ball' ? RAPIER.ColliderDesc.ball(shape.size) : RAPIER.ColliderDesc.cylinder(shape.lift, shape.size);
-      addFixed(physics, desc.setTranslation(p[i], p[i + 1] + shape.lift, p[i + 2]), body ?? undefined);
+      addFixed(physics, desc.setTranslation(p[i], p[i + 1] + shape.lift, p[i + 2]), body);
     }
 
-    // Village houses, at every detail so villages show on far hills; near ones are solid.
+    // Village houses, out to the middle detail so villages show on nearer hills; near ones are solid.
     const homes = t.houses.length > 0 ? houseMesh(t.houses) : null;
     if (homes) group.add(homes);
     const hs = t.houses;
@@ -292,33 +402,92 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       addFixed(physics, desc, body);
     }
 
+    // Nothing in a tile moves (only the whole tile, on a rebase): work its matrices out once, not every frame.
+    group.updateMatrixWorld(true);
+    const casters: THREE.Object3D[] = [];
+    group.traverse((o) => {
+      o.matrixAutoUpdate = false;
+      if (o.castShadow) casters.push(o);
+    });
     scene.add(group);
     const stations = t.pois.filter((s) => s.kind === 'station').map(({ x: sx, z: sz, yaw }) => ({ x: sx, z: sz, yaw }));
-    return { lod: t.lod, group, body, owned, flora, homes, town, kit, stations };
+    const pads = t.pois.filter((p) => p.pad > 0).map((p) => ({ x: p.x, z: p.z, r: p.pad }));
+    const made = { cx: t.cx, cz: t.cz, lod: t.lod, group, body, owned, homes, town, kit, stations, casters, surface: t.lod === 0 ? t.mesh : null, pads };
+    shade(made);
+    return made;
+  }
+
+  // Shadows fall within 60 m of the car, but the shadow camera reaches 200 m toward the sun, and a tile's merged houses,
+  // buildings and plants are as big as the tile: farther tiles would be drawn into the shadow map whole (in a city
+  // ~900k triangles, and a draw each). So only the tiles under and around the car cast.
+  function shade(t: Loaded) {
+    const near = ring(t.cx, t.cz) <= 1;
+    for (const o of t.casters) o.castShadow = near;
+    if (t.lod === 0) flora.band(key(t.cx, t.cz), near ? NEAR : REST);
   }
 
   function remove(t: Loaded) {
+    t.surface = null;
     scene.remove(t.group);
     for (const g of t.owned) {
       if (g.index && indices.get(LODS[t.lod].res) === g.index) g.setIndex(null); // shared; keep it
       g.dispose();
     }
-    for (const mesh of t.flora) disposePlants(mesh);
+    flora.remove(key(t.cx, t.cz));
     if (t.homes) disposeHouses(t.homes);
     if (t.town) disposeBlocks(t.town);
     for (const mesh of t.kit) disposeProps(mesh);
     if (t.body) physics.removeRigidBody(t.body); // and its colliders
   }
 
-  return {
+  let read: Loaded | undefined; // the tile `ground` read last: reads come in runs over one tile
+  const api = {
+    /** Called with a full-detail tile's world box when it comes in. */
+    landed: null as ((x0: number, z0: number, x1: number, z1: number) => void) | null,
+    /**
+     * The ground at world (x, z) as its full-detail tile draws it (height, colour, normal, cold) and how much grass it
+     * takes: none on sand, gravel, rock, paving, snow, a pad or a city's river bank. False where that tile is not in.
+     */
+    ground(x: number, z: number, out: Ground): boolean {
+      const cx = Math.floor(x / CHUNK);
+      const cz = Math.floor(z / CHUNK);
+      if (!read?.surface || read.cx !== cx || read.cz !== cz) read = loaded.get(key(cx, cz));
+      const s = read?.surface;
+      if (!read || !s) return false;
+      // The tile's triangles: (a, a + 1, b) and (b, a + 1, b + 1) in each cell, i along x and j along z.
+      const [u, v] = [(x - cx * CHUNK) / STEP, (z - cz * CHUNK) / STEP];
+      const [i, j] = [Math.min(RES - 1, Math.floor(u)), Math.min(RES - 1, Math.floor(v))];
+      const [fu, fv] = [u - i, v - j];
+      const a = i * (RES + 1) + j;
+      const b = a + RES + 1;
+      const [p, q, r, wp, wq, wr] = fu + fv <= 1 ? [a, b, a + 1, 1 - fu - fv, fu, fv] : [b + 1, a + 1, b, fu + fv - 1, 1 - fu, 1 - fv];
+      const at3 = (arr: Float32Array, k: number) => arr[p * 3 + k] * wp + arr[q * 3 + k] * wq + arr[r * 3 + k] * wr;
+      const at1 = (arr: Float32Array) => arr[p] * wp + arr[q] * wq + arr[r] * wr;
+      const [nx, ny, nz] = [at3(s.normal, 0), at3(s.normal, 1), at3(s.normal, 2)];
+      const n = Math.hypot(nx, ny, nz) || 1;
+      out.y = at3(s.position, 1);
+      out.r = at3(s.color, 0);
+      out.g = at3(s.color, 1);
+      out.b = at3(s.color, 2);
+      out.nx = nx / n;
+      out.nz = nz / n;
+      out.cold = at1(s.cold);
+      let grow = (1 - at1(s.soil)) * ease(0.62, 0.82, ny / n) * ease(0.3, 0.08, at1(s.town)) * ease(0.6, 1.2, out.y) * ease(460, 400, out.y);
+      for (const pad of read.pads) if (Math.hypot(x - pad.x, z - pad.z) < pad.r) grow = 0;
+      const c = townAt.value; // a city's river bank is sand, as the ground shader draws it
+      if (c.z >= 0) grow *= 1 - ease(c.z + 25, c.z - 5, Math.hypot(x - c.x, z - c.y)) * ease(c.w - 0.3, c.w - 1.2, out.y);
+      out.grow = grow;
+      return true;
+    },
     /** Keep tiles around world (px, pz) at the right detail; finished tiles go in for up to `budget` ms per call. */
     update(px: number, pz: number, budget = 6) {
       originXZ.value.set(origin.x, origin.z);
+      const [was, wasZ] = [ccx, ccz];
       ccx = Math.floor(px / CHUNK);
       ccz = Math.floor(pz / CHUNK);
+      if (ccx !== was || ccz !== wasZ) for (const t of loaded.values()) shade(t);
       for (const [k, t] of loaded) {
-        const [cx, cz] = k.split(',').map(Number);
-        if (ring(cx, cz) <= last + 1) continue;
+        if (ring(t.cx, t.cz) <= last + 1) continue;
         remove(t);
         loaded.delete(k);
       }
@@ -329,9 +498,11 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
         if (asked.get(k) === t.lod) asked.delete(k);
         if (lodAt(t.cx, t.cz) !== t.lod) continue; // the car moved on; it is wanted at another detail now
         const old = loaded.get(k);
+        if (old) remove(old); // first: the new tile's plants take its place in the batches
         loaded.set(k, place(t));
-        if (old) remove(old);
+        if (t.lod === 0) api.landed?.(t.cx * CHUNK, t.cz * CHUNK, (t.cx + 1) * CHUNK, (t.cz + 1) * CHUNK);
       }
+      flora.update(performance.now());
       if (idle.length === 0) return;
       // Ask for what is missing or at the wrong detail, nearest first.
       const wanted: [number, number, number, number][] = [];
@@ -362,9 +533,11 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
     },
     /** Floating origin: move everything back by (sx, sz). */
     shift(sx: number, sz: number) {
+      flora.shift();
       for (const t of loaded.values()) {
         t.group.position.x -= sx;
         t.group.position.z -= sz;
+        t.group.updateMatrix(); // and its children follow on the next render
         if (!t.body) continue;
         const p = t.body.translation();
         t.body.setTranslation({ x: p.x - sx, y: p.y, z: p.z - sz }, false);
@@ -375,4 +548,5 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       return loaded.size;
     },
   };
+  return api;
 }

@@ -5,13 +5,11 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { createAudio } from './audio.ts';
 import { createAutodrive } from './autodrive.ts';
-import { createBike, createRaceView, loadBike } from './bike.ts';
-import { HALF, LAPS, RACE_KEYS, RIVALS, type RivalLevel, createRace } from './race.ts';
 import { type CarName, GARAGE, PAINTS, createCarModel, createFlames, loadCar, turnWheels } from './car.ts';
 import { LEVELS, type Level, createChase } from './chase.ts';
 import { createDaylight, night, smog, smogDay, smogNight } from './daylight.ts';
 import { createGarage } from './garage.ts';
-import { createHud } from './hud.ts';
+import { createHud, createPanel } from './hud.ts';
 import { createMap } from './map.ts';
 import { createOcean } from './ocean.ts';
 import { createPoliceView } from './police.ts';
@@ -21,28 +19,28 @@ import { createTrackView } from './track.ts';
 import { createCar, createWorld, type Intent } from './physics.ts';
 import { type CityModels, blockMesh, createCityView, disposeBlocks, disposeProps, loadCityModels, propMeshes, setCityLook } from './city.ts';
 import { disposeHouses, houseMesh } from './houses.ts';
-import { disposePlants, plantMeshes } from './plants.ts';
-import { ISLAND_X, loadModels, makeProp, makeSign, raceLook } from './props.ts';
-import { barrierSamples, createStreaming, paving, townAt } from './streaming.ts';
+import { createGrass } from './grass.ts';
+import { disposePlants, farMesh, foliageReady, plantMeshes } from './plants.ts';
+import { ISLAND_X, loadModels, makeProp, makeSign } from './props.ts';
+import { barrierSamples, createStreaming, groundReady, paving, townAt } from './streaming.ts';
 import { CHUNK } from './world/chunk.ts';
 import { type City, sunk, themeOf } from './world/cities.ts';
 import { laneOf } from './world/roads.ts';
 import { createWeather, wet } from './weather.ts';
 import { BIOMES, type Biome, biomeAt, cityStart, findPlace, regionAt } from './world/places.ts';
 import { progress, route } from './world/route.ts';
-import { type Track, circuit, createLaps, raceLine } from './world/tracks.ts';
+import { type Track, createLaps } from './world/tracks.ts';
 import { makeWorld } from './world/world.ts';
 
 const params = new URLSearchParams(location.search);
 const SEED = Number(params.get('seed') ?? 1);
-// Knuckle Run (?race=coast|pass|city, with &rivals= and &pack=): a bike race (race.ts) instead of the calm drive.
 // Quality: ?q=low|medium|high, else the tier picked on the landing page, else the one the first drive's benchmark
 // settled on (see adapt), else medium on computers and low on phones and tablets (no mouse or trackpad). Low on a
 // phone keeps fewer tiles, for the memory iOS Safari allows a page. High adds ambient occlusion.
 const touch = !matchMedia('(any-pointer: fine)').matches;
 const PRESETS = {
   low: { dpr: 1, shadows: 0, far: touch ? 5 : 6, ao: false },
-  medium: { dpr: 1.5, shadows: 2048, far: 9, ao: false },
+  medium: { dpr: 1.5, shadows: 2048, far: 7, ao: false }, // 7 chunks (~1.9 km, fog beyond): 225 tiles, not 9's 361
   high: { dpr: 2, shadows: 4096, far: 9, ao: true },
 };
 type Tier = keyof typeof PRESETS;
@@ -52,7 +50,8 @@ const pickedTier = (asked ?? (settled === 'low' || settled === 'medium' ? settle
 const tier: Tier = pickedTier in PRESETS ? pickedTier : touch ? 'low' : 'medium';
 const quality = PRESETS[tier];
 // ?fps=30 (or a phone the benchmark found too slow for 60): a frame every other refresh.
-const FRAME_GAP = (params.get('fps') ?? kept('puzzlecafe.fps')) === '30' ? 28 : 10;
+// ?fps=max: no cap, for measuring in a browser started with --disable-frame-rate-limit (frame time then shows the cost).
+const FRAME_GAP = params.get('fps') === 'max' ? 0 : (params.get('fps') ?? kept('puzzlecafe.fps')) === '30' ? 28 : 10;
 // Continue your drive (?continue): where, when and in what the last one left off.
 let saved: { x?: number; z?: number; yaw?: number; t?: number; season?: string; car?: string; fuel?: number } = {};
 try {
@@ -66,13 +65,6 @@ const DT = 1 / 60; // fixed physics step
 
 // The main thread keeps its own world for heights, autodrive and the map; workers build the tiles.
 const world = makeWorld(SEED);
-// ?race=track: Knuckle Run, three laps of one of the world's race tracks (?track=coast|desert|mountains names one; the
-// parlour's disk picks at random). A world with no track has no race.
-const wantsRace = params.get('race') === 'track';
-const tracks = world.fields.tracks;
-const raceTrack = wantsRace ? (tracks.find((t) => t.id === params.get('track')) ?? tracks[Math.floor(Math.random() * tracks.length)] ?? null) : null;
-const racing = raceTrack !== null;
-const raced = raceTrack ? raceLine(raceTrack, LAPS) : null;
 // Floating origin: world position of local (0, 0), kept in float64 and a multiple of CHUNK.
 // Meshes and physics live in local coordinates so float32 never sees big numbers.
 const origin = { x: 0, z: 0 };
@@ -102,11 +94,11 @@ addEventListener('resize', () => {
 });
 
 // Time of day: starts late afternoon (?t=hours picks), one game hour every two real minutes (slower around sunrise and
-// sunset); T skips an hour.
+// sunset); the panel steps it.
 let hours = Number(params.get('t') ?? saved.t ?? 16.5) % 24;
 const daylight = createDaylight(renderer, scene, { shadowSize: quality.shadows || 512, fogFar: (quality.far + 0.5) * CHUNK });
 const ocean = createOcean(daylight.seaEnvironment);
-// ?weather=clear|cloudy|fog|rain|snow (N for the next); ?season=spring|summer|autumn|winter (G for the next).
+// ?weather=clear|cloudy|fog|rain|snow; ?season=spring|summer|autumn|winter (the panel steps both).
 const weather = createWeather(scene, params.get('weather'), params.get('season') ?? saved.season ?? null);
 scene.add(ocean.mesh);
 // Render through a pipeline: bright things (sun on the water, lights at night) bloom; then, after tone mapping, a grade
@@ -149,9 +141,14 @@ pipeline.outputNode = vec4(graded.rgb.mul(smoothstep(0.35, 0.85, screenUV.sub(0.
 
 // ---------- terrain tiles, streamed around the car
 
-const models = Promise.all([loadModels(), racing && loadBike().catch(() => null)]); // before any tile makes a prop, and the bikes
+const models = Promise.all([loadModels(), groundReady().catch(() => undefined), foliageReady.catch(() => undefined)]); // before any tile makes a prop, and the ground's and plants' textures
 const physics = await createWorld();
 const tiles = createStreaming(scene, physics, origin, SEED, quality.far);
+// Dense grass around the camera (one draw), standing on the full-detail tiles; redone where a tile comes in.
+const grass = createGrass(tiles.ground, origin);
+tiles.landed = grass.refresh;
+scene.add(grass.mesh);
+const facing = new THREE.Vector3();
 // The cities' set pieces (rivers, ghats, landmarks, light-forms; their streets and buildings stream in with the tiles):
 // each is built when the car first comes within sight of it, and let go again far behind.
 const SIGHT = 6500; // m beyond a city's ring from which its set pieces show
@@ -226,8 +223,7 @@ const place = params.get('place') as Biome | null;
 const from = params.get('from')?.split(',').map(Number);
 const spawn = world.spawn();
 const start =
-  raced ? raced.start
-  : at?.length === 3 && at.every(Number.isFinite)
+  at?.length === 3 && at.every(Number.isFinite)
     ? { x: at[0], z: at[1], yaw: at[2] }
     : place && ((place as string) === 'city' || world.fields.cities.some((c) => c.kind === place))
       ? (cityStart(world, place) ?? spawn)
@@ -238,8 +234,6 @@ const start =
       : spawn;
 origin.x = Math.floor(start.x / CHUNK) * CHUNK;
 origin.z = Math.floor(start.z / CHUNK) * CHUNK;
-// While racing, every paperboxd café and bookstore takes Knuckle Run's colours (the paddocks' always have them).
-if (racing) raceLook.on = true;
 await models;
 await lookAround(start.x, start.z, false);
 await trackside(start.x, start.z, false);
@@ -253,7 +247,7 @@ while (!tiles.ready(start.x, start.z)) {
 
 // Just above where it rests on its springs (0.77 m): dropped from higher it lands rolling, too fast for the hold on a ramp.
 const SET_DOWN = 0.9;
-const car = createCar(physics, start.x - origin.x, ((start as { h?: number }).h ?? world.heightAt(start.x, start.z)) + SET_DOWN, start.z - origin.z, start.yaw, racing ? { half: HALF } : undefined);
+const car = createCar(physics, start.x - origin.x, ((start as { h?: number }).h ?? world.heightAt(start.x, start.z)) + SET_DOWN, start.z - origin.z, start.yaw);
 /** A setting kept in localStorage, where storage allows. */
 function kept(key: string, value?: string): string | null {
   try {
@@ -264,9 +258,8 @@ function kept(key: string, value?: string): string | null {
   }
 }
 let carName = params.get('car') ?? saved.car ?? kept('puzzlecafe.car') ?? 'coupe';
-const bike = racing ? createBike(0xd62828, 0x1b1b1f, 0xf4ead2, true) : null; // in a race the player rides a red bike
-const garageCar = !bike && carName in GARAGE ? await loadCar(carName as CarName).catch(() => null) : null;
-const first = bike ? { group: bike.group, wheels: [] as THREE.Object3D[], beam: bike.beam! } : (garageCar ?? createCarModel(carName in PAINTS ? (carName as keyof typeof PAINTS) : 'champagne'));
+const garageCar = carName in GARAGE ? await loadCar(carName as CarName).catch(() => null) : null;
+const first = garageCar ?? createCarModel(carName in PAINTS ? (carName as keyof typeof PAINTS) : 'champagne');
 let carModel = first.group;
 let wheels = first.wheels;
 const headlight = first.beam; // kept across car swaps: a new light would recompile every lit material
@@ -324,29 +317,13 @@ let fuel = Math.min(1, Math.max(0, Number(params.get('fuel') ?? saved.fuel ?? 1)
 let zen = params.has('zen') || touch; // Z: endless fuel (phones start in it: there is no key to refuel with)
 let nitro = 1; // Shift: the boost tank, 0–1
 let spent = false; // it ran dry: no boost until Shift is let go (held, it would fire every other frame as the tank refilled a hair)
-const hud = createHud(racing ? RACE_KEYS : undefined);
-if (wantsRace && !racing) hud.place('No race track in this world');
+const hud = createHud();
 // Chase mode (P): police, then a helicopter, chase you. Off unless picked on the landing page or with
 // ?chase=easy|normal|hard; P switches it on (at the level last picked, else normal) and off.
 const chase = createChase(physics, world, origin, car, rescue);
 const police = createPoliceView(scene, chase, renderer, camera);
 const picked = params.get('chase') ?? kept('puzzlecafe.chase');
 if (picked && picked in LEVELS) chase.set(picked as Level);
-const rivals = params.get('rivals') ?? '';
-const race = raced && raceTrack
-  ? createRace(physics, world, origin, car, {
-      line: raced.line,
-      laps: LAPS,
-      lap: circuit(raceTrack).length,
-      level: rivals in RIVALS ? (rivals as RivalLevel) : 'racers',
-      pack: Math.min(14, Math.max(2, Number(params.get('pack')) || 9)),
-      start,
-      autoFight: touch,
-      reset: rescue,
-    })
-  : null;
-const raceView = race && bike ? createRaceView(scene, race, bike) : null;
-if (race) zen = true; // no fuel to watch in a race
 const garage = createGarage(renderer, swapCar);
 // Travelling (the map's buttons and pins) starts the drive again there, at the same hour and in the same season.
 const map = createMap(world, {
@@ -356,7 +333,7 @@ const map = createMap(world, {
   routeTo: setRoute,
   toggleAuto: () => (auto = !auto),
 });
-const story = race ? null : createStory(world, hud.place); // a race needs J and K (the story's journal and subtitles keys)
+const story = createStory(world, hud.place);
 const pad = touch ? createTouch(() => (auto = false)) : null;
 // The GPS: a destination picked on the map (its Route button), the grid nodes to pass on the way there, and the metres
 // left. Autodrive follows it; the arrow by the clock points along it. Kept across travelling and visits.
@@ -370,7 +347,7 @@ function setRoute(to: { x: number; z: number } | null) {
 }
 {
   const to = (kept('puzzlecafe.gps') ?? '').split(',').map(Number);
-  if (!race && to.length === 2 && to.every(Number.isFinite)) setRoute({ x: to[0], z: to[1] }); // a race has its own course
+  if (to.length === 2 && to.every(Number.isFinite)) setRoute({ x: to[0], z: to[1] });
 }
 let turnKey = 0; // [ and ]: the way autodrive takes at the next junction, for 20 s
 let turnUntil = 0;
@@ -380,8 +357,7 @@ const DRIVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'Arr
 const keys = new Set<string>();
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (race && (e.code === 'KeyJ' || e.code === 'KeyK')) race.attack(e.code === 'KeyJ' ? 'punch' : 'kick', held('KeyD', 'ArrowRight') ? -1 : 1);
-  if (e.code === 'KeyB' && !map.open && !race) {
+  if (e.code === 'KeyB' && !map.open) {
     if (garage.open) garage.close();
     else void garage.show(carName);
   }
@@ -391,7 +367,6 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyQ') auto = !auto;
   if (e.code === 'KeyC') hood = !hood;
   if (e.code === 'KeyR') resetCar();
-  if (e.code === 'KeyT') hours = (hours + 1) % 24;
   if (e.code === 'KeyZ') zen = !zen;
   if (e.code === 'KeyM') map.toggle(currPos.x + origin.x, currPos.z + origin.z, carYaw(), auto);
   if (e.code === 'Escape') map.back();
@@ -407,10 +382,27 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
+
+// The panel (move the mouse): time, weather and season, endless fuel, sound, a link to here.
+const two = (n: number) => String(n).padStart(2, '0');
+createPanel([
+  { label: 'Time', show: () => `${two(Math.floor(hours))}:${two(Math.floor((hours % 1) * 60))}`, step: (by) => (hours = (hours + by + 24) % 24) },
+  { label: 'Weather', show: () => weather.kind, step: (by) => weather.stepWeather(by) },
+  { label: 'Season', show: () => weather.season, step: (by) => weather.stepSeason(by) },
+  { label: 'Fuel', show: () => (zen ? 'Endless' : 'Real'), press: () => (zen = !zen) },
+  { label: 'Sound', show: () => (audio.muted ? 'Off' : 'On'), press: () => audio.toggle() },
+  { label: 'Link', show: () => 'Copy', press: share },
+]);
 const held = (...codes: string[]) => codes.some((code) => keys.has(code));
 
-function readIntent(): Intent {
-  let steer = (held('KeyA', 'ArrowLeft') ? 1 : 0) - (held('KeyD', 'ArrowRight') ? 1 : 0);
+// Keys are on or off; hands on a wheel are not. The keys' steering eases in and out (~0.15 s) and asks for less lock the
+// faster the car goes (a fifth of it at 80 km/h), so a held key carves an arc the tyres can hold instead of twitching
+// the car into a slide. Autodrive, a gamepad's stick and touch steer as before.
+let keySteer = 0;
+function readIntent(dt: number): Intent {
+  const keyed = (held('KeyA', 'ArrowLeft') ? 1 : 0) - (held('KeyD', 'ArrowRight') ? 1 : 0);
+  keySteer += (keyed / (1 + (car.speed() / 12) ** 2) - keySteer) * (1 - Math.exp(-dt / 0.15));
+  let steer = keySteer;
   let throttle = held('KeyW', 'ArrowUp') ? 1 : 0;
   let brake = held('KeyS', 'ArrowDown', 'Space') ? 1 : 0;
   const gamepad = navigator.getGamepads().find((p) => p);
@@ -483,6 +475,7 @@ function rescue() {
 const forward = new THREE.Vector3();
 const target = new THREE.Vector3();
 const look = currPos.clone();
+const aim = new THREE.Vector3(Math.sin(start.yaw), 0, Math.cos(start.yaw)); // where the camera takes the car to point
 const FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 camera.position.set(currPos.x - Math.sin(start.yaw) * 8, currPos.y + 3, currPos.z - Math.cos(start.yaw) * 8);
 
@@ -492,12 +485,16 @@ function updateCamera(dt: number) {
     camera.quaternion.copy(carModel.quaternion).multiply(FLIP); // cameras look down -z, the car faces +z
     return;
   }
+  // Behind the car along a heading eased from the car's own (~0.3 s), so a twitch of the car does not swing the view; it
+  // rises over the ground ahead of time (its target is kept above the ground), and is never under it.
   forward.set(0, 0, 1).applyQuaternion(carModel.quaternion).setY(0).normalize();
-  target.copy(carModel.position).addScaledVector(forward, -7.5).setY(carModel.position.y + 2.6);
+  aim.lerp(forward, 1 - Math.exp(-3 * dt)).normalize();
+  target.copy(carModel.position).addScaledVector(aim, -7.5).setY(carModel.position.y + 2.6);
+  target.y = Math.max(target.y, world.heightAt(target.x + origin.x, target.z + origin.z) + 1);
   camera.position.lerp(target, 1 - Math.exp(-6 * dt));
   const floor = world.heightAt(camera.position.x + origin.x, camera.position.z + origin.z) + 1;
   if (camera.position.y < floor) camera.position.y = floor;
-  target.copy(carModel.position).addScaledVector(forward, 4).setY(carModel.position.y + 1);
+  target.copy(carModel.position).addScaledVector(aim, 4).setY(carModel.position.y + 1);
   look.lerp(target, 1 - Math.exp(-12 * dt));
   camera.lookAt(look);
 }
@@ -515,8 +512,8 @@ function rebase() {
     v.z -= sz;
   }
   tiles.shift(sx, sz);
+  grass.shift(sx, sz);
   chase.shift(sx, sz);
-  race?.shift(sx, sz);
 }
 
 // ---------- ?debug overlay, and a log of slow frames with where their time went
@@ -542,7 +539,7 @@ function debugOverlay() {
   const totals = { frames: 0, over25: 0, over50: 0 };
   const perf = { js: 0 }; // ms a frame of this thread's work, smoothed (it includes waiting on the GPU when that is behind)
   let before = { ...laps };
-  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, race, garage, tiles, slow, totals, perf, pipeline, glow } }); // for devtools and soak tests
+  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, garage, tiles, slow, totals, perf, pipeline, glow } }); // for devtools and soak tests
   return (now: number, dt: number) => {
     const ms = dt * 1000;
     totals.frames++;
@@ -576,7 +573,8 @@ const warm = new THREE.Group();
 for (const [kind, pick] of [['cafe', 0], ['station', 0], ['hoarding', 0], ['hoarding', 16], ['bookstore', 0]] as const) {
   warm.add(makeProp({ kind, x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick }).object); // pick 0 is the tall board, 16 the small one
 }
-const warmPlants = plantMeshes(new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 3]));
+const warmRecords = new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 3]);
+const warmPlants = [...plantMeshes(warmRecords), farMesh(warmRecords)!]; // solid parts, cards, far billboards
 const warmBarriers = barrierSamples();
 const warmHouses = houseMesh(new Float32Array([0, 0, 0, 0, 8, 6.3, 6, 0.5]));
 const warmBlocks = blockMesh(new Float32Array([0, 0, 12, 0, 10, 13, 12, 0.5]));
@@ -612,7 +610,7 @@ for (const m of warmKit) disposeProps(m);
 
 // ---------- loop
 
-// Lap times on the race tracks (the car game: a race keeps its own): physics time, so a slow frame costs nothing.
+// Lap times on the race tracks: physics time, so a slow frame costs nothing.
 const lapTimer = createLaps();
 let lapClock = 0;
 let lapNow: number | null = null; // s into the lap under way
@@ -636,9 +634,11 @@ renderer.setAnimationLoop((time) => {
   if (time - shown < FRAME_GAP) return;
   shown = time;
   const now = performance.now();
-  const interval = (now - last) / 1000;
+  // Timed by the frame's own timestamp (its vsync), not by when this callback got to run: a callback held up by other
+  // work would otherwise take a longer step and the next a shorter one, and motion on a steady display would judder.
+  const interval = Math.max(0, time - last) / 1000;
   const dt = Math.min(interval, 0.1);
-  last = now;
+  last = time;
   lapAt = now;
   if (garage.open) {
     garage.render(dt); // the drive waits
@@ -654,17 +654,14 @@ renderer.setAnimationLoop((time) => {
     }
   }
   waiting = false;
-  let intent = readIntent();
+  let intent = readIntent(dt);
   const turn = pad?.turn || (now < turnUntil ? turnKey : 0);
-  if (auto) intent = { ...(autodrive.drive(currPos.x + origin.x, currPos.z + origin.z, carYaw(), car.speed(), turn ? null : (race?.next() ?? gps?.path[0] ?? null), race ? 32 : cruise, turn) ?? intent), boost: intent.boost };
+  if (auto) intent = { ...(autodrive.drive(currPos.x + origin.x, currPos.z + origin.z, carYaw(), car.speed(), turn ? null : (gps?.path[0] ?? null), cruise, turn) ?? intent), boost: intent.boost };
   if (!zen && fuel <= 0 && car.speed() > 5.5) intent = { ...intent, throttle: 0 }; // empty: limp at 20 km/h
   if (chase.phase === 'busted') intent = { steer: 0, throttle: 0, brake: 0 }; // held where they stopped you
   // Thin air: up high the engine loses power, up to a third of it (Himmarg's road, the passes).
   const thin = Math.min(0.33, Math.max(0, (currPos.y - 250) / 700));
   intent = { ...intent, throttle: intent.throttle * (1 - thin) };
-  if (race) intent = race.update(dt, intent); // held on the grid and while the rider is down
-  const raceSaid = race?.said();
-  if (raceSaid) hud.place(raceSaid);
   // Nitro: with the throttle down it lasts ~4 s and refills over ~20 s.
   if (nitro <= 0) spent = true;
   else if (!intent.boost && nitro >= 0.1) spent = false;
@@ -680,23 +677,19 @@ renderer.setAnimationLoop((time) => {
     prevQuat.copy(currQuat);
     car.update(intent, DT);
     chase.step(DT);
-    race?.step(DT);
     physics.step();
     snapshot();
     chase.snapshot();
-    race?.snapshot();
     acc -= DT;
-    if (!race) {
-      lapClock += DT;
-      const [wx, wz] = [currPos.x + origin.x, currPos.z + origin.z];
-      lapTrack = world.fields.trackAt(wx, wz, 0);
-      const { lap: running, done } = lapTimer.step(lapTrack, prevPos.x + origin.x, prevPos.z + origin.z, wx, wz, lapClock);
-      lapNow = running;
-      if (done !== null && lapTrack) {
-        const best = bestOf(lapTrack);
-        if (best === null || done < best) kept(bestKey(lapTrack), String(done));
-        hud.place(`Lap ${Math.floor(done / 60)}:${(done % 60).toFixed(1).padStart(4, '0')}${best === null || done < best ? ' · best' : ''}`);
-      }
+    lapClock += DT;
+    const [wx, wz] = [currPos.x + origin.x, currPos.z + origin.z];
+    lapTrack = world.fields.trackAt(wx, wz, 0);
+    const { lap: running, done } = lapTimer.step(lapTrack, prevPos.x + origin.x, prevPos.z + origin.z, wx, wz, lapClock);
+    lapNow = running;
+    if (done !== null && lapTrack) {
+      const best = bestOf(lapTrack);
+      if (best === null || done < best) kept(bestKey(lapTrack), String(done));
+      hud.place(`Lap ${Math.floor(done / 60)}:${(done % 60).toFixed(1).padStart(4, '0')}${best === null || done < best ? ' · best' : ''}`);
     }
   }
   hud.laps(lapNow, bestOf(lapTrack));
@@ -722,12 +715,12 @@ renderer.setAnimationLoop((time) => {
   else if (thin > 0.12) message = `Thin air: the engine gives ${Math.round((1 - thin) * 100)}%`;
   hud.update(v * 3.6, zen ? null : fuel, hours, message, nitro);
   hud.wanted(chase.heat, chase.time, chase.lost > 0);
-  const aim = race ? race.next() : gps?.path[0];
+  const aim = gps?.path[0];
   if (aim) {
-    // The arrow: where the next point of the route (or the race's course) lies, measured from the car's nose (+ to its right).
+    // The arrow: where the next point of the route lies, measured from the car's nose (+ to its right).
     const [tx, tz] = [aim[0] - currPos.x - origin.x, aim[1] - currPos.z - origin.z];
     const [hx, hz] = [Math.sin(carYaw()), Math.cos(carYaw())];
-    hud.gps(race ? race.player.left : gps!.left, Math.atan2(-tx * hz + tz * hx, tx * hx + tz * hz));
+    hud.gps(gps!.left, Math.atan2(-tx * hz + tz * hx, tx * hx + tz * hz));
   }
   // Waves are loud on the beach road and gone ~1 km inland.
   const coast = world.fields.continent(currPos.x + origin.x, currPos.z + origin.z);
@@ -744,7 +737,7 @@ renderer.setAnimationLoop((time) => {
     void lookAround(wx, wz, true);
     void trackside(wx, wz, true);
     inCity = world.fields.cityAt(wx, wz, 0);
-    if (!map.open) story?.update(inCity, wx, wz); // its subtitles would be under the map
+    if (!map.open) story.update(inCity, wx, wz); // its subtitles would be under the map
     audio.ambience(night.value * (inCity || here === 'sea' ? 0 : 1) * (1 - wet.value), inCity ? 1 : 0);
     if (gps) {
       Object.assign(gps, progress(gps.path, wx, wz));
@@ -754,7 +747,7 @@ renderer.setAnimationLoop((time) => {
       } else if (map.open) map.route(gps.path);
     }
     // Continue your drive: where and when this one is, every five seconds.
-    if (++ticks % 5 === 0 && chase.phase !== 'busted' && !race) kept('puzzlecafe.save', JSON.stringify({ x: wx, z: wz, yaw: carYaw(), t: hours, season: weather.season, car: carName, fuel }));
+    if (++ticks % 5 === 0 && chase.phase !== 'busted') kept('puzzlecafe.save', JSON.stringify({ x: wx, z: wz, yaw: carYaw(), t: hours, season: weather.season, car: carName, fuel }));
     if (r.id !== region) {
       region = r.id;
       if (r.name) hud.place(r.name);
@@ -771,7 +764,6 @@ renderer.setAnimationLoop((time) => {
   carModel.position.lerpVectors(prevPos, currPos, alpha);
   carModel.quaternion.slerpQuaternions(prevQuat, currQuat, alpha);
   turnWheels(wheels, car.vehicle);
-  raceView?.update(alpha, dt, intent.steer, car.speed());
   police.update(alpha, dt, carModel.position);
   flames.visible = boosting;
   if (boosting) for (const f of flames.children) f.scale.set(1, 1, 0.6 + Math.random() * 0.7);
@@ -794,6 +786,8 @@ renderer.setAnimationLoop((time) => {
   ocean.follow(camera.position.x, camera.position.z, origin);
   lap('light');
   tiles.update(carModel.position.x + origin.x, carModel.position.z + origin.z);
+  camera.getWorldDirection(facing);
+  grass.update(camera.position.x, camera.position.z, facing.x, facing.z);
   lap('tiles');
 
   if (!map.open) pipeline.render(); // the map covers the whole screen

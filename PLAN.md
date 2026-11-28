@@ -5,9 +5,17 @@ weather) with richer graphics and distinct places: a coast, mountains, countrysi
 city. The places are fictional but feel real, and the user's products live in them the way brands live in the real
 world: hoardings by the road, paperboxd bookstore cafés and bookstores, stickynotes and thelocalcode. Texture, not ads.
 
+The front page is a parlour of calm games (the user, 2026-11-28: "this website will be about calm games, like sudoku,
+crossword and etc. keeping the open world car game that has the smoothness and the graphics that i want"): the drive
+and sudoku today, more puzzles later. The bike game is gone.
+The site and its puzzles are for web and phones; the open-world drive is desktop only, and no games are built inside
+the drive (the user, 2026-11-28). A new front page is being chosen from four directions drawn after a Mobbin search
+(today's-puzzles band, chunky game shelf, café table, lighter 2D cabinet):
+https://claude.ai/artifact/PPtHncogGpqPnrgrwS6wEY
+
 Single player. Roads are empty: no traffic and no traffic lights (only the opt-in chase mode's police).
 Lanes, road signs and petrol pumps are in.
-Desktop first; phones play too where they can.
+The drive is desktop only (was: desktop first, phones where they can; changed 2026-11-28).
 
 ## Decisions (2026-10-26)
 - **The world is a pure function of (seed, x, z).** Biome, height, roads and POIs are computed on demand, never
@@ -35,6 +43,63 @@ Desktop first; phones play too where they can.
   and night (C5); gouache (C2) and faceted (C6) are rendering-style references. "If we are building the way it looks
   in those generated images, we are going good." The user loved every car in them (classic coupes, a convertible):
   a garage of those cars comes in phase 2.
+- **Smooth like slowroads.io (the user, 2026-11-28)**: "we should build the game in such a way that it feels smooth".
+  A rule for every change, not a phase: frames evenly paced at 60 fps on the user's fanless M4 Air on its 4K display
+  at Medium, through a long soak, without dynamic resolution sinking (a hot laptop is the failure, so sustained GPU
+  work is the budget). Where the concepts' look and smoothness conflict, smoothness wins unless the user says otherwise.
+  The loop times motion by each frame's vsync timestamp (2026-11-28); fixed-step physics is interpolated for drawing.
+- **The look: natural and textured, like slowroads.io (the user, 2026-11-28)**: after a side-by-side ("our graphics looks
+  so bad in front of slowroad"), the target moves from the painterly concepts to slowroads' look, keeping our golden
+  hour light, cafés and brands. The gap is texture detail and plant density, not polygons: our ground is flat vertex
+  colour (bare grey triangles on slopes), plants are sparse low-poly blobs, colours washed out yellow-green, the road a
+  clean wide CG highway, stripes in the clouds near the horizon. Textures come from free CC0 libraries (Poly Haven,
+  ambientCG; note each one's source in `art-src/`); brand art still goes through Figma. Every step must keep the draw
+  budget (see the smoothness rule). In order, to start in a new session:
+  1. Ground textures (grass, dry grass, sand, rock, asphalt) blended by the existing biome attributes; triplanar rock
+     on cliffs; no extra draws. Done 2026-11-28: nine 1K CC0 maps in `public/ground/` (3.7 MB; sources in
+     `art-src/ground/README.md`): ambientCG Grass004, Poly Haven grass_ground (dry grass), coast_sand_01 (beaches,
+     desert, verges: a new per-vertex `soil` weight), tiger_rock (triplanar, sharp weights) and asphalt_02 (city
+     paving), each with its normal map but the asphalt. A colour map is divided by its own mean, measured on load, so
+     the biome colours, golden patches and seasons still set the hue and far tiles look as before; noise adds clumps of
+     green and dry ~15 m across. Each repeats every 4 or 8 m, which divides a chunk, so the origin's jumps need no
+     offset. Cost: reading all fourteen maps everywhere took the ground from 1.9 to 3.6 ms a frame at 2880×1620; now
+     each is read only where it shows (branches, with derivatives taken first), so the ground costs what the old
+     noise did on the coast (2.2 and 1.1 ms against 2.4, measured inside one page by hiding the terrain) and ~0.6 ms
+     more in a valley of cliffs (1.3–1.6 against 0.9). Draws unchanged; WebGPU and WebGL2 both checked.
+  2. Dense grass around the car: alpha-cut textured clumps, one instanced draw that follows the camera. Done 2026-11-28
+     (`src/grass.ts`): 128² tufts on a 0.75 m world grid in a window 26 m ahead of the camera (a cell keeps its slot,
+     i and j mod 128, so moving on rewrites only new cells), fading out 32–52 m away, fewer and bigger beyond 12 m,
+     thick and thin in patches. Each takes the height, colour, slope and cold of its ground from the full-detail tile
+     there (`streaming.ground`, the tile's own triangles; redone when a tile lands, `tiles.landed`), and grows only
+     where the ground shader draws grass: not on sand, gravel verges, rock, paving, snow, a city's river bank or a pad.
+     Coloured like the ground (its patches, mottle, the season), dark at the root, swaying. Solid blades (12 a tuft),
+     not cut-out cards: cards cost far more (a cut-out stops Apple's GPUs culling hidden fragments, and a field seen
+     along the ground stacks many). Cost at 4320×2430, capped and GPU-bound, toggled inside one page: 0–0.6 ms.
+  3. Textured trees in place of the blobs: forest lines on hills, impostors far off, batched across tiles. Done
+     2026-11-28 (`src/plants.ts`): crowns, pine boughs and scrub are cards cut from `public/plants/foliage.png`
+     (`art-src/plants/foliage.mjs`, CC0 Poly Haven leaves, fir, bark; red detail, green mask, the palette and seasons
+     still set the colour), lit as one ball per crown; trunks in bark; a dark core inside each crown. Batched across
+     tiles (`createFlora`): the 3×3 tiles round the car draw a solid and a card mesh per kind (casting shadows); the
+     rest at full detail draw their trees as billboards (and rocks, cacti); the far tiles bring their trees from the
+     worker (`world.trees`: the same cells and choices as near, on the coarse grid) as billboards out to the fog, one
+     draw: a crown, or a cone roughened by a fir branch for conifers. Draws: country 179 → 147, a village 225 → 152.
+     Plants' cost at 4320×2430 (capped, in-page): 2.7 ms in pine country. Left: no placement change for "forest
+     lines" (the woods field already lines the hills once far trees show); the cards are alpha-cut, so watch the cost
+     in dense woods.
+  4. Grade and air: richer greens, blue aerial haze into the distance, softer shadows. Done 2026-11-28. Air
+     (`daylight.ts`): by day the fog's colour is the painted horizon itself (greyed under cloud as the sky is), so far
+     hills meet the sky behind them (it was the environment's paler horizon); on the way there light scatters in
+     exponentially with distance (`AIR`, 0.00035/m: 30% at 1 km), and as the painted horizon is a strong blue before
+     tone mapping, hills a kilometre off go blue: (124, 135, 98) → (101, 140, 153), C3's (102, 131, 159). Dusk haze,
+     mist and rain stay exp² fogs; golden hour looks as before. Greens: the ground palette in `terrain.ts` (`GRASS`
+     from a pale olive to a rich green, `DRY` and `MEADOW` with it): sunlit grass (110, 124, 84) → (83, 116, 74); the
+     dense grass takes the ground's colour and the seasons multiply it as before. Shadows: `shadow.radius` 3, the PCF's
+     five taps spread wider, so edges are soft. The grade (`cdl` in `main.ts`) is unchanged: the painted sky is the
+     chain inverted through it, so changing it would move the sky. Cost at 4320×2430 (capped, in-page, paired rounds):
+     the new fog 0.1 ms over the old (all of the fog ~1.4 ms), the wider shadow taps nothing; draws unchanged; WebGPU
+     and WebGL2 both checked.
+  5. Road: asphalt texture, worn edges, grass verges; narrower lanes in the countryside.
+  6. Fix the cloud bands at the horizon and the faceted rock.
 - **Fuel is gentle**: an empty tank limps at 20 km/h; a zen setting makes fuel infinite.
 - **Drive side**: right-hand traffic by default. One constant; the user has not picked a side.
 - **Floating origin**: world positions are float64 in JS; rendering and physics use positions relative to an origin
@@ -713,6 +778,33 @@ Nitro, lag and heat (the user, 2026-11-11: "the game lags and my macbook gets wa
 - Not done: MSAA's cost by that method (an early, heat-confounded figure said 6 ms of 24 at 4K in a city); a look in a
   real window on the 4K display at 120 Hz; a long soak to see when the laptop starts to throttle at Medium.
 
+Smoothness pass, 2026-11-28 (the user: "do whatever you need to do to make it feel good graphics and smoothness ...
+you can remove anything other than" paperboxd cafés, bookstores and petrol pumps). Measured in headless Chrome at
+2880×1620 (Medium on the 4K display) on this M4 Air:
+- What limits it is not the GPU's pixels but CPU work per object and per draw. Uncapped, Chrome's GPU process sat at
+  101% of a core and the page at 73%, while drawing a third of the pixels (DPR 1 against 1.5) saved ~0.35 ms of 11, and
+  shadows, plants, the ground shader and bloom ~0 each. three.js recomposed ~1,000 objects' matrices every frame and
+  culled, sorted and bound each draw; the GPU process translates every draw. So the cure is fewer objects and draws.
+  Useless as gauges here: `onSubmittedWorkDone` (~10 ms whatever was drawn) and ioreg's GPU utilisation (the GPU
+  clocks down with less work, so the % stays ~70).
+- Done: tiles never recompose matrices (`matrixAutoUpdate` off after placing, refreshed on a rebase); Medium reaches
+  7 chunks, not 9 (225 tiles, not 361; the fog comes in with it, ~1.9 km); village houses and city rooftop props only
+  out to the middle detail and the nearest tiles respectively, the farthest tiles keep only towers of 30 m and up;
+  only the tiles under and around the car cast shadows (the shadow camera reaches 200 m toward the sun, and a tile's
+  merged meshes are tile sized, so farther ones were drawn into the shadow map whole); streaming no longer splits every
+  tile's key each frame; the loop times motion by the frame's vsync timestamp.
+- Result, old against new: draws at C1 255 → 217, in the city 425 → 291 (3.05M → 2.74M triangles). Autodrive at
+  108 km/h for 30 s, frames over 25 ms: coast 14 → 1, city 68 → 1 (the old city run held 57 fps, 5 frames over 50 ms,
+  worst 77, its resolution sinking to 58%; the new 60 fps at 100%). The look is unchanged in the comparison frames bar
+  a few spires on far towers.
+- Measuring: `?fps=max` in a Chrome started with `--disable-frame-rate-limit --disable-gpu-vsync` (and `--mute-audio`);
+  compare old and new back to back from a git worktree on a second port, alternating the order, since heat moves every
+  figure. Draw and triangle counts are exact; autodrive soaks (`?auto&cruise=30`, then `puzzlecafe.totals` and `slow`)
+  say what is felt.
+- Next, if still felt on the real display: terrain is the largest group of draws (~70 visible, a tile each, the far ones
+  512 triangles a draw), then plants (~50, a kind per tile) and the city's buildings; merging far tiles or plants
+  across tiles would cut those.
+
 ### Phase 5: ship (first pass 2026-11-10; KTX2, the deploy and other browsers are left)
 Waypoint GPS (A* on the road graph), continue-your-drive saves, share links, radio and ambience, a KTX2 and Meshopt
 asset pipeline, landing page polish with a trailer, deploy, testing across browsers and GPUs.
@@ -727,7 +819,7 @@ zoom and back-to-the-car buttons, pinch, keys, a scale; the route drawn along th
 is up unless autodrive is on. Left: KTX2 textures (no encoder on this machine), the deploy (the user's), Firefox and
 Safari, and a look at the map's drawer on a real phone.
 
-### Phase 6: the game parlour and two more games (started 2026-11-17)
+### Phase 6: the game parlour and calm games (started 2026-11-17; the bike game removed 2026-11-28)
 The user, 2026-11-17: "let's finish it off with the last set of games that i want in it. 1. A bike game like road
 rash, but better graphics and nitro and a better road rash 2. sudoku", and the front page "should not be about the car
 driving only": a vintage 3D arcade machine in a game parlour, game floppy disks below to pick from; the disk flies into
@@ -751,7 +843,7 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       `public/arcade/cabinet.glb`: `python3 art-src/cars/process.py arcade`, 64.5 → 1.7 MB, `SIMPLIFY` 10%; rooms in
       `public/arcade/`). A disk's Start writes its options to the URL (`?play&place=…&chase=…`, kept choices in
       localStorage as before) and imports the game without a reload; the CRT shows it loading and the parlour goes when
-      it is up. `?play` (the map's travel links), `?sudoku` and `?race` skip the parlour. The trailer clips and
+      it is up. `?play` (the map's travel links) and `?sudoku` skip the parlour (`?race` went with the bike game). The trailer clips and
       `public/art/coast.jpg` are no longer used.
       The user, 2026-11-17: "keep parlour room": the neon room and the Room switch are gone (its master stays in
       `art-src/arcade/room-neon.jpg`).
@@ -760,39 +852,13 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       medium 32, hard 27, expert 23; today's puzzle from the local date and level) with `sudokugrid.test.ts`;
       `src/sudoku.ts` (the board on the CRT: notes, mistakes shown or not, undo, the nine-placed numbers greyed, a clock,
       progress kept per puzzle; keys 1–9, arrows, N, Z, Backspace, Esc back to the parlour).
-- [x] 6.3 The bike game, first pass 2026-11-17, for the user to judge: Knuckle Run (a working title), a bike brawl racer
-      in Road Rash's genre with its own name, riders and look. `src/race.ts` (pure, like chase.ts; `race.test.ts` runs
-      one on real terrain): a course cut from the GPS's way (coast sprint 6 km from the spawn, mountain pass 9 km,
-      city dash 12 km from Prakashi's expressway); the player at the back of a grid of 5, 9 or 14; rivals (rookies,
-      racers, outlaws: engine, grip, pace, how often they fight, how hard) ride it with autodrive, each holding its own
-      line across the road, a little faster behind the player and slower far ahead, nitro when far behind; a rider
-      stuck or spun for 3 s is put back on the road. J punches and K kicks a rider alongside (reach, damage and a shove
-      each); rivals fight anyone alongside, each other too; at no health a rider goes down for 3 s. Places measured
-      along the course; a finish gantry; results with Race again. Bikes are the car's physics with a narrower body
-      (`createCar`'s new `half`). `src/bike.ts` draws bikes and riders from primitives (lean, rolling wheels, punch and
-      kick swings, falls), ~8 draws a bike, and the race HUD. Police (the Police option) is the chase mode. Phones ride
-      on autodrive and swing automatically. In a race the city stories are off (their J and K are the fists). Checked
-      in Chrome: 60 fps with 9 bikes on the coast road (~420 draws).
-      The modelled bike, 2026-11-17 (the user: "use tripo for the bike"): four studio shots in the Figma file
-      "puzzlecafe — bike" (https://www.figma.com/design/eRIB4UdeWADTqGCfF6VdzE, nodes 1:2–1:5: sport, streetfighter, 90s
-      racer, café racer; masters in `art-src/bikes/`), all painted white so each bike's paint tints it; the user picked
-      the sport bike. Tripo H3.1 (detailed, PBR, 68 Weave credits; 14 left on that account): 1.9M triangles,
-      `art-src/bikes/sport.glb`, packed by `process.py bikes` to 2% (38k triangles, 1.4 MB). `bike.ts` `loadBike`
-      measures it once (`SPORT`: nose -z, wheel centres and radii), scales its wheelbase onto the physics' and tints
-      a clone of its material per paint. Its wheels do not turn (spokes, discs and calipers overlap, so they cannot be
-      cut out cleanly): a disc over each side of each wheel fades in with speed, as spokes blur. The primitive bike
-      stays as the fallback. The rider (still primitives) sits it: hips in the seat's dip, tucked 0.85 rad, bent legs
-      to the rearsets. Checked in Chrome: 60 fps, 9 bikes, ~340 draws, ~1.9M triangles.
-      paperboxd places in the race, 2026-11-17 (the user: "the surroundings to have paperboxd cafe and paperboxd
-      bookstores following the bike game aesthetics and colours"): while racing every paperboxd café and bookstore
-      takes Knuckle Run's look (`props.ts` `raceLook`, `STYLES.race`: near-black walls, red trim, a red neon line, the
-      name in the pixel face on a dark fascia with a chequered end, glowing more at night). More stand along the course
-      (`race.ts` `roadside`, pure, checked in `race.test.ts`): a café or a bookstore in turn every 700 m along the
-      roads between its junctions, set back like the world's, on whichever side is land, clear of roads, villages,
-      cities and POIs, on a plinth down to the ground (no pad: the world stays the same for every seed). `streaming.ts`
-      `extras` stands them up with the nearest tiles (colliders, rebase) and keeps trees 12 m off them. Six along the
-      coast sprint. Next: sounds for hits.
-- [ ] 6.5 Race tracks, designed and planned 2026-11-17, not built yet. The user, 2026-11-17: "the graphics to be better
+- [x] 6.3 The bike game, Knuckle Run: first pass 2026-11-17 (described in commit `8e20f4d`'s PLAN.md), removed
+      2026-11-28 (the user: "remove the bike game and the code of it, i don't want it"): `bike.ts`, `race.ts` and its
+      test, the sport bike (`public/bikes/`, the shots in `art-src/bikes/`), its disk, `?race`, paperboxd places in its
+      look (`raceLook`, `STYLES.race`) and `createCar`'s `half`.
+- [x] 6.5 Race tracks, designed and planned 2026-11-17, built since (`world/tracks.ts`, `track.ts`, the lap timer in
+      `main.ts`, the map's Tracks). Since 2026-11-28 they are for the drive alone: Knuckle Run's race on them is gone,
+      and their paddock café and bookstore take their country's style. The user, 2026-11-17: "the graphics to be better
       and also the bikes should feel a lil bit real and also it should have a race track properly ... add a whole new
       racing track to the open world and anybody can drive even in the car driving game but when it comes to bike one,
       it will choose a random track". Three projects, in this order: tracks, then bike feel, then graphics. Tracks:
@@ -803,13 +869,69 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       the graphics.
       Other game ideas the user asked for (none chosen): a paperboxd book run (deliveries against the clock), a ghost
       time trial on the tracks, a getaway from the police, find-the-spot from a picture; on the CRT: daily picture
-      puzzles (nonograms), stickynotes pairs, thelocalcode logic-gate puzzles, a poster slide puzzle.
+      puzzles (nonograms), stickynotes pairs, thelocalcode logic-gate puzzles, a poster slide puzzle; a crossword (the
+      user, 2026-11-28, naming the calm games the site is for).
+      Your own music while driving (the user, 2026-11-28: "can we give an option to connect their spotify or apple
+      music while driving?"), not started, the user's call. Spotify is closed to a site like this: since 2025-05-15
+      extended quota goes only to registered businesses with 250k monthly users, and development mode (since
+      2026-02) is for personal projects: five allowlisted users, the owner on Premium. Apple Music can work: MusicKit
+      JS in the page, a developer token signed with a key from the Apple Developer Program ($99 a year), listeners
+      with an Apple Music subscription. Today the radio starts off, so music playing in another tab or app plays
+      under the drive.
+- [ ] 6.5 All the calm games, before any backend (the user, 2026-11-28: "build all the games first, we will build
+      backend after all the games"). Next session. The list is not fixed yet; candidates raised 2026-11-28: killer
+      sudoku (reuses `sudokugrid.ts`), kakuro, nonogram, bridges, a loop puzzle, the crossword (a 5×5 mini daily), word
+      ladder, letter wheel, word search, solitaire, mahjong solitaire, memory pairs. Each is a daily puzzle from the
+      date, pure and tested like `sudokugrid.ts`, on web and phones. The front page is chosen from the four directions
+      on https://claude.ai/artifact/PPtHncogGpqPnrgrwS6wEY (not chosen yet).
+
+### Phase 7: accounts, the Go backend and Topic of the day (designed 2026-11-28; starts after 6.5)
+Design: `docs/superpowers/specs/2026-11-28-topic-of-the-day-design.md` (draft; the user asked to save it and build
+the games first, so it is not yet approved). In short: puzzlecafe gets its own accounts (email link or Google) and a
+Go backend built like `../Stickynotes/stickynotes-backend` (replacing "No backend" above), which saves puzzle results so
+signed-in players can replay past days. Topic of the day: readers pick genres at signup; each genre gets one ~600-word
+topic a day (a fun fact as the hook, the story, why it matters, read-more and sources), written by Gemini (free tier
+first) from sources that allow reuse, fact-checked by a second pass, published with no human review. A visitor sees one
+random topic a day, a signed-in reader one from their genres in turn; links expire at the end of the reader's day; the
+whole topic goes out in a morning email. "Make notes" (site and email, only on the day) sends the topic to stickynotes,
+which summarises it once and adds it to one notebook per user, "Fun fact · Topic of the day"; connecting stickynotes is
+optional (approach A; one thefaber sign-on later). Order: 7.1 backend, accounts and puzzle results; 7.2 Topic of the
+day and the email; 7.3 the stickynotes connection (stickynotes needs notebooks, a permission step and a notes job).
+Open for the user: the launch genres, the sending domain (waits on the name), the email hour (proposed 07:00 local).
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
 decision (the chase mode's police are the one exception, and only when it is on).
 
 ## Next steps
+- Next session (the user, 2026-11-28): build all the calm games (6.5), then the backend and Topic of the day
+  (Phase 7). Pick the games and the front page first.
+- The look (Decisions, "The look: natural and textured"): steps 1–4 done 2026-11-28; next, step 5 (road).
+  Measuring note: Chrome uncapped (`--disable-frame-rate-limit`, `?fps=max`) gave 18–135 ms for grass that costs under
+  1 ms; capped at a 2× device scale (4320×2430, GPU-bound) with the meshes toggled inside one page gives steady figures.
+  Back-to-back runs heat the fanless Air (frames drift 18 → 30 ms): switch the cases in short paired rounds and let it
+  cool a few minutes first.
+- The drive's controls, 2026-11-28 (the user: drop the journal, `[ ]` and other clutter from the card; time and seasons
+  from a panel like slowroads' instead of keys; "slowroads feels smoother when I am driving"). The controls card lists
+  12 keys (drive, steer, nitro, autodrive, refuel, map, garage, chase, camera, radio, back on the wheels, the card) and
+  "Mouse: time, weather, season". The panel (`createPanel` in `hud.ts`, `#panel` in `index.html`) slides up along the
+  bottom while the mouse moves and goes 3 s after it stops unless the pointer is on it: ◂ ▸ for time (an hour a step),
+  weather and season, and buttons for endless fuel, sound and a link to here. T, N and G are gone; J, K, `[ ]`, Z, V
+  and L still work, unlisted. Smoothness: in headless Chrome autodrive runs at an even 16.7 ms a frame with no
+  measurable camera jitter, so the difference is in driving by keys: they went straight to full lock (15° at 80 km/h,
+  far past the tyres' grip), so a tap twitched the car into a slide and the camera swung with the car's raw yaw. Now
+  the keys' steering eases in and out (~0.15 s) and asks for less lock with speed (`keyed / (1 + (v / 12)²)`, a fifth
+  at 80 km/h), and the camera follows a heading eased from the car's (~0.3 s), its target kept above the ground so it
+  rises ahead of bumps instead of jumping. Autodrive, gamepad and touch steer as before. Not yet felt by the user; a
+  headless key-tap test could not drive the car (Playwright's keys did not reach it).
+- Cars, checked 2026-11-28 (the user: cars like slowroads' "if that brings smoothness and clear graphics"): the coupe
+  (GLB) is 55k triangles, 5 draws (and 5 shadow draws), a 2048 colour map and three 1024 maps, and costs ~0.7 ms at
+  4320×2430 (noisy, a hot machine), so a simpler car could save at most that. Simple is not cheap by itself: the old
+  procedural car (`createCarModel`, 2k triangles) costs more in the same run (37 draws, clearcoat paint; ~2.8 ms). At
+  road distance the coupe reads crisp. So no switch for smoothness. Lead, not yet measured cleanly: two spot lights are
+  in the scene all day at intensity 0 (the headlight, and chase's helicopter searchlight, added even with chase off),
+  and three.js lights every lit material with each whatever its intensity; worth an A/B (the searchlight only during a
+  chase; both light sets compiled up front and the headlight dropped by day).
 - Fixed 2026-10-27, the car "flying and then suddenly falling" (the user): `modelCafe` read the model's bounding box
   after `applyMatrix4` had remeasured it in metres, in place, so the terrace collider came out 15 times too big: an
   invisible slab 178 × 1.1 × 162 m over the spawn, which the car drove along and then dropped off. Same slip put the

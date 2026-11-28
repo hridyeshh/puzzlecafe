@@ -496,10 +496,21 @@ function roadMesh(
 }
 
 /**
- * Trees, pines, bushes and rocks: one candidate per world-aligned cell, kept by place (woods, coast, slope). Near the
- * sea it is Mediterranean: thick scrub, olives, cypresses and the odd pine.
+ * The trees of chunk (cx, cz) for a distant tile, from its `grid` sampled at `res`: the same candidates and choices as
+ * at full detail (so a tree stays where it was as its tile comes nearer), only the trees, and no ground cover.
  */
-function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, alpine, arid, town }: Grid, pois: Poi[], built: Footprint[]) {
+export function trees(f: Fields, cx: number, cz: number, grid: Grid, res: number, pois: Poi[], built: Footprint[]): Float32Array {
+  return plants(f, cx, cz, grid, pois, built, res, true);
+}
+
+/**
+ * Trees, pines, bushes and rocks: one candidate per world-aligned cell, kept by place (woods, coast, slope). Near the
+ * sea it is Mediterranean: thick scrub, olives, cypresses and the odd pine. `res`: the grid's cells a side; `only`
+ * trees: for a distant tile.
+ */
+function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, alpine, arid, town }: Grid, pois: Poi[], built: Footprint[], res = RES, only = false) {
+  const step = CHUNK / res;
+  const n = res + 3;
   const town0 = f.cityAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, 900 + CHUNK); // the city this chunk is in or near
   const green = town0 ? themeOf(town0).green : 0; // a green city grows trees among its buildings
   const track0 = f.trackAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, CHUNK); // a race track's site keeps its run-off, stands and paddock open
@@ -523,17 +534,17 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
   const blocked = (x: number, z: number) => !!cells.get(Math.floor(x / 16) * 65536 + Math.floor(z / 16))?.some((h) => Math.hypot(x - h.x, z - h.z) < Math.hypot(h.w, h.d) / 2 + 1.5);
   /** Ground at world (x, z) in this chunk, from the sample grid; false where nothing should grow. */
   const ground = (x: number, z: number) => {
-    const u = (x - x0) / STEP + 1;
-    const v = (z - z0) / STEP + 1;
+    const u = (x - x0) / step + 1;
+    const v = (z - z0) / step + 1;
     const a = Math.floor(u);
     const b = Math.floor(v);
-    const k = a * N + b;
+    const k = a * n + b;
     const fu = u - a;
     const fv = v - b;
-    at.h = (heights[k] * (1 - fu) + heights[k + N] * fu) * (1 - fv) + (heights[k + 1] * (1 - fu) + heights[k + N + 1] * fu) * fv;
+    at.h = (heights[k] * (1 - fu) + heights[k + n] * fu) * (1 - fv) + (heights[k + 1] * (1 - fu) + heights[k + n + 1] * fu) * fv;
     at.c = cont[k];
     at.road = roadDist[k];
-    at.slope = Math.hypot(heights[k + N] - heights[k - N], heights[k + 1] - heights[k - 1]) / (2 * STEP);
+    at.slope = Math.hypot(heights[k + n] - heights[k - n], heights[k + 1] - heights[k - 1]) / (2 * step);
     at.a = alpine[k];
     at.d = arid[k];
     at.t = town[k];
@@ -564,7 +575,7 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
       if (x < x0 || x >= x0 + CHUNK || z < z0 || z >= z0 + CHUNK) continue;
       if (!ground(x, z)) {
         // Boulders in the surf along the shore, half out of the water.
-        if (at.c > -0.01 && at.c < 0.01 && at.h > -2.5 && at.h < 1 && r(3) < 0.05) push(x, z, 1.6 + r(5) * 2.4, r(6) * Math.PI * 2, ROCK);
+        if (!only && at.c > -0.01 && at.c < 0.01 && at.h > -2.5 && at.h < 1 && r(3) < 0.05) push(x, z, 1.6 + r(5) * 2.4, r(6) * Math.PI * 2, ROCK);
         continue;
       }
       if (at.road < ROAD_HALF + 2.5) continue;
@@ -591,9 +602,11 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
       else if (roll < tree + bush + 0.012 + 0.03 * a + 0.02 * d) kind = ROCK;
       else if (roll < tree + bush + 0.032 + 0.03 * a + 0.05 * d && d > 0.5) kind = CACTUS;
       if (kind < 0 || (nearRoad && kind !== BUSH && kind !== CACTUS)) continue;
+      if (only && kind !== TREE && kind !== PINE && kind !== CYPRESS && kind !== OLIVE) continue;
       push(x, z, 0.75 + r(5) * 0.6, r(6) * Math.PI * 2, kind);
     }
   }
+  if (only) return Float32Array.from(out);
 
   // Ground cover along the roads, where the eye is: dry grass, yellow broom, lavender near the sea.
   for (let i = Math.floor(x0 / COVER_CELL); i <= Math.floor((x0 + CHUNK) / COVER_CELL); i++) {

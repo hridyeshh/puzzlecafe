@@ -235,6 +235,9 @@ export function createAudio() {
       cricketGain.gain.setTargetAtTime(dark * 0.012, ctx.currentTime, 1.5);
       humGain.gain.setTargetAtTime(town * 0.22, ctx.currentTime, 1.5);
     },
+    get muted() {
+      return muted;
+    },
     toggle() {
       muted = !muted;
       if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.5, ctx.currentTime, 0.1);

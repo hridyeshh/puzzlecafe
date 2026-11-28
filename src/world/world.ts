@@ -1,7 +1,7 @@
 // The world: pure functions of a seed. Areas around chunks are cached; chunks are built on demand.
 import { APPROACH, type Blocks, FOOT, makeBlocks } from './blocks.ts';
 import type { City } from './cities.ts';
-import { type Area, CHUNK, buildChunk, farAt, latticeDist, sampleGrid, shape } from './chunk.ts';
+import { type Area, CHUNK, type Grid, buildChunk, farAt, latticeDist, sampleGrid, shape, trees } from './chunk.ts';
 import { COAST_C, type Sample, makeFields } from './fields.ts';
 import { placePois } from './pois.ts';
 import { makeVillages } from './villages.ts';
@@ -135,6 +135,8 @@ export function makeWorld(seed: number) {
     /** The city's props (rooftop tanks, signs, crowns, mandirs) whose middles are in chunk (cx, cz). */
     props: (cx: number, cz: number) => blocksIn(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK)?.props(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK) ?? [],
     chunk: (cx: number, cz: number) => buildChunk(fields, area(cx, cz), cx, cz, built(cx, cz)), // plants keep clear of buildings
+    /** The trees of chunk (cx, cz) for a distant tile on its `grid` (at `res`); with `roads` they keep off roads and POIs. */
+    trees: (cx: number, cz: number, grid: Grid, res: number, roads: boolean) => trees(fields, cx, cz, grid, res, roads ? area(cx, cz).pois : [], roads ? built(cx, cz) : []),
     /** Chunk (cx, cz) sampled at `res` cells a side for distant tiles; roads carve it only when `roads` is set. */
     grid: (cx: number, cz: number, res: number, roads: boolean) => sampleGrid(fields, roads ? area(cx, cz) : null, cx, cz, res),
   };

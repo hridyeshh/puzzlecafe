@@ -128,59 +128,6 @@ function cafeSign(fascia: string, name = 'paperboxd café') {
   return m;
 }
 
-/**
- * Knuckle Run's fascia: the name in the pixel face, red on near-black between red rules, the logo in cream and a
- * chequered end, all of it glowing, more at night. Redrawn once the face (index.html loads it) and the logo are in.
- */
-function raceSign(name: string) {
-  const logo = new Image();
-  const draw = (g: CanvasRenderingContext2D) => {
-    g.fillStyle = '#0e1218';
-    g.fillRect(0, 0, 1024, 128);
-    g.fillStyle = '#d62828';
-    g.fillRect(0, 0, 1024, 6);
-    g.fillRect(0, 122, 1024, 6);
-    g.fillStyle = '#ff5d6c';
-    g.font = '40px "Press Start 2P", ui-monospace, monospace';
-    g.textBaseline = 'middle';
-    g.fillText(name, 168, 68);
-    for (let i = 0; i < 8; i++) {
-      for (let j = 0; j < 4; j++) {
-        g.fillStyle = (i + j) % 2 ? '#0e1218' : '#f4ead2';
-        g.fillRect(880 + i * 16, 32 + j * 16, 16, 16);
-      }
-    }
-    if (!logo.naturalWidth) return;
-    // The file is black on white: inverted and tinted, then screened on, its mark comes out cream on the dark board.
-    const mark = document.createElement('canvas');
-    mark.width = mark.height = 120;
-    const l = mark.getContext('2d')!;
-    l.drawImage(logo, 0, 0, 120, 120);
-    l.globalCompositeOperation = 'difference';
-    l.fillStyle = '#ffffff';
-    l.fillRect(0, 0, 120, 120);
-    l.globalCompositeOperation = 'multiply';
-    l.fillStyle = '#f4ead2';
-    l.fillRect(0, 0, 120, 120);
-    g.globalCompositeOperation = 'screen';
-    g.drawImage(mark, 24, 4);
-    g.globalCompositeOperation = 'source-over';
-  };
-  const t = canvasTexture(1024, 128, draw);
-  const redraw = () => {
-    draw((t.image as HTMLCanvasElement).getContext('2d')!);
-    t.needsUpdate = true;
-  };
-  logo.onload = redraw;
-  logo.src = '/brands/paperboxd-logo.png';
-  document.fonts?.load('40px "Press Start 2P"').then(redraw, () => {});
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.6 });
-  m.colorNode = texture(t);
-  m.emissiveNode = texture(t).rgb.mul(night.mul(1.6).add(0.5));
-  return m;
-}
-
-/** Parts gathered per material and merged into one mesh each, so a prop of a hundred parts is a few draw calls. */
 /** Geometry gathered per material and merged into one mesh each: a prop (or a track) in a dozen draws. */
 export function kit() {
   const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -246,17 +193,13 @@ interface CafeStyle {
   deck: THREE.Material;
   fascia: string;
   roof: THREE.Material | null;
-  race?: boolean; // Knuckle Run's look: a neon edge, its fascia, a plinth down to the ground (its places stand on no pad)
 }
 const STYLES: Record<string, CafeStyle> = {
   coast: { walls: stone, trim: stone, deck: paving, fascia: '#d9cdb5', roof: null },
   country: { walls: mat(0xa45a44, 0.9), trim: plaster, deck: wood, fascia: '#efe9df', roof: mat(0xa0522d, 0.8) }, // farmhouse
   mountains: { walls: mat(0x6e4c31, 0.85), trim: mat(0x4a3322, 0.8), deck: wood, fascia: '#e6d3ad', roof: mat(0x45484f, 0.75) }, // lodge
   desert: { walls: mat(0xd8a26b, 0.95), trim: terracotta, deck: mat(0xc0764f, 0.9), fascia: '#f0dcc0', roof: null }, // diner
-  race: { walls: mat(0x1c1f26, 0.7), trim: mat(0xd62828, 0.5, 0.1), deck: mat(0x2b2e34, 0.9), fascia: '#0e1218', roof: null, race: true }, // Knuckle Run's colours
 };
-const neon = new THREE.MeshStandardNodeMaterial({ color: 0x3a0d12 });
-neon.emissiveNode = color(0xff3b4e).mul(night.mul(2.4).add(0.9));
 
 /**
  * A paperboxd bookstore café after the concept art: a pale stone front with a deep glass room of bookshelves and
@@ -277,14 +220,6 @@ function cafe(style: CafeStyle, name?: string): Prop {
     for (const x of [-7, 6.7]) k.add(style.walls, new THREE.ExtrudeGeometry(gable, { depth: 0.3, bevelEnabled: false }).rotateY(Math.PI / 2), x, 4.4, 0);
   } else k.add(style.walls, box(14.6, 0.3, 9.6), 0, 4.55, 0);
   k.add(style.trim, box(14.4, 0.3, 9.4), 0, 0.15, 0);
-  if (style.race) {
-    // A red neon line under the roof's lip and down the end pillars; a plinth from the floor to the ground.
-    k.add(neon, box(14.2, 0.09, 0.09), 0, 4.35, 4.56);
-    for (const x of [-6.8, 6.8]) k.add(neon, box(0.09, 3.1, 0.09), x, 1.55, 4.56);
-    k.add(style.walls, box(14.4, 6, 9.4), 0, -3, 0);
-    k.add(style.walls, box(14, 6, 5.6), 0, -3, 7.3);
-    k.add(style.walls, box(3, 6, 0.9), 0, -3, 10.52);
-  }
   // The room: floor, ceiling, tables, pendant lamps; the back wall is books (below).
   k.add(wood, box(13.4, 0.05, 8.4), 0, 0.31, 0);
   k.add(inside, box(13.4, 0.05, 8.4), 0, 3.12, 0);
@@ -349,7 +284,7 @@ function cafe(style: CafeStyle, name?: string): Prop {
 
   const g = k.into(new THREE.Group());
   const books = part(new THREE.PlaneGeometry(13.4, 2.8), glowing(shelves(), 0.12, 1.4), 0, 1.75, -4.18);
-  const sign = part(new THREE.PlaneGeometry(8.4, 1.05), style.race ? raceSign(name ?? 'paperboxd café') : cafeSign(style.fascia, name), 0, 3.75, 4.52);
+  const sign = part(new THREE.PlaneGeometry(8.4, 1.05), cafeSign(style.fascia, name), 0, 3.75, 4.52);
   books.castShadow = sign.castShadow = false;
   g.add(books, sign);
   return {
@@ -359,7 +294,6 @@ function cafe(style: CafeStyle, name?: string): Prop {
       { x: 0, y: 0.225, z: 7.3, hx: 7, hy: 0.23, hz: 2.8 },
       { x: -4.35, y: 0.72, z: 9.85, hx: 2.65, hy: 0.3, hz: 0.25 },
       { x: 4.35, y: 0.72, z: 9.85, hx: 2.65, hy: 0.3, hz: 0.25 },
-      ...(style.race ? [{ x: 0, y: -3, z: 2.7, hx: 7.2, hy: 3, hz: 7.4 }] : []), // the plinth
     ],
   };
 }
@@ -751,15 +685,6 @@ function prefab(key: string, build: () => Prop) {
   return p;
 }
 
-/** Knuckle Run's look for every paperboxd place; main.ts sets it before the first tile. */
-export const raceLook = { on: false };
-
-/** A paperboxd café or bookstore in Knuckle Run's colours, for a race track's paddock, in its own frame (+z its front). */
-export function paddockProp(kind: 'cafe' | 'bookstore'): Prop {
-  const base = prefab(`race-${kind}`, () => cafe(STYLES.race, kind === 'bookstore' ? 'paperboxd books' : undefined));
-  return { object: base.object.clone(), boxes: base.boxes };
-}
-
 /** The prop standing at a POI, in its own frame: place it at the POI and turn it by poi.yaw. A café's `variant` is
  * the kind of country it stands in (coast, country, mountains, desert), which picks its style. */
 export function makeProp(poi: Poi & { variant?: string }): Prop {
@@ -772,7 +697,6 @@ export function makeProp(poi: Poi & { variant?: string }): Prop {
   }
   const style = poi.variant && poi.variant in STYLES ? poi.variant : 'coast';
   // ponytail: a bookstore is the farmhouse café with its own name until its model is made (art-src/props/bookstore.jpg)
-  const base = raceLook.on && poi.kind !== 'station' ? prefab(`race-${poi.kind}`, () => cafe(STYLES.race, poi.kind === 'bookstore' ? 'paperboxd books' : undefined))
-    : poi.kind === 'cafe' ? prefab(`cafe-${style}`, () => cafe(STYLES[style])) : poi.kind === 'bookstore' ? prefab('bookstore', () => cafe(STYLES.country, 'paperboxd books')) : prefab('station', station);
+  const base = poi.kind === 'cafe' ? prefab(`cafe-${style}`, () => cafe(STYLES[style])) : poi.kind === 'bookstore' ? prefab('bookstore', () => cafe(STYLES.country, 'paperboxd books')) : prefab('station', station);
   return { object: base.object.clone(), boxes: base.boxes };
 }

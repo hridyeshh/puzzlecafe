@@ -1,7 +1,7 @@
 // A tile is one chunk at one level of detail, built off the main thread from the pure world code.
 import { type TileMesh, terrainMesh } from './terrain.ts';
 import { CHUNK, type Grid, RES, type RoadMesh, type WallMesh, colliderHeights } from './world/chunk.ts';
-import { APPROACH, TALL } from './world/blocks.ts';
+import { APPROACH } from './world/blocks.ts';
 import { biomeAt } from './world/places.ts';
 import type { Poi } from './world/pois.ts';
 import type { World } from './world/world.ts';
@@ -20,13 +20,13 @@ export interface Tile {
   mesh: TileMesh;
   collider: Float32Array | null; // heightfield, full detail only
   ribbon: RoadMesh | null;
-  plants: Float32Array | null;
+  plants: Float32Array | null; // x, y, z (from the tile centre), scale, yaw, kind; on distant tiles only the trees
   wall: WallMesh | null;
   rail: WallMesh | null;
   signs: Float32Array | null; // x, y, z, yaw, kind per road sign
-  houses: Float32Array; // x, y, z (from the tile centre), yaw, w, h, d, tint per village house; at every detail
+  houses: Float32Array; // x, y, z (from the tile centre), yaw, w, h, d, tint per village house; out to the middle detail
   blocks: Float32Array; // x, y, z (from the tile centre), yaw, w, h, d, style per city building's box; at every detail
-  props: Float32Array; // x, y, z (from the tile centre), yaw, size, kind per city prop; crowns and mandirs at every detail
+  props: Float32Array; // x, y, z (from the tile centre), yaw, size, kind per city prop; full detail only
   pois: (Poi & { base: number; variant: string })[]; // base: the ground its prop stands on; variant: a café's style
 }
 
@@ -60,18 +60,16 @@ function houseRecords(world: World, grid: Grid, cx: number, cz: number, res: num
 }
 
 /** The city buildings standing in chunk (cx, cz) as records for city.ts, on the city's level ground. */
-function blockRecords(world: World, cx: number, cz: number): Float32Array {
+function blockRecords(world: World, cx: number, cz: number, tall = 0): Float32Array {
   const level = world.fields.cityAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, APPROACH + CHUNK)?.level ?? 0;
   // What stands outside the ring (houses on the roads in) stands on the land there, not the city's level.
-  return Float32Array.from(world.blocks(cx, cz).flatMap((b) => [b.x - (cx + 0.5) * CHUNK, (b.out ? world.heightAt(b.x, b.z) : level) + b.y, b.z - (cz + 0.5) * CHUNK, b.yaw, b.w, b.h, b.d, b.style]));
+  return Float32Array.from(world.blocks(cx, cz).filter((b) => b.h >= tall).flatMap((b) => [b.x - (cx + 0.5) * CHUNK, (b.out ? world.heightAt(b.x, b.z) : level) + b.y, b.z - (cz + 0.5) * CHUNK, b.yaw, b.w, b.h, b.d, b.style]));
 }
 
-/** The city's props in chunk (cx, cz) as records for city.ts; beyond the nearest tiles only what stands over the roofs
- * (crowns, mandirs). */
-function propRecords(world: World, cx: number, cz: number, far: boolean): Float32Array {
+/** The city's props in chunk (cx, cz) as records for city.ts. */
+function propRecords(world: World, cx: number, cz: number): Float32Array {
   const level = world.fields.cityAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, APPROACH + CHUNK)?.level ?? 0;
-  const props = world.props(cx, cz).filter((p) => !far || TALL.includes(p.kind));
-  return Float32Array.from(props.flatMap((p) => [p.x - (cx + 0.5) * CHUNK, (p.out ? world.heightAt(p.x, p.z) : level) + p.y, p.z - (cz + 0.5) * CHUNK, p.yaw, p.s, p.kind]));
+  return Float32Array.from(world.props(cx, cz).flatMap((p) => [p.x - (cx + 0.5) * CHUNK, (p.out ? world.heightAt(p.x, p.z) : level) + p.y, p.z - (cz + 0.5) * CHUNK, p.yaw, p.s, p.kind]));
 }
 
 export function buildTile(world: World, cx: number, cz: number, lod: number): Tile {
@@ -97,7 +95,7 @@ export function buildTile(world: World, cx: number, cz: number, lod: number): Ti
       pois,
       houses: houseRecords(world, d, cx, cz, RES),
       blocks: blockRecords(world, cx, cz),
-      props: propRecords(world, cx, cz, false),
+      props: propRecords(world, cx, cz),
     };
   }
   const { res } = LODS[lod];
@@ -110,20 +108,20 @@ export function buildTile(world: World, cx: number, cz: number, lod: number): Ti
     mesh,
     collider: null,
     ribbon: null,
-    plants: null,
+    plants: world.trees(cx, cz, g, res, lod === 1), // its trees, drawn as billboards
     wall: null,
     rail: null,
     signs: null,
     pois: [],
-    houses: houseRecords(world, g, cx, cz, res),
-    blocks: blockRecords(world, cx, cz),
-    props: propRecords(world, cx, cz, true),
+    houses: lod === 1 ? houseRecords(world, g, cx, cz, res) : new Float32Array(), // none on the farthest tiles: the fog has them
+    blocks: blockRecords(world, cx, cz, lod === 1 ? 0 : 30), // the farthest: only the towers, for the skyline
+    props: new Float32Array(), // only on the nearest tiles: each kind a draw, for details that far off
   };
 }
 
 /** The buffers in a tile, to transfer to the main thread rather than copy. */
 export function transfers(t: Tile): ArrayBuffer[] {
   const { ribbon, wall, rail } = t;
-  const arrays = [t.mesh.position, t.mesh.normal, t.mesh.color, t.mesh.cold, t.mesh.arid, t.mesh.town, t.collider, t.plants, ribbon?.position, ribbon?.uv, ribbon?.mark, ribbon?.index, wall?.position, wall?.normal, wall?.uv, wall?.boxes, rail?.position, rail?.normal, rail?.uv, rail?.boxes, t.signs, t.houses, t.blocks, t.props];
+  const arrays = [t.mesh.position, t.mesh.normal, t.mesh.color, t.mesh.cold, t.mesh.arid, t.mesh.town, t.mesh.soil, t.collider, t.plants, ribbon?.position, ribbon?.uv, ribbon?.mark, ribbon?.index, wall?.position, wall?.normal, wall?.uv, wall?.boxes, rail?.position, rail?.normal, rail?.uv, rail?.boxes, t.signs, t.houses, t.blocks, t.props];
   return arrays.filter((a) => a !== null && a !== undefined).map((a) => a.buffer as ArrayBuffer);
 }

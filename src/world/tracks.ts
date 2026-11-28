@@ -215,7 +215,7 @@ function makeCircuit(t: Track): Circuit {
 /** The circuit's index nearest fraction `f` of the layout's lap (fractions count from points[0], as the layout's do). */
 export const indexAt = (t: Track, c: Circuit, f: number) => Math.round(((((f - layoutOf(t).start) % 1) + 1) % 1) * c.x.length) % c.x.length;
 
-export const RUN_UP = 90; // m before the start line where a race's grid (and a jump to the track) starts
+const RUN_UP = 90; // m before the start line where the grid (and a jump to the track) starts
 
 /** The circuit's index RUN_UP m before the start line. */
 const gridIndex = (c: Circuit) => (c.x.length - Math.round(RUN_UP / (c.length / c.x.length))) % c.x.length;
@@ -308,17 +308,6 @@ export function createLaps() {
       return { lap: started === null ? null : now - started, done };
     },
   };
-}
-
-/** A race on track t: the grid, and its line (world points after it): the run-up, then `laps` laps, ending on the line. */
-export function raceLine(t: Track, laps: number): { start: ReturnType<typeof trackStart>; line: [number, number][] } {
-  const c = circuit(t);
-  const n = c.x.length;
-  const line: [number, number][] = [];
-  for (let k = gridIndex(c) + 1; k < n; k++) line.push([c.x[k], c.z[k]]);
-  for (let lap = 0; lap < laps; lap++) for (let k = 0; k < n; k++) line.push([c.x[k], c.z[k]]);
-  line.push([c.x[0], c.z[0]]);
-  return { start: trackStart(t), line };
 }
 
 /** m from a layout's middle to its farthest point, whatever its turn and mirror. */

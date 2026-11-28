@@ -7,11 +7,11 @@ import { ROAD_HALF } from './world/roads.ts';
 const SKIRT = 12; // m a tile's skirt hangs below its edge
 // linear RGB
 const SAND = [0.47, 0.4, 0.28];
-const GRASS = [0.19, 0.225, 0.075]; // olive, Mediterranean, in summer
-const DRY = [0.42, 0.36, 0.15]; // golden, late summer
+const GRASS = [0.11, 0.19, 0.04]; // a rich green (was a pale olive that read washed out)
+const DRY = [0.3, 0.28, 0.09]; // golden olive, late summer
 export const ROCK = [0.36, 0.31, 0.25]; // warm limestone
 const GRAVEL = [0.26, 0.24, 0.21];
-const MEADOW = [0.15, 0.25, 0.1]; // mountain grass
+const MEADOW = [0.1, 0.18, 0.055]; // mountain grass
 const SNOW = [0.8, 0.83, 0.88];
 const DESERT = [0.6, 0.44, 0.27];
 export const RED_ROCK = [0.48, 0.26, 0.16];
@@ -23,6 +23,7 @@ export interface TileMesh {
   cold: Float32Array; // 0–1 per vertex: where winter's snow can lie (inland, not desert)
   arid: Float32Array; // 0–1 per vertex: desert, whose rock is red
   town: Float32Array; // 0–1 per vertex: how built up a city is, where it is paved
+  soil: Float32Array; // 0–1 per vertex: bare sand or gravel (a beach, the desert, a road's verge) rather than grass
 }
 
 /** Grid vertices around a tile's edge, in order: 4·res of them. The skirt hangs from these. */
@@ -53,6 +54,7 @@ export function terrainMesh({ heights, cont, roadDist, alpine, arid, town }: Gri
   const cold = new Float32Array(count);
   const dryness = new Float32Array(count);
   const paved = new Float32Array(count);
+  const bare = new Float32Array(count);
   const c = [0, 0, 0];
   const toward = (to: number[], t: number) => {
     for (let i = 0; i < 3; i++) c[i] += (to[i] - c[i]) * t;
@@ -82,13 +84,16 @@ export function terrainMesh({ heights, cont, roadDist, alpine, arid, town }: Gri
       toward(DRY, smoothstep(50, 130, h) * (1 - a));
       toward(MEADOW, a);
       toward(DESERT, d);
-      toward(SAND, (1 - smoothstep(1.5, 4, h)) * (1 - smoothstep(0.03, 0.06, cont[at])));
+      const beach = (1 - smoothstep(1.5, 4, h)) * (1 - smoothstep(0.03, 0.06, cont[at]));
+      const verge = 1 - smoothstep(ROAD_HALF + 0.5, ROAD_HALF + 3, roadDist[at]);
+      toward(SAND, beach);
       toward(d > 0.5 ? RED_ROCK : ROCK, smoothstep(0.12 - 0.05 * a, 0.25 - 0.08 * a, steep));
       toward(SNOW, smoothstep(400, 470, h) * (1 - smoothstep(0.3, 0.5, steep)));
-      toward(GRAVEL, 1 - smoothstep(ROAD_HALF + 0.5, ROAD_HALF + 3, roadDist[at]));
+      toward(GRAVEL, verge);
       cold[v / 3] = (1 - d) * smoothstep(0.12, 0.3, cont[at]);
       dryness[v / 3] = d;
       paved[v / 3] = town[at];
+      bare[v / 3] = Math.max(beach, d, verge);
       color[v] = c[0];
       color[v + 1] = c[1];
       color[v + 2] = c[2];
@@ -104,8 +109,9 @@ export function terrainMesh({ heights, cont, roadDist, alpine, arid, town }: Gri
     cold[m * m + k] = cold[g];
     dryness[m * m + k] = dryness[g];
     paved[m * m + k] = paved[g];
+    bare[m * m + k] = bare[g];
   });
-  return { position, normal, color, cold, arid: dryness, town: paved };
+  return { position, normal, color, cold, arid: dryness, town: paved, soil: bare };
 }
 
 /** Triangles for a tile at `res`: the grid, then any skirt from both sides so it shows from anywhere. */

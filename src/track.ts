@@ -8,7 +8,7 @@ import { abs, color, fract, mix, step, texture, uv, vec2 } from 'three/tsl';
 import { BRANDS } from './brands.ts';
 import { night } from './daylight.ts';
 import { RAPIER, addFixed } from './physics.ts';
-import { type Prop, canvasTexture, kit, makeProp, paddockProp, posterMaterial } from './props.ts';
+import { type Prop, canvasTexture, kit, makeProp, posterMaterial } from './props.ts';
 import { TRACK_HALF } from './world/roads.ts';
 import { type Track, circuit, indexAt, kerbs, layoutOf } from './world/tracks.ts';
 
@@ -257,7 +257,7 @@ export function createTrackView(physics: RAPIER.World, t: Track, origin: { x: nu
   for (const [kind, along] of [['cafe', 30], ['bookstore', -30]] as const) {
     const [x, z] = off(pit, sOut * 42, along);
     const [tx, tz] = tangent(pit);
-    bake(paddockProp(kind), x, z, Math.atan2(-tx * Math.sign(along), -tz * Math.sign(along)));
+    bake(makeProp({ kind, x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick: 0, variant: t.id }), x, z, Math.atan2(-tx * Math.sign(along), -tz * Math.sign(along)));
     keep.push([x, z, 30]);
   }
 

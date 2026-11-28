@@ -11,21 +11,67 @@ const CONTROLS = [
   ['P', 'chase mode'],
   ['C', 'camera'],
   ['E', 'radio'],
-  ['K', 'story subtitles on/off'],
-  ['J', 'journal'],
-  ['L', 'copy a link to here'],
-  ['[ ]', 'autodrive: next turn left, right'],
-  ['T', 'skip an hour'],
-  ['N', 'next weather'],
-  ['G', 'next season'],
-  ['Z', 'zen: endless fuel'],
-  ['V', 'sound on/off'],
   ['R', 'back on the wheels'],
+  ['Mouse', 'time, weather, season'],
   ['H', 'this card'],
 ];
 
-/** The HUD; `controls` is the card of keys H shows (the drive's by default; a race has its own). */
-export function createHud(controls: string[][] = CONTROLS) {
+/** One control on the panel: a stepper (◂ value ▸) with `step`, else a button that shows `show()` and runs `press`. */
+export interface PanelItem {
+  label: string;
+  show: () => string;
+  step?: (by: number) => void;
+  press?: () => void;
+}
+
+/**
+ * The panel along the bottom (time, weather, season, fuel, sound, a link), after slowroads' menu bar: it slides up
+ * while the mouse moves and goes again three seconds after it stops, unless the pointer is on it.
+ */
+export function createPanel(items: PanelItem[]) {
+  const root = document.body.appendChild(document.createElement('div'));
+  root.id = 'panel';
+  root.className = 'away';
+  const shown: HTMLElement[] = [];
+  const refresh = () =>
+    items.forEach((item, i) => {
+      const text = item.show();
+      if (shown[i].textContent !== text) shown[i].textContent = text;
+    });
+  for (const item of items) {
+    const cell = root.appendChild(document.createElement('div'));
+    cell.appendChild(document.createElement('span')).textContent = item.label;
+    const row = cell.appendChild(document.createElement('div'));
+    const button = (text: string, act: () => void) => {
+      const b = row.appendChild(document.createElement('button'));
+      b.textContent = text;
+      b.onclick = () => {
+        act();
+        b.blur(); // else Space, the brake, would press it again
+        refresh();
+      };
+      return b;
+    };
+    if (item.step) button('◂', () => item.step!(-1));
+    shown.push(item.step ? row.appendChild(document.createElement('output')) : button('', () => item.press?.()));
+    if (item.step) button('▸', () => item.step!(1));
+  }
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const away = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => root.matches(':hover') || root.classList.add('away'), 3000);
+  };
+  addEventListener('pointermove', () => {
+    if (root.classList.contains('away')) refresh();
+    root.classList.remove('away');
+    away();
+  });
+  root.addEventListener('pointerleave', away);
+  setInterval(() => root.classList.contains('away') || refresh(), 500); // the clock moves on
+}
+
+/** The HUD. */
+export function createHud() {
   const root = document.body.appendChild(document.createElement('div'));
   root.id = 'hud';
   root.innerHTML =
@@ -50,7 +96,7 @@ export function createHud(controls: string[][] = CONTROLS) {
   let shown = '';
   const help = document.body.appendChild(document.createElement('div'));
   help.id = 'help';
-  help.innerHTML = controls.map(([key, what]) => `<div><kbd>${key}</kbd>${what}</div>`).join('');
+  help.innerHTML = CONTROLS.map(([key, what]) => `<div><kbd>${key}</kbd>${what}</div>`).join('');
   setTimeout(() => (help.hidden = true), 12_000);
   addEventListener('keydown', (e) => {
     if (e.code === 'KeyH' && !e.repeat) help.hidden = !help.hidden;

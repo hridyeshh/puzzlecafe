@@ -24,7 +24,7 @@ function kept(key: string, value?: string | null): string | null {
 
 interface Option { name: string; values: string[]; key?: string }
 interface Game {
-  id: 'road' | 'bike' | 'sudoku';
+  id: 'road' | 'sudoku';
   title: string; kind: string; note: string; blurb: string; start: string; keys: string;
   plastic: string; ink: string; accent: string;
   options: Option[];
@@ -44,17 +44,6 @@ const GAMES: Game[] = [
     options: [
       { name: 'Start in', values: [...(kept('puzzlecafe.save') ? ['Where I left off'] : []), ...Object.keys(PLACES).filter((p) => p !== 'Where I left off')] },
       { name: 'Chase mode', values: ['Off', 'Easy', 'Normal', 'Hard'], key: 'puzzlecafe.chase' },
-      GRAPHICS,
-    ],
-  },
-  {
-    id: 'bike', title: 'Knuckle Run', kind: 'Bike brawl racer', plastic: '#8f1d1d', ink: '#ef8fb7', accent: '#ff5d6c', note: 'race · punch · nitro',
-    blurb: 'A pack of bikes, one race track, three laps, no rules. Trade punches and kicks on the way, and save the nitro for the last straight.',
-    start: 'Start race', keys: 'W A S D ride · J punch · K kick · Shift nitro',
-    options: [
-      { name: 'Rivals', values: ['Rookies', 'Racers', 'Outlaws'], key: 'puzzlecafe.rivals' },
-      { name: 'Pack', values: ['5 bikes', '9 bikes', '14 bikes'], key: 'puzzlecafe.pack' },
-      { name: 'Police', values: ['Off', 'On'], key: 'puzzlecafe.racepolice' },
       GRAPHICS,
     ],
   },
@@ -100,21 +89,16 @@ function startGame(game: Game, picked: Record<string, string>) {
     const search = ['play', PLACES[picked['Start in']], `chase=${picked['Chase mode'].toLowerCase()}`].filter(Boolean).join('&');
     return launch(game, search, () => import('./main.ts'));
   }
-  if (game.id === 'sudoku') {
-    return launch(game, 'sudoku', async () => {
-      const { startSudoku } = await import('./sudoku.ts');
-      startSudoku({ daily: picked.Puzzle !== 'Random', level: picked.Difficulty.toLowerCase(), showMistakes: picked.Mistakes !== 'Hide' });
-    });
-  }
-  // One of the world's race tracks, picked at random when the race starts.
-  const search = ['play', 'race=track', `rivals=${picked.Rivals.toLowerCase()}`, `pack=${parseInt(picked.Pack, 10)}`, `chase=${picked.Police === 'On' ? 'normal' : 'off'}`].filter(Boolean).join('&');
-  return launch(game, search, () => import('./main.ts'));
+  return launch(game, 'sudoku', async () => {
+    const { startSudoku } = await import('./sudoku.ts');
+    startSudoku({ daily: picked.Puzzle !== 'Random', level: picked.Difficulty.toLowerCase(), showMistakes: picked.Mistakes !== 'Hide' });
+  });
 }
 
 if (params.has('play')) {
-  void launch(GAMES[params.has('race') ? 1 : 0], null, () => import('./main.ts'));
+  void launch(GAMES[0], null, () => import('./main.ts'));
 } else if (params.has('sudoku')) {
-  void startGame(GAMES[2], { Puzzle: params.get('sudoku') === 'random' ? 'Random' : "Today's", Difficulty: kept('puzzlecafe.sudoku.level') ?? 'medium', Mistakes: kept('puzzlecafe.sudoku.mistakes') === 'hide' ? 'Hide' : 'Show' });
+  void startGame(GAMES[1], { Puzzle: params.get('sudoku') === 'random' ? 'Random' : "Today's", Difficulty: kept('puzzlecafe.sudoku.level') ?? 'medium', Mistakes: kept('puzzlecafe.sudoku.mistakes') === 'hide' ? 'Hide' : 'Show' });
 } else {
   await openParlour();
 }

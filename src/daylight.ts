@@ -6,12 +6,13 @@ import {
   color,
   densityFogFactor,
   float,
-  fog,
   luminance,
   max,
   mix,
+  output,
   pmremTexture,
   positionLocal,
+  positionView,
   positionWorld,
   rangeFogFactor,
   smoothstep,
@@ -136,16 +137,24 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
   const clouds = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 12, 0, Math.PI * 2, 0, Math.PI / 2), cloudMaterial);
   dome.renderOrder = stars.renderOrder = clouds.renderOrder = -1; // first among the transparent things, behind the sea
 
-  // Fog is the sky just above the horizon behind whatever it covers, so far hills fade into the sky; a haze that
-  // thickens at dawn and dusk, and total at the tiles' edge.
-  const haze = uniform(0.0006); // per metre
+  // Fog is the sky just above the horizon behind whatever it covers, so far hills fade into the sky: by day the painted
+  // horizon itself (greyed under cloud as the sky is), so they meet the sky behind them, else the environment's. On the
+  // way there, the air: light scattered toward the eye, rising exponentially with distance as real air's does, so
+  // hills a kilometre off go blue by day (the painted horizon is a strong blue before tone mapping). A haze that thickens
+  // at dawn and dusk, mist and rain are a fog (exp², so mostly far off); it is total at the tiles' edge.
+  const AIR = 0.00035; // per metre: 30% at a kilometre
+  const haze = uniform(0); // exp² density
   {
     const view = positionWorld.sub(cameraPosition).normalize();
     const behind = vec3(view.x, view.y.max(0.03), view.z).normalize();
     // Blurred and capped, so the sun's own glow cannot white out what lies toward it.
-    const sky = pmremTexture(env.texture, behind, float(0.5)).min(vec3(1.4));
+    const around = pmremTexture(env.texture, behind, float(0.5)).min(vec3(1.4));
+    const horizon = vec3(...SKY[0]).div(exposure);
+    const sky = mix(around, mix(horizon, vec3(luminance(horizon)).mul(vec3(0.9, 0.94, 1)), smoothstep(0.15, 1, cover).mul(0.85)), blueness);
     const tint = mix(mix(sky, mix(color(DOME), color(0x6a5f96), twilight), night.mul(0.95)), mix(smogDay, smogNight, night), smog.mul(0.55));
-    scene.fogNode = fog(tint, max(densityFogFactor(haze.add(smog.mul(0.0008))), rangeFogFactor(opts.fogFar * 0.8, opts.fogFar)));
+    const fogged = max(densityFogFactor(haze.add(smog.mul(0.0008))), rangeFogFactor(opts.fogFar * 0.8, opts.fogFar));
+    const clear = positionView.length().mul(-AIR).exp().mul(fogged.oneMinus());
+    scene.fogNode = vec4(mix(tint, output.rgb, clear), output.a);
   }
 
   const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b4b36, 0.25);
@@ -153,6 +162,7 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
   light.castShadow = true;
   light.shadow.mapSize.set(opts.shadowSize, opts.shadowSize);
   light.shadow.normalBias = 0.05;
+  light.shadow.radius = 3; // texels: the PCF's five taps spread wider, a soft edge for no more reads
   Object.assign(light.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
   light.shadow.camera.updateProjectionMatrix();
   scene.add(sky, dome, stars, clouds, hemi, light, light.target);
@@ -193,7 +203,7 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
       // Clouds take the sunlight by day and a pink afterglow in twilight.
       sunTint.value.copy(light.color).multiplyScalar(day * 1.6 + 0.04).add(WARM.clone().multiplyScalar(twilight.value * 0.5));
       hemi.intensity = 0.25 * day + 0.12 * night.value + 0.25 * twilight.value + 0.3 * day * cover.value; // blue hour, and grey days, are lit by the sky
-      haze.value = 0.0003 + 0.00045 * low * day + 0.0012 * mist.value + 0.0004 * wet.value;
+      haze.value = 0.00045 * low * day + 0.0012 * mist.value + 0.0004 * wet.value;
       scene.environmentIntensity = 0.25 * day + 0.08;
       // A high sun makes the sky far brighter, so exposure comes down as it climbs.
       renderer.toneMappingExposure = exposure.value = 0.9 - 0.4 * ss(sunDir.y, 0.15, 0.85) + night.value * 0.5;
