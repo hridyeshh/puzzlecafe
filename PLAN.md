@@ -1053,10 +1053,22 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
       the user: a puzzlecafe Google OAuth client, a sending domain before it goes live (a thefaber.in subdomain would
       do), Railway (the site is on Vercel at puzzlecafe.in since 2026-11-29, so the sending domain can be puzzlecafe.in).
       2026-11-29: Tasks 1–4 (backend only) written in `../puzzlecafe-backend` (module
-      `github.com/hridyeshh/puzzlecafe-backend`, files at the repo root), not yet built or run: next `go mod tidy`,
-      `make docker-up && make test`, `go vet ./...`. The user made the Google OAuth client (Web; ID
-      `1091060907261-uee3ttlqgr8b8eajuk7p19iqbgk4p67i.apps.googleusercontent.com`, for `src/account.ts` and Railway's
-      `GOOGLE_CLIENT_IDS`); puzzlecafe uses no client secret, and the one pasted into a chat should be reset.
+      `github.com/hridyeshh/puzzlecafe-backend`, files at the repo root); built and tested the same day: `go mod tidy`
+      (adds `go.sum`), `make test` passes against Postgres 17 (TestHealth, TestSessions, TestEmailLinks, TestResults,
+      the Google `aud` tests, `config`, `clean`), `go vet` clean, sqlc in sync. The user made the Google OAuth client
+      (Web; ID `1091060907261-uee3ttlqgr8b8eajuk7p19iqbgk4p67i.apps.googleusercontent.com`, for `src/account.ts` and
+      Railway's `GOOGLE_CLIENT_IDS`); puzzlecafe uses no client secret, and the one pasted into a chat should be reset.
+      Railway, 2026-11-29: project `puzzlecafe-backend`
+      (https://railway.com/project/45920fa7-7b38-4f8c-96ed-959b58bbf787) with Postgres and a service `api` from the
+      GitHub repo, domain `https://api-production-3681da78.up.railway.app` (for `vercel.json`); variables
+      `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `SITE_URL=https://www.puzzlecafe.in` (the apex 308s to www),
+      `GOOGLE_CLIENT_IDS`, `RESEND_API_KEY`, `EMAIL_FROM=puzzlecafe <storyteller@puzzlecafe.in>` (the user's choice;
+      `puzzlecafe.in` was already verified in Resend, region ap-northeast-1, so no DNS work) and `PORT=8080`. After the
+      user pushed `go.sum` the deploy is green: `/health` ok, a cross-site POST refused with 403. No Redis: nothing
+      uses it (rate limits are in memory on one instance). The Resend key was pasted into a chat: swap it for a
+      sending-only key set in Railway's dashboard. Task 8 written for Google's consent screen: `public/privacy.html`
+      ("What we keep", contact storyteller@puzzlecafe.in, linked from the footer; checked at 390 px), not yet
+      deployed (the site deploys by `vercel --prod`). Next: Tasks 5–7 and 9 (the site's side) on localhost.
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
@@ -1090,7 +1102,8 @@ decision (the chase mode's police are the one exception, and only when it is on)
   governor (smoother in both passes; GPU clearly in one, within noise in the other), BD-GPU −3.0% and −5.7% against
   fixed settings (−10 to −15% at the default headroom), frames on time 99.9–100%. Next: the user decides on deleting
   `?pafe=off`; watts (`sudo powermetrics`); then its own repo.
-- The backend first (the user, 2026-11-29): 7.1 in its own repo, `puzzlecafe-backend`, once the user has created it.
+- The backend first (the user, 2026-11-29): 7.1 in its own repo, `puzzlecafe-backend` (created; Tasks 1–4 tested and
+  Railway set up the same day, see 7.1; the deploy waits on the user's commit of `go.sum`), then its site tasks 5–9.
   Then the calm games (6.5), one at a time, each lighting up its card on the front page (built 2026-11-28): Killer
   Sudoku next, then Nonogram, Bridges, Word Ladder, Loop, Kakuro, Solitaire, The Mini. Then Topic of the day (7.2).
   The front page's final scene art (Figma candidates) when the user wants it.
