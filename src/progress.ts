@@ -17,23 +17,45 @@ export function dayName(d: Date): string {
   return `${d.toLocaleDateString('en-GB', { weekday: 'long' })}, ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
 }
 
-export function readLog(): Log {
+/** The log as the backend last confirmed it (account.ts): what changed since is what the next sync sends. */
+export const SYNCED = 'puzzlecafe.synced';
+
+export function readLog(key = KEY): Log {
   try {
-    const log = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    const log = JSON.parse(localStorage.getItem(key) ?? '{}');
     return log && typeof log === 'object' ? log : {};
   } catch {
     return {}; // no storage, or not ours: a first visit
   }
 }
 
-export function record(game: string, day: string, entry: Entry) {
-  const log = readLog();
-  (log[day] ??= {})[game] = entry;
+export function writeLog(log: Log, key = KEY) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(log));
+    localStorage.setItem(key, JSON.stringify(log));
   } catch {
     // no storage: nothing kept
   }
+}
+
+/** A solved day never un-solves (the backend keeps the same rule); otherwise the latest entry wins. */
+export function record(game: string, day: string, entry: Entry) {
+  const log = readLog();
+  if (log[day]?.[game]?.done && !entry.done) return;
+  (log[day] ??= {})[game] = entry;
+  writeLog(log);
+}
+
+/** The entries of log that base lacks or differs on, field by field (key order differs between browser and server).
+ * Entries only in base are not returned: nothing is ever deleted. */
+export function changedDays(base: Log, log: Log): Log {
+  const out: Log = {};
+  for (const [day, games] of Object.entries(log)) {
+    for (const [game, e] of Object.entries(games)) {
+      const b = base[day]?.[game];
+      if (!b || b.s !== e.s || !b.done !== !e.done || (b.level ?? '') !== (e.level ?? '')) (out[day] ??= {})[game] = e;
+    }
+  }
+  return out;
 }
 
 /** How many dailies were solved on a day. */

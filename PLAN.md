@@ -35,7 +35,8 @@ The drive is desktop only (was: desktop first, phones where they can; changed 20
   pull into a pump. Devices too weak for the game get the landing page and a video.
 - **Stack**: Vite + TypeScript; three.js `WebGPURenderer` + TSL with its WebGL2 fallback; Rapier
   (`@dimforge/rapier3d-compat`) for the vehicle and terrain colliders; DOM + Canvas 2D for HUD and map; localStorage
-  and the URL hash for saves and share links. No backend.
+  and the URL hash for saves and share links. The backend (Phase 7.1, 2026-11-29: `../puzzlecafe-backend` on Railway)
+  keeps accounts and daily results; the drive and visitors still need none.
 - **Art style**: stylized realism. Real light and atmosphere, simple geometry.
 - **Art direction (approved 2026-10-26)**: the six coast concepts in the Figma art bible are the visual target, all
   kept. They are one world in different states: golden hour (C1), bright midday (C3), overcast mist (C4), blue hour
@@ -1043,7 +1044,7 @@ which summarises it once and adds it to one notebook per user, "Fun fact · Topi
 optional (approach A; one thefaber sign-on later). Order: 7.1 backend, accounts and puzzle results; 7.2 Topic of the
 day and the email; 7.3 the stickynotes connection (stickynotes needs notebooks, a permission step and a notes job).
 Open for the user: the launch genres, the sending domain (waits on the name), the email hour (proposed 07:00 local).
-- [ ] 7.1 Planned 2026-11-28: `docs/superpowers/plans/2026-11-28-accounts-backend.md` (10 tasks). The Go service
+- [x] 7.1 Planned 2026-11-28: `docs/superpowers/plans/2026-11-28-accounts-backend.md` (10 tasks). The Go service
       lives in its own repo, `puzzlecafe-backend`, beside this one as `stickynotes-backend` is (the user, 2026-11-29:
       "following our process"; the user creates the repo; the plan's `backend/` is that repo's root, and its Railway
       root is `/`); one opaque session cookie through a Vercel rewrite of `/api/*` (no CORS, no JWT);
@@ -1068,7 +1069,22 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
       uses it (rate limits are in memory on one instance). The Resend key was pasted into a chat: swap it for a
       sending-only key set in Railway's dashboard. Task 8 written for Google's consent screen: `public/privacy.html`
       ("What we keep", contact storyteller@puzzlecafe.in, linked from the footer; checked at 390 px), not yet
-      deployed (the site deploys by `vercel --prod`). Next: Tasks 5–7 and 9 (the site's side) on localhost.
+      deployed (the site deploys by `vercel --prod`); live since, and the user published the Google app the same day.
+      Tasks 5–7 and 9 built 2026-11-29 with fewer files than planned: `src/account.ts` (every API call; the hint
+      `puzzlecafe.account` holds `{ email, name }`, so the page skips `/me`: a 401 from the sync clears it),
+      `progress.ts` (`writeLog`, `changedDays`, `record` never un-solves), `vite.config.ts` (proxy to :8080),
+      `vercel.json` (rewrite to the Railway domain), the sign-in and account dialogs, the nav's Sign in or initial,
+      the keep panel and the archive (`?archive=YYYY-MM`) all in `landing.ts` and `index.html` (no `games.ts` or
+      `archive.ts`: the archive reads `GAMES` where it lives). `watch()` listens on `document` (a synthetic,
+      non-bubbling `visibilitychange` never reached `window`). Checked: `npm test` (65), tsc, oxlint, build, and 17
+      browser flows against the local backend (visitor makes no call, email link, used link, second browser sees the
+      streak, a hidden tab syncs, archive, sign-out, delete, both dialogs at 390 px; Google's button renders on
+      localhost). Local dev: `.env` in the backend (gitignored, with the Resend key so links are really emailed), `make
+      dev`, then `npm run dev`; restart `make dev` after editing `.env`. The user signed in locally by email. Task 10
+      done 2026-11-29: the site deployed (`vercel --prod`) with the rewrite; on www `/api/v1/me` answers 401 from
+      Railway, a cross-site POST 403, and the cleared `session` cookie comes back with `Path=/api; HttpOnly; Secure;
+      SameSite=Lax`. Not checked: `X-Forwarded-For` as "client, Vercel" (per-address limits only slow abuse; the
+      per-email cap is the real one) and SPF/DKIM/DMARC on a live email's headers.
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
@@ -1102,8 +1118,7 @@ decision (the chase mode's police are the one exception, and only when it is on)
   governor (smoother in both passes; GPU clearly in one, within noise in the other), BD-GPU −3.0% and −5.7% against
   fixed settings (−10 to −15% at the default headroom), frames on time 99.9–100%. Next: the user decides on deleting
   `?pafe=off`; watts (`sudo powermetrics`); then its own repo.
-- The backend first (the user, 2026-11-29): 7.1 in its own repo, `puzzlecafe-backend` (created; Tasks 1–4 tested and
-  Railway set up the same day, see 7.1; the deploy waits on the user's commit of `go.sum`), then its site tasks 5–9.
+- The backend (7.1) is live, 2026-11-29: accounts by Google or emailed link, results synced, the archive.
   Then the calm games (6.5), one at a time, each lighting up its card on the front page (built 2026-11-28): Killer
   Sudoku next, then Nonogram, Bridges, Word Ladder, Loop, Kakuro, Solitaire, The Mini. Then Topic of the day (7.2).
   The front page's final scene art (Figma candidates) when the user wants it.

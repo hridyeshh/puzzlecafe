@@ -1,0 +1,119 @@
+// The account (Phase 7): every call to the backend lives here. /api is the site's own origin (Vite's proxy in dev,
+// Vercel's rewrite to Railway live), so the session is a first-party HttpOnly cookie. Visitors never call: the site asks
+// only when the hint (puzzlecafe.account, set at sign-in) is there.
+import { type Log, SYNCED, changedDays, readLog, writeLog } from './progress.ts';
+
+export const GOOGLE_CLIENT_ID = '1091060907261-uee3ttlqgr8b8eajuk7p19iqbgk4p67i.apps.googleusercontent.com';
+const HINT = 'puzzlecafe.account';
+export type Me = { email: string; name: string };
+
+/** The account as last seen at sign-in, or null. Only a hint: the cookie decides, and a 401 clears it. */
+export function account(): Me | null {
+  try {
+    const me = JSON.parse(localStorage.getItem(HINT) ?? 'null');
+    return me && typeof me.email === 'string' ? me : null;
+  } catch {
+    return null;
+  }
+}
+
+function hint(me: Me | null) {
+  try {
+    if (me) localStorage.setItem(HINT, JSON.stringify(me));
+    else localStorage.removeItem(HINT);
+  } catch {
+    // no storage: signed in for this page only
+  }
+}
+
+/** Signed out or deleted: the hint, the synced copy and the log go, so the next person on this computer can't upload
+ * them. ponytail: game boards (puzzlecafe.<game>.*) stay; they never upload. */
+function forget() {
+  hint(null);
+  writeLog({});
+  writeLog({}, SYNCED);
+}
+
+function api(method: string, path: string, body?: unknown, keepalive = false): Promise<Response> {
+  return fetch(`/api/v1${path}`, {
+    method,
+    keepalive,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function signIn(path: string, body: unknown): Promise<Me | null> {
+  const r = await api('POST', path, body);
+  if (!r.ok) return null;
+  const me: Me = await r.json();
+  hint(me);
+  return me;
+}
+
+/** Signs in with Google's ID token (from its button). */
+export const googleSignIn = (credential: string) => signIn('/auth/google', { credential });
+
+/** Redeems an emailed link's token. */
+export const verifyLink = (token: string) => signIn('/auth/email/verify', { token });
+
+/** Asks for a sign-in link; the status: 204 sent (the server never says whether the account exists), 400 a bad
+ * address, 429 too many tries, 503 the email failed. */
+export async function emailLink(email: string): Promise<number> {
+  return (await api('POST', '/auth/email', { email })).status;
+}
+
+export async function signOut() {
+  await api('POST', '/auth/logout').catch(() => {}); // offline: the cookie stays, but nothing here asks with it
+  forget();
+}
+
+/** Deletes the account and every result kept with it; true once it's gone. */
+export async function deleteAccount(): Promise<boolean> {
+  const r = await api('DELETE', '/me');
+  if (r.ok || r.status === 401) forget();
+  return r.ok;
+}
+
+const changes = () => ({ days: changedDays(readLog(SYNCED), readLog()) });
+
+/** Sends what changed since the last sync (on a first sign-in in this browser, everything) and keeps the merged log the
+ * backend answers with. null when the session is gone (the hint goes too) or the network is. */
+export async function sync(): Promise<Log | null> {
+  const r = await api('POST', '/results', changes()).catch(() => null);
+  if (r?.status === 401) hint(null);
+  if (!r?.ok) return null;
+  const { days } = (await r.json()) as { days: Log };
+  writeLog(days);
+  writeLog(days, SYNCED);
+  return days;
+}
+
+/** On a game's page: when the tab hides, send what changed; keepalive lets it outlive the page. A day's few entries fit
+ * its 64 KB cap, and repeats are harmless, so nothing is marked as sent: the next front-page sync confirms it. */
+export function watch() {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && account()) void api('POST', '/results', changes(), true).catch(() => {});
+  });
+}
+
+declare const google: { accounts: { id: {
+  initialize(o: { client_id: string; callback(r: { credential: string }): void }): void;
+  renderButton(el: HTMLElement, o: Record<string, string>): void;
+} } };
+let gsi: Promise<void> | undefined;
+
+/** Google's button in el; its script loads the first time. done gets the account, or null if the backend said no.
+ * Rejects when the script can't load (blocked, offline). */
+export async function showGoogle(el: HTMLElement, done: (me: Me | null) => void) {
+  gsi ??= new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = () => ok();
+    s.onerror = fail;
+    document.head.append(s);
+  });
+  await gsi;
+  google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: async (r) => done(await googleSignIn(r.credential).catch(() => null)) });
+  google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with' });
+}
