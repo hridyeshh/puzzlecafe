@@ -115,5 +115,6 @@ export async function showGoogle(el: HTMLElement, done: (me: Me | null) => void)
   });
   await gsi;
   google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: async (r) => done(await googleSignIn(r.credential).catch(() => null)) });
-  google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with' });
+  // As wide as the dialog's column (Google caps it at 400 px).
+  google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', width: String(Math.min(400, el.clientWidth || 400)) });
 }

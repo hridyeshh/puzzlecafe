@@ -107,13 +107,14 @@ function showPage(log = readLog()) {
     const st = state(g), e = entry(g);
     const note = st === 'soon' ? 'Soon' : !back ? g.line : st === 'solved' ? `Solved · ${clock(e!.s)}` : st === 'started' ? `${clock(e!.s)} so far` : 'New today';
     const [open, close] = st === 'soon' ? ['div', 'div'] : [`a href="${href(g)}"`, 'a'];
-    return `<${open} class="mini rise ${st}" style="--i: ${3 + i * 0.5}; --tile: ${g.tile}">${g.icon}<strong>${g.title}</strong><span>${note}</span></${close}>`;
+    return `<${open} class="mini rise ${st}" style="--i: ${4 + i * 0.5}; --tile: ${g.tile}">${g.icon}<strong>${g.title}</strong><span>${note}</span></${close}>`;
   }).join('');
 
-  // Open Road: a button on a computer; on a phone or tablet only a note, as the drive is for computers.
+  // Open Road, the star game, first after today's cards: a button on a computer; on a phone or tablet only a note, as
+  // the drive is for computers.
   const fine = matchMedia('(any-pointer: fine)').matches;
-  const inside = `<img class="scene px" src="/art/scene.svg" alt="" /><span class="glass"><strong>Open Road</strong><span>${fine ? 'A quiet drive between puzzles' : 'A quiet drive between puzzles. Open this page on a computer to drive.'}</span><span class="tag">Computer only</span></span>`;
-  $('road').outerHTML = fine ? `<button type="button" class="road rise" id="road" style="--i: 6">${inside}</button>` : `<div class="road" id="road">${inside}</div>`;
+  const inside = `<img class="scene" src="/art/road.webp" alt="" /><span class="glass"><strong>Open Road</strong><span>${fine ? 'A quiet drive between puzzles' : 'A quiet drive between puzzles. Open this page on a computer to drive.'}</span><span class="tag">Computer only</span></span>`;
+  $('road').outerHTML = fine ? `<button type="button" class="road rise" id="road" style="--i: 3">${inside}</button>` : `<div class="road" id="road">${inside}</div>`;
   if (fine) $('road').addEventListener('click', openDrive);
 
   $('week').hidden = !back;
@@ -221,21 +222,41 @@ async function refresh() {
   showPage(log ?? readLog());
 }
 
-$('signin-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const button = (e as SubmitEvent).submitter as HTMLButtonElement;
+let sentTo = '', ticker = 0;
+
+/** Emails a link to address; sent, the dialog shows where it went and holds "send it again" for a minute. */
+async function sendLink(address: string, button: HTMLButtonElement) {
   button.disabled = true;
-  const status = await emailLink(($('signin-email') as HTMLInputElement).value.trim()).catch(() => 0);
+  const status = await emailLink(address).catch(() => 0);
   button.disabled = false;
-  if (status === 204) {
-    $('signin-ask').hidden = true;
-    $('signin-sent').hidden = false;
-    $('signin-note').textContent = '';
-  } else {
+  if (status !== 204) {
     $('signin-note').textContent = status === 400 ? "That doesn't look like an email address."
       : status === 429 ? 'Too many tries. Wait a minute, then try again.' : "The email couldn't be sent. Try again in a minute.";
+    return;
   }
+  sentTo = address;
+  $('signin-to').textContent = address;
+  $('signin-gmail').hidden = !/@(gmail|googlemail)\.com$/i.test(address);
+  $('signin-ask').hidden = true;
+  $('signin-sent').hidden = false;
+  $('signin-note').textContent = '';
+  const again = $('signin-resend') as HTMLButtonElement, until = Date.now() + 60_000;
+  const tick = () => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    again.disabled = left > 0;
+    again.textContent = left > 0 ? `send it again in ${clock(left)}` : 'send it again';
+    if (left <= 0) clearInterval(ticker);
+  };
+  clearInterval(ticker);
+  tick();
+  ticker = window.setInterval(tick, 1000);
+}
+
+$('signin-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  void sendLink(($('signin-email') as HTMLInputElement).value.trim(), (e as SubmitEvent).submitter as HTMLButtonElement);
 });
+$('signin-resend').addEventListener('click', (e) => void sendLink(sentTo, e.currentTarget as HTMLButtonElement));
 $('signin-again').addEventListener('click', () => openSignin());
 $('signin-close').addEventListener('click', () => signin.close());
 $('keep-signin').addEventListener('click', () => openSignin());

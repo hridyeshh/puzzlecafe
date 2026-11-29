@@ -1,0 +1,1 @@
+Front-page hero candidates, 2026-11-29: Figma generate_image (gpt-image-2.5-flare), file YC8IZ74DNa0p1bF5S8p4tU, nodes 2:2 (a, morning), 2:3 (b, golden hour). Same gouache style as the Open Road cover. Picked: a (morning), saved as public/art/hero.webp (WebP q82). The sign-in band and footer strip keep the pixel scene (the user).

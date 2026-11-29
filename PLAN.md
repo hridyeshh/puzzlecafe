@@ -1031,7 +1031,7 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       blue, cut to `public/favicon.ico` (16/32/48) and `public/icons/icon-{180,192,512}.png` in place of the car
       photo; `index.html` links the favicon.
 
-### Phase 7: accounts, the Go backend and Topic of the day (designed 2026-11-28; next, before the rest of 6.5)
+### Phase 7: accounts, the Go backend and Topic of the day (7.1 live; 7.2 and 7.3 backends built 2026-11-29, their site pages next)
 Design: `docs/superpowers/specs/2026-11-28-topic-of-the-day-design.md` (draft; the user asked to save it and build
 the games first, so it is not yet approved). In short: puzzlecafe gets its own accounts (email link or Google) and a
 Go backend built like `../Stickynotes/stickynotes-backend` (replacing "No backend" above), which saves puzzle results so
@@ -1085,6 +1085,63 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
       Railway, a cross-site POST 403, and the cleared `session` cookie comes back with `Path=/api; HttpOnly; Secure;
       SameSite=Lax`. Not checked: `X-Forwarded-For` as "client, Vercel" (per-address limits only slow abuse; the
       per-email cap is the real one) and SPF/DKIM/DMARC on a live email's headers.
+- [x] 7.1 polish 2026-11-29, from the Phase 7 design canvas (https://claude.ai/artifact/DB4sKAdP5Uaj2crYCKo7dm; the user
+      picked A on every page, and no "until midnight" pill anywhere): the sign-in dialog has the scene as a band, a close
+      button, what you keep, a bottom sheet on a phone, and once sent the address, Open Gmail (gmail addresses) and
+      "send it again" held for a minute; the sign-in email is a text-only letter, light with a dark look
+      (`internal/auth/email.go`). Open Road, the star game, moved above the other games (`#star`), bigger; its new
+      painted cover is the gouache coast the user picked of three (`public/art/road.webp`, sources in `art-src/open-road/`).
+      The front page's hero is now a painting in the same gouache style (the user picked the morning one of two:
+      `public/art/hero.webp`, sources in `art-src/hero/`); the sign-in band and the footer's grass strip keep the pixel
+      scene (the user). The footer became a box: the name and a line, then Play, puzzlecafe and Also by thefaber
+      columns. Checked in headless Chrome at 1440 and 390 px. The user deploys (Claude never deploys to prod): the backend went live 2026-11-29; the site waits on
+      `vercel --prod`.
+- [x] 7.2 backend built 2026-11-29 (the user: "finish the backend"; the draft spec's open calls taken as proposed:
+      six launch genres, History, Space, Science, Nature, Technology, Art and culture; the email at 07:00 local, which
+      the reader can change). `internal/topics` in `../puzzlecafe-backend`, migration 2. One source for every genre,
+      Wikipedia: each genre's candidates are the articles its vital-articles lists link to (700–1,500 each, through
+      redirects, as those pages moved to "Level 4/…" in 2026); a day's article comes in an order fixed by the date,
+      never one used before (`topics.article` is unique). Gemini writes the topic from the article's text (to its "See
+      also", at most 24k characters) in the house shape: the fun fact as the title, a lead, three or four story
+      paragraphs, why it matters, a caption; then a second pass lists any claim the article doesn't back, and any is a
+      refusal (the next article is tried). Shape checks too: 350–950 words, no links in the text. The picture is the
+      article's page image only when Commons says public domain, CC0 or CC BY(-SA), with its credit; links only to the
+      pages fetched; the CC BY-SA line on every topic. The job runs in the API process every 5 minutes, three topics a
+      run, writing from the oldest day that is still today somewhere to a day past the newest (so Gemini's bad mornings
+      leave days in hand; this replaces the spec's evergreen pool). Pull a topic: `UPDATE topics SET pulled = true …`
+      (never shown, never rewritten); correct one: UPDATE its content. API: `GET /genres`; `GET /topic?day=&genre=`
+      (the reader's local day; 410 once it is over everywhere, the site's "this was the topic for …"; without a genre
+      a signed-in reader's genres take turns by the date, a visitor gets one at random for the site to keep);
+      `PATCH /me` {genres, timeZone (checked against Postgres's list), morningEmail, emailHour}, and `GET /me` shows
+      them with `stickynotes`. The morning email (opt-in): option A's letter with the picture, sent within two hours
+      of the reader's hour, claimed in one statement so a day is never sent twice, one-click unsubscribe
+      (List-Unsubscribe headers; the link opens a page with a button, so mail scanners change nothing), "Report a
+      mistake" (mailto), the postal address. Links are signed with `SIGNING_KEY`. Checked: `make test` (TestTopics:
+      18 topics written through a stub Wikipedia and Gemini, refused drafts never published, the busy model skipped,
+      settings, the email once, its links, unsubscribe), `go vet`; the Wikipedia and Commons parsing against the live
+      APIs (Venus gets NASA's public-domain Mariner 10 picture); the new build served on :8081. Not run: a real Gemini
+      key (none here; puzzlecafe needs its own, never stickynotes'). `make test` empties the local live days' topics.
+- [x] 7.3 backends built 2026-11-29. The topic page URL is the contract: `/?topic=<genre>&day=<YYYY-MM-DD>` (stickynotes
+      files the notes under it). puzzlecafe: `GET /stickynotes/connect` gives stickynotes' consent page with a signed
+      state (30 min); the browser comes back to `/?stickynotes_code=…&state=…` and the site posts both to `POST
+      /stickynotes/connect`, which trades the code for a grant server to server with `STICKYNOTES_CLIENT_SECRET`;
+      `DELETE /stickynotes`; `POST /notes` {day, genre} signed in, or {token} from the email (no sign-in, until the
+      reader's day ends): 200 {saved}, 409 NOT_CONNECTED (connect, then ask again), 410 when the day is over.
+      stickynotes (`../stickynotes/stickynotes-backend`, migration 5, `internal/connections`): `POST
+      /connections/puzzlecafe/code` {state} for the consent page → {redirect} (always `PUZZLECAFE_SITE_URL`), and with
+      puzzlecafe's secret `…/token`, `…/notes`, `…/revoke`; `GET /connections` and `DELETE /connections/{client}` for
+      its account page. Notes: summarised once per page by stickynotes' Gemini (kept in `shared_summaries` for every
+      reader; without Gemini the lead is saved), filed as one source per topic with a note per point under one topic
+      per user, "Fun fact · Topic of the day"; saving again is "already saved". A wrong secret is 403, never 401
+      (puzzlecafe drops a grant on 401). Checked: both suites (TestConnections: two users, one summary, order kept,
+      disconnect from either side). Not done: a puzzlecafe account deleted leaves its grant on stickynotes (useless
+      without puzzlecafe's row; the user can remove it there).
+- [ ] 7.2/7.3 site work (the designs picked on the canvas: A everywhere): the topic page (reading column, phone too,
+      the expired page, the front-page strip), genre picking and settings (`?settings`, sending the browser's time
+      zone), handling `?topic=`, `?notes=`, `?stickynotes_code=`; the connect sheet; on stickynotes' site the consent
+      page `/connect/puzzlecafe?state=` (calls `…/code`, then goes to its redirect) and connected apps on the account
+      page. Needs the user first: a Gemini key for puzzlecafe, `SIGNING_KEY`, `POSTAL_ADDRESS`, the shared secret on
+      both Railway services, and deploying both backends.
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
@@ -1118,7 +1175,8 @@ decision (the chase mode's police are the one exception, and only when it is on)
   governor (smoother in both passes; GPU clearly in one, within noise in the other), BD-GPU −3.0% and −5.7% against
   fixed settings (−10 to −15% at the default headroom), frames on time 99.9–100%. Next: the user decides on deleting
   `?pafe=off`; watts (`sudo powermetrics`); then its own repo.
-- The backend (7.1) is live, 2026-11-29: accounts by Google or emailed link, results synced, the archive.
+- The backend (7.1) is live, 2026-11-29: accounts by Google or emailed link, results synced, the archive. The 7.2
+  and 7.3 backends are built (not deployed); their site pages are next (Phase 7's open item).
   Then the calm games (6.5), one at a time, each lighting up its card on the front page (built 2026-11-28): Killer
   Sudoku next, then Nonogram, Bridges, Word Ladder, Loop, Kakuro, Solitaire, The Mini. Then Topic of the day (7.2).
   The front page's final scene art (Figma candidates) when the user wants it.

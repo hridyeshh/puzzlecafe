@@ -191,7 +191,7 @@
       .scene { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
       .wrap { width: min(1160px, 100% - 2 * max(16px, 2rem)); margin-inline: auto; }
       .hero { position: relative; flex: none; height: clamp(520px, 78svh, 760px); overflow: hidden; }
-      .hero > .scene { object-position: 55% 60%; }
+      .hero > .scene { object-position: 50% 62%; } /* the painted hero (art-src/hero, a) */
       .hero::after { content: ''; position: absolute; inset: 0; background: radial-gradient(60% 38% at 50% 30%, rgb(20 50 110 / 0.3), transparent); pointer-events: none; }
       .hero > :not(img) { position: relative; z-index: 1; }
       .hero nav { display: flex; justify-content: center; padding: max(20px, env(safe-area-inset-top)) 12px 0; }
@@ -224,17 +224,18 @@
       .card.soon { box-shadow: 0 16px 40px rgb(30 30 27 / 0.08); }
       .card.soon strong, .mini.soon strong { color: var(--c-soft); }
       .card.next { translate: 0 -14px; box-shadow: 0 30px 60px rgb(30 30 27 / 0.2); }
-      #games { padding-block: 80px 40px; }
+      #star { padding-top: 56px; } /* Open Road, the star game: first after today's cards */
+      #games { padding-block: 64px 40px; }
       .shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; margin-top: 22px; }
       .mini { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 18px; background: #fff; box-shadow: 0 1px 0 var(--c-line); text-decoration: none; }
       .mini svg { width: 44px; height: 44px; background: var(--tile); }
       .mini strong { font-size: 17px; font-weight: 600; line-height: 1.2; }
       .mini span { margin-top: -6px; font-size: 13px; }
-      .road { position: relative; display: flex; align-items: flex-end; width: 100%; height: 220px; margin-top: 22px; padding: 0; overflow: hidden; border: 0; border-radius: 24px; color: #fff; font: inherit; text-align: left; }
+      .road { position: relative; display: flex; align-items: flex-end; width: 100%; height: clamp(280px, 36vw, 420px); padding: 0; overflow: hidden; border: 0; border-radius: 26px; color: #fff; font: inherit; text-align: left; box-shadow: 0 24px 50px rgb(30 30 27 / 0.14); }
       button.road { cursor: pointer; }
-      .road > .scene { object-position: 30% 63%; }
+      .road > .scene { object-position: 70% 66%; } /* the painted cover (art-src/open-road): the car stays in view */
       .road .glass { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 16px; padding: 10px 10px 10px 20px; border-radius: 28px; background: rgb(30 30 27 / 0.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); font-size: 14px; }
-      .road strong { font: 400 26px/1.1 var(--serif); }
+      .road strong { font: 400 34px/1.1 var(--serif); }
       .road .tag { padding: 8px 12px; border-radius: 999px; background: #fff; color: var(--c-ink); font-size: 12px; font-weight: 600; }
       #week { padding-block: 32px 40px; }
       .box { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 24px 32px; padding: 28px; border-radius: 24px; background: #fff; }
@@ -249,7 +250,16 @@
       #home .days .now { color: var(--c-ink); font-weight: 600; }
       .days .now i { background: #f3c64a; color: var(--c-ink); }
       #home footer { margin-top: auto; padding-top: 56px; }
-      .credits { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; padding: 0 16px 20px; font-size: 13px; color: var(--c-soft); }
+      /* The footer: the name and a line, then where to go next, in the Your week box's look. */
+      .base { align-items: flex-start; gap: 28px 48px; }
+      .base .mark { font: 34px/1 var(--serif); text-decoration: none; }
+      .base p { max-width: 34ch; margin: 10px 0 0; }
+      .base .cols { flex: 2 1 420px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 24px; }
+      .base h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-soft); }
+      .base .cols a { display: block; padding: 6px 0; font-size: 15px; text-decoration: none; }
+      .base .cols a:hover { text-decoration: underline; }
+      @media (max-width: 600px) { .base .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      .credits { margin: 0; padding: 22px 16px 18px; font-size: 13px; color: var(--c-soft); text-align: center; }
       .grass { position: relative; height: 64px; overflow: hidden; }
       .grass > .scene { object-position: 50% 100%; }
       .rise { animation: rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 70ms) both; }
@@ -351,6 +361,30 @@
       .modal .small { margin: 20px 0 0; font-size: 13px; }
       .modal a { color: inherit; }
       #signin-google { display: flex; justify-content: center; min-height: 44px; }
+      /* Sign-in, option A on the Phase 7 canvas: the scene as a band, a close button, a bottom sheet on a phone. */
+      #signin > .band { position: relative; height: 132px; padding: 0; overflow: hidden; }
+      #signin > .band img { object-position: 60% 72%; }
+      #signin .shut { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 44px; min-height: 44px; height: 44px; padding: 0; border-radius: 50%; background: #fff; color: var(--c-ink); box-shadow: 0 4px 12px rgb(20 40 80 / 0.18); }
+      #signin h2 { padding-right: 8px; }
+      #signin .perks { display: grid; gap: 8px; margin: 14px 0 22px; padding: 0; list-style: none; font-size: 15px; color: var(--c-soft); }
+      #signin .perks li { display: flex; align-items: center; gap: 10px; }
+      #signin .perks li::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
+      #signin .or { display: flex; align-items: center; gap: 12px; margin: 16px 0; }
+      #signin .or::before, #signin .or::after { content: ''; flex: 1; height: 1px; background: var(--c-line); }
+      #signin .small { margin-top: 12px; text-align: center; }
+      #signin .foot { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--c-line); }
+      #signin .foot a, #signin .small { color: var(--c-soft); }
+      #signin .mail { display: block; margin-bottom: 14px; }
+      #signin-sent strong { color: var(--c-ink); }
+      #signin .stack { display: grid; gap: 10px; }
+      #signin .go { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 999px; background: var(--c-ink); color: #fff; font-weight: 600; text-decoration: none; }
+      @media (max-width: 600px) {
+        #signin { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 28px 28px 0 0; max-height: calc(100% - 24px); }
+        #signin > .band { height: 104px; }
+        #signin[open] { animation: sheet 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
+      }
+      @keyframes sheet { from { opacity: 0; transform: translateY(40px); } }
+      @media (prefers-reduced-motion: reduce) { #signin[open] { animation: none; } }
       .puzzle .days-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
       .puzzle .days-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; padding: 14px 16px; border-radius: 16px; background: #fff; box-shadow: 0 1px 0 var(--c-line); font-variant-numeric: tabular-nums; }
       .puzzle .days-list b { min-width: 56px; font-weight: 600; }
@@ -361,7 +395,7 @@
   <body>
     <main id="home">
       <header class="hero">
-        <img class="scene px" src="/art/scene.svg" alt="A pixel-art meadow above the sea; on a café table, a sudoku and a cup of coffee" />
+        <img class="scene" src="/art/hero.webp" alt="A painted meadow above the sea in the morning; on a café table, a sudoku and a cup of coffee" />
         <nav aria-label="Main">
           <span class="pillnav" id="nav">
             <a class="mark" href="/">puzzlecafe</a>
@@ -375,11 +409,11 @@
         <div class="hero-text" id="hero-text"></div>
       </header>
       <section id="today" aria-label="Today's puzzles"><div class="wrap cards" id="today-cards"></div></section>
+      <section id="star" aria-label="Open Road"><div class="wrap"><div id="road"></div></div></section>
       <section id="games">
         <div class="wrap">
           <h2>Also on the table <em>any time you like</em></h2>
           <div class="shelf" id="shelf"></div>
-          <div id="road"></div>
         </div>
       </section>
       <section id="week" hidden>
@@ -393,12 +427,18 @@
         </div>
       </section>
       <footer>
-        <p class="credits">
-          <span>puzzlecafe · a <a href="https://thefaber.in" rel="noopener">thefaber</a> production</span>
-          <a href="https://paperboxd.in" rel="noopener">paperboxd</a>
-          <a href="https://www.stickynotes.in" rel="noopener">stickynotes</a>
-          <a href="/privacy.html">What we keep</a>
-        </p>
+        <div class="wrap box base">
+          <div>
+            <a class="mark" href="/">puzzlecafe</a>
+            <p>Calm daily puzzles, new every morning and the same for everyone. And Open Road, a quiet drive.</p>
+          </div>
+          <nav class="cols" aria-label="More">
+            <div><h3>Play</h3><a href="?sudoku">Today's sudoku</a><a href="#road">Open Road</a><a href="?archive">Archive</a></div>
+            <div><h3>puzzlecafe</h3><a href="/privacy.html">What we keep</a><a href="mailto:storyteller@puzzlecafe.in">Write to us</a></div>
+            <div><h3>Also by thefaber</h3><a href="https://www.stickynotes.in" target="_blank" rel="noopener">stickynotes</a><a href="https://paperboxd.in" target="_blank" rel="noopener">paperboxd</a></div>
+          </nav>
+        </div>
+        <p class="credits">puzzlecafe · a <a href="https://thefaber.in" target="_blank" rel="noopener">thefaber</a> production</p>
         <div class="grass" aria-hidden="true"><img class="scene px" src="/art/scene.svg" alt="" /></div>
       </footer>
     </main>
@@ -415,25 +455,42 @@
       </form>
     </dialog>
     <dialog id="signin" class="modal" aria-labelledby="signin-title">
+      <div class="band" aria-hidden="true"><img class="scene px" src="/art/scene.svg" alt="" /></div>
+      <button type="button" class="shut" id="signin-close" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
       <div>
         <div id="signin-ask">
           <h2 id="signin-title">Keep your streak on every device</h2>
-          <p>Sign in and your results come with you, and every past day opens.</p>
+          <ul class="perks">
+            <li style="--dot: #e2762e">Your streak and times follow you</li>
+            <li style="--dot: #d16ba5">Every past day's puzzles open</li>
+          </ul>
           <div id="signin-google"></div>
           <p class="or" id="signin-or">or</p>
           <form id="signin-form">
             <label for="signin-email">Email</label>
-            <input id="signin-email" type="email" autocomplete="email" required />
+            <input id="signin-email" type="email" autocomplete="email" placeholder="you@example.com" required />
             <button type="submit">Email me a link</button>
           </form>
+          <p class="small">No password. The link signs you in, once.</p>
         </div>
         <div id="signin-sent" hidden>
+          <svg class="mail" width="48" height="40" viewBox="0 0 12 10" shape-rendering="crispEdges" aria-hidden="true">
+            <rect x="0" y="1" width="12" height="9" fill="#e2762e" /><rect x="1" y="2" width="10" height="7" fill="#fde7d6" />
+            <path d="M1 2h1v1H1zM2 3h1v1H2zM3 4h1v1H3zM4 5h1v1H4zM5 6h2v1H5zM7 5h1v1H7zM8 4h1v1H8zM9 3h1v1H9zM10 2h1v1h-1z" fill="#e2762e" />
+            <rect x="9" y="0" width="3" height="3" fill="#f3c64a" />
+          </svg>
           <h2>Check your inbox</h2>
-          <p>The link works once, for 15 minutes.</p>
-          <button type="button" class="ghost" id="signin-again">Use another email</button>
+          <p>We sent a link to <strong id="signin-to"></strong>. It works once, for 15 minutes.</p>
+          <div class="stack">
+            <a class="go" id="signin-gmail" href="https://mail.google.com/mail/u/0/#search/from%3Apuzzlecafe.in" target="_blank" rel="noopener" hidden>Open Gmail</a>
+            <button type="button" class="ghost" id="signin-again">Use another email</button>
+          </div>
+          <p class="small">Nothing yet? Look in spam, or <button type="button" class="link" id="signin-resend">send it again</button></p>
         </div>
         <p class="note" id="signin-note" role="status"></p>
-        <p class="small"><a href="/privacy.html">What we keep</a> · <button type="button" class="link" id="signin-close">Not now</button></p>
+        <p class="small foot"><a href="/privacy.html">What we keep</a></p>
       </div>
     </dialog>
     <dialog id="account" class="modal" aria-labelledby="account-title">
