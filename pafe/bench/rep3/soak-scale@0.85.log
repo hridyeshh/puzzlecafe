@@ -1,0 +1,10 @@
+  32 s  gpu 7.1 busy 14%  cpu 3.3  f99 1650.0  [0.85,2048,0.25] 60 fps  ssim 0.9775
+  63 s  gpu 7.6 busy 4%  cpu 3.5  f99 1299.9  [0.85,2048,0.25] 60 fps  ssim 0.9717
+  93 s  gpu 7.6 busy 10%  cpu 3.8  f99 1550.0  [0.85,2048,0.25] 60 fps  ssim 0.9707
+ 123 s  gpu 8.6 busy 6%  cpu 3.8  f99 1833.2  [0.85,2048,0.25] 60 fps  ssim 0.9794
+ 152 s  gpu 8.7 busy 18%  cpu 3.7  f99 1849.9  [0.85,2048,0.25] 60 fps  ssim 0.9881
+ 182 s  gpu 9.0 busy 19%  cpu 4.1  f99 1783.2  [0.85,2048,0.25] 60 fps  ssim 0.9853
+ 212 s  gpu 8.2 busy 15%  cpu 4.0  f99 2299.9  [0.85,2048,0.25] 60 fps  ssim 0.9826
+ 243 s  gpu 8.0 busy 9%  cpu 4.6  f99 2233.2  [0.85,2048,0.25] 60 fps  ssim 0.9813
+ 273 s  gpu 8.3 busy 9%  cpu 4.0  f99 2283.2  [0.85,2048,0.25] 60 fps  ssim 0.9770
+wrote bench/rep3/soak-scale@0.85.json: 287 s of telemetry, 9 quality samples, 0 errors

@@ -804,6 +804,114 @@ you can remove anything other than" paperboxd cafés, bookstores and petrol pump
   512 triangles a draw), then plants (~50, a kind per tile) and the city's buildings; merging far tiles or plants
   across tiles would cut those.
 
+### PAFE: the adaptive fidelity engine (built 2026-11-29; proven the same day; the whole-chain scale and a second proof the same day: PAFE leads the old governor)
+The user, 2026-11-29: an engine that keeps the game smooth and cool on any device at high graphics, to become its own
+repo with documentation once it has proven itself. The headroom trade is approved: the GPU's 95th-percentile work aims
+at 70% of the frame budget (a slightly softer picture for a cooler laptop). Stage 1 (instrumenting) is done; the engine
+is built, wired in and measured (the proof below):
+- `pafe/core.ts`, pure (node --test). Once a second it sheds on the overloaded resource only, least quality lost
+  per ms first, until the predicted work lands under the target. It holds in a deadband, adds back the best
+  quality-per-ms step after 20 s of room, and undoes and bans a step that overloads. It learns each knob's real cost on
+  this device. The frame rate halves only when frames are actually missed with every knob at its floor. Each device's
+  settled levels carry over to its next visit. It does not judge the second right after a change, which pays for the
+  new render targets (without that, the first soak shed five more scale steps, 0.95→0.7, in the second after its first
+  shed).
+- `pafe/three.ts`: the GPU timer and RCAS. three adds up its passes' timestamps, but they overlap on Apple GPUs (a
+  night frame's 15 passes summed to 101 ms with the GPU busy for 9.4), so the timer takes their union. RCAS sharpened the
+  upscale inside the output pass, at strength 0.5 at most; it is unwired since the render scale became the whole
+  chain's (nothing inside the chain is upscaled), and kept for an upscale that is (stage 6).
+- `pafe/fidelity.ts`: the knobs (render scale 0.5–1 over the whole chain, i.e. the renderer's pixel ratio; shadow map
+  1024–4096; bloom at an eighth or a quarter) with the profile's measured costs and qualities, frame pacing from the
+  measured refresh, half rate while parked, `?pafe=off` (the old governor, for side-by-side soaks; see the second
+  proof), `?pafe=fixed`, `?headroom=`, and `?debug` telemetry. `adapt()`, `FRAME_GAP`, `?bloom=` and `?fixres` are gone.
+- Profile (`pafe/scripts/profile.mjs`; the first in `pafe/bench/profile-scene-pass.json`; Medium at 2880×1620). Native GPU ms: 9.3 on the coast
+  at midday, 13.6 in the country at golden hour, 9.2 in a city at night. Half resolution saves ~5 ms at SSIM 0.95, and
+  the first step to 0.95 alone costs 0.018. Shadows 4096→1024 save ≤0.6 ms at SSIM 0.999. Bloom ¼→⅛ saves ~1.5 ms at
+  SSIM 1 by day, 0.984 at night. Timings swing ±2 ms with the GPU's clocks. RCAS at strength 0.5 beats none and 0.87 at
+  mid scales. Qualities are kept to 4 places: at 3, scale 0.9 and 0.95 tied (0.982), and the engine never climbs a step
+  that gains nothing, so it could not get back above 0.9.
+- The proof, 2026-11-29 (`pafe/scripts/soak.mjs`, `pafe/scripts/score.mjs`): BD-GPU, the GPU work (busy share) saved at
+  equal SSIM against fixed render scales, the way codecs are compared, with frames on time as the gate. Medium at
+  2880×1620, a seeded autodrive in the country from golden hour (17:30 to 20:00 of game time), 300 s per policy, 240 s
+  of cooling before each. The clean pass, all seven in one quiet run (`node pafe/scripts/score.mjs pafe/bench/rep2/soak-*.json`):
+
+  | policy | SSIM | GPU busy | GPU ms | frames on time | seconds with a hitch | mean scale |
+  |---|---|---|---|---|---|---|
+  | native | 1.0000 | 62.7% | 10.50 | 99.7% | 4.9% | 1.00 |
+  | scale 0.85 | 0.9816 | 61.8% | 10.32 | 99.9% | 3.1% | 0.85 |
+  | scale 0.7 | 0.9746 | 54.5% | 9.11 | 99.8% | 3.1% | 0.70 |
+  | old governor | 0.9937 | 65.1% | 10.88 | 99.8% | 1.9% | 0.96 |
+  | PAFE, headroom 0.85 | 0.9928 | 62.0% | 10.34 | 100.0% | 1.1% | 0.90 |
+  | PAFE, headroom 0.7 | 0.9832 | 54.0% | 9.00 | 100.0% | 0.4% | 0.79 |
+  | PAFE, headroom 0.55 | 0.9666 | 44.5% | 7.42 | 100.0% | 0.0% | 0.58 |
+
+  - BD-GPU: −9.6% (SSIM 0.9746–0.9928). The other two scorings agree: −10.9% for the first pass (the engine before
+    the hold above), −9.2% for the first pass's fixed runs against the engine after it (`pafe/bench/rep1/`; the engine before
+    it in `pafe/bench/rep1/before-hold/`). Single points swing more (headroom 0.7: −1.7% to −12.8%), because one run per
+    policy is good to about ±5% in GPU busy: native read 67.8% and 62.7% in two passes, scale 0.85 read 60.6, 61.4 and
+    61.8% in three.
+  - The gate: PAFE had 99.9–100.0% of frames on time in all six of its runs, never behind anything. On a quiet machine
+    everything managed 99.7% or more. In the first pass, run while the machine was busier (CPU ms ~1.5 higher across
+    the board), native and scale 0.85 fell to 98.0–98.4% with a hitch in 26–29% of seconds, and PAFE stayed at 99.9%
+    (2–4%): the headroom pays when something else wants the machine.
+  - The old governor only sheds when frames come late. On a quiet machine it barely moved (scale 0.96), no better than
+    native. In the busy pass it shed to 0.68 and reached SSIM 0.9885 at 50.8% busy, about 10% less GPU than PAFE's curve
+    at that quality. That is because it scales the whole canvas (`setPixelRatio`), so bloom and the output pass shrink
+    too; PAFE's scale knob shrinks the scene pass only. At the same instants the canvas at 0.68 and the scene pass at
+    0.7 scored the same SSIM (0.975–0.982), at 44–52% busy against 54–67%. The post chain at full output resolution is
+    the biggest cost PAFE cannot reach.
+  - Verdict: PAFE beats fixed settings by about 10% GPU at equal quality, and is the smoothest policy in every run. It
+    does not yet beat the old governor's whole-canvas scaling when that one sheds, so `?pafe=off` stays.
+- The whole-chain scale knob, 2026-11-29 (second profile, `pafe/bench/profile.json`): the render scale now sets the
+  renderer's pixel ratio, so bloom and the output pass shrink with the scene and the browser upscales the canvas; RCAS
+  has nothing left to sharpen. Profiled beside the scene-pass scale it saved more at every level, and RCAS was why:
+  switched on in the output pass, it cost what the smaller scene pass saved (at 0.9 the scene pass saved nothing).
+
+  | render scale | scene pass: ms saved | SSIM lost | whole chain: ms saved | SSIM lost |
+  |---|---|---|---|---|
+  | 0.9 | −1.36 | 0.0188 | 1.98 | 0.0222 |
+  | 0.8 | 0.59 | 0.0225 | 3.45 | 0.0255 |
+  | 0.7 | 1.56 | 0.0272 | 4.38 | 0.0300 |
+  | 0.6 | 3.24 | 0.0352 | 4.54 | 0.0379 |
+  | 0.5 | 4.32 | 0.0513 | 4.48 | 0.0559 |
+
+  At ~4.4 ms saved the whole chain loses 0.030 SSIM and the scene pass 0.051, so the whole chain replaced it (keeping
+  the id `scale`). Its costs and every quality are this profile's; the shadow and bloom costs stay the first profile's,
+  because in this one they fell under the GPU clock's noise and put 4096 below 2048 (the first had the steps at ~1:4,
+  like their texel counts; a cost that falls as quality rises would make High promote 4096 for free and never shed it).
+- The second proof, 2026-11-29: two passes in alternating order on a quiet Mac, each scored by itself (`pafe/bench/rep3/`,
+  `pafe/bench/rep4/`); the fixed curve now scales the whole chain too. A first try was dropped: the iOS Simulator had been
+  running PaperBoxd for four days at ~60% CPU (CPU ms 7–15 against 3.5, native 90% on time); its two runs are in
+  `pafe/bench/rep3-busy/`. Check `ps -Ao pcpu,comm -r | head` before a pass.
+
+  | policy | rep3 SSIM | GPU busy | on time | hitch s | rep4 SSIM | GPU busy | on time | hitch s |
+  |---|---|---|---|---|---|---|---|---|
+  | native | 1.0000 | 67.6% | 97.3% | 19.1% | 1.0000 | 64.0% | 99.7% | 3.5% |
+  | scale 0.85 | 0.9793 | 50.0% | 100.0% | 0.0% | 0.9790 | 52.3% | 100.0% | 0.0% |
+  | scale 0.7 | 0.9736 | 49.9% | 100.0% | 0.0% | 0.9737 | 50.2% | 100.0% | 0.0% |
+  | old governor | 0.9979 | 62.0% | 99.7% | 3.1% | 0.9921 | 57.5% | 99.0% | 10.7% |
+  | PAFE, headroom 0.85 | 0.9964 | 57.1% | 100.0% | 1.1% | 0.9928 | 58.1% | 99.9% | 1.9% |
+  | PAFE, headroom 0.7 | 0.9967 | 54.8% | 100.0% | 0.0% | 0.9893 | 51.8% | 100.0% | 0.8% |
+  | PAFE, headroom 0.55 | 0.9644 | 47.0% | 100.0% | 0.0% | 0.9416 | 45.7% | 100.0% | 0.0% |
+
+  - BD-GPU against fixed settings: −3.0% (rep3) and −5.7% (rep4), down from −9.6% because the fixed curve got the
+    whole-chain scale too. At the default headroom (0.7) PAFE needs 14.9% and 10.4% less GPU than fixed settings of
+    its quality.
+  - Against the old governor. rep3: it barely shed (mean scale 0.98, SSIM 0.9979, above the engine's curve, so no
+    direct reading); PAFE at the default headroom gave 0.0012 less SSIM for 7.2 points less GPU busy (−14.9% against
+    fixed settings of its quality, the governor −5.4%). rep4: it shed to 0.92 (17 changes) and the engine at its
+    quality needs 1.0% less GPU, inside one run's noise. PAFE was smoother in both: 99.9–100% of frames on time
+    against 99.7% and 99.0%, seconds with a hitch 0–1.9% against 3.1% and 10.7%.
+  - Verdict: PAFE now leads the old governor, clearly on smoothness in both passes, on GPU clearly in rep3 and
+    narrowly in rep4. Deleting `?pafe=off` waits on the user (the auto-mode classifier stopped it, and rep4's GPU
+    margin is within noise); the original governor is `adapt()` in the committed `main.ts`.
+  - Caveat: GPU busy is not watts. Lighter settings clock the GPU down, so they read about the same (scale 0.85 and
+    0.7 both ~50% busy) and busy share understates every saving there. Watts need `sudo powermetrics --samplers
+    gpu_power` (the user's sudo).
+- Next: `?pafe=off` (the user's call), watts for the proof, then PAFE as its own repo with documentation. Deferred:
+  temporal upscaling (stage 6, where RCAS comes back), the fleet prior (needs the backend and players), draw distance
+  as a CPU knob.
+
 ### Phase 5: ship (first pass 2026-11-10; KTX2, the deploy and other browsers are left)
 Waypoint GPS (A* on the road graph), continue-your-drive saves, share links, radio and ambience, a KTX2 and Meshopt
 asset pipeline, landing page polish with a trailer, deploy, testing across browsers and GPUs.
@@ -944,12 +1052,26 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
       7.2 with the topics. Its backend tasks (1–4) touch only `backend/`; its site tasks wait on the front page. Needs
       the user: a puzzlecafe Google OAuth client, a sending domain before it goes live (a thefaber.in subdomain would
       do), Railway (the site is on Vercel at puzzlecafe.in since 2026-11-29, so the sending domain can be puzzlecafe.in).
+      2026-11-29: Tasks 1–4 (backend only) written in `../puzzlecafe-backend` (module
+      `github.com/hridyeshh/puzzlecafe-backend`, files at the repo root), not yet built or run: next `go mod tidy`,
+      `make docker-up && make test`, `go vet ./...`. The user made the Google OAuth client (Web; ID
+      `1091060907261-uee3ttlqgr8b8eajuk7p19iqbgk4p67i.apps.googleusercontent.com`, for `src/account.ts` and Railway's
+      `GOOGLE_CLIENT_IDS`); puzzlecafe uses no client secret, and the one pasted into a chat should be reset.
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
 decision (the chase mode's police are the one exception, and only when it is on).
 
 ## Next steps
+- Driving physics (the user, 2026-11-29): at speed the car can't take a turn without slowing almost to a stop. Wanted:
+  better brakes and drifting, toward race-car and F1 handling (trail braking, a tyre slip curve with a progressive limit,
+  weight transfer, handbrake and power-oversteer drifts, downforce that grows grip with speed for an F1-like car). To
+  plan in its own session: measure first (cornering speed on a given radius, stopping distance from 100 km/h), keep
+  autodrive and the physics tests working.
+- PAFE (its section above Phase 5): the whole-chain scale and the second proof done 2026-11-29: PAFE leads the old
+  governor (smoother in both passes; GPU clearly in one, within noise in the other), BD-GPU −3.0% and −5.7% against
+  fixed settings (−10 to −15% at the default headroom), frames on time 99.9–100%. Next: the user decides on deleting
+  `?pafe=off`; watts (`sudo powermetrics`); then its own repo.
 - The backend first (the user, 2026-11-29): 7.1 in its own repo, `puzzlecafe-backend`, once the user has created it.
   Then the calm games (6.5), one at a time, each lighting up its card on the front page (built 2026-11-28): Killer
   Sudoku next, then Nonogram, Bridges, Word Ladder, Loop, Kakuro, Solitaire, The Mini. Then Topic of the day (7.2).

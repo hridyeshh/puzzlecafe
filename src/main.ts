@@ -8,6 +8,7 @@ import { createAutodrive } from './autodrive.ts';
 import { type CarName, GARAGE, PAINTS, createCarModel, createFlames, loadCar, turnWheels } from './car.ts';
 import { LEVELS, type Level, createChase } from './chase.ts';
 import { createDaylight, night, smog, smogDay, smogNight } from './daylight.ts';
+import { type Mode, createFidelity } from '../pafe/fidelity.ts';
 import { createGarage } from './garage.ts';
 import { createHud, createPanel } from './hud.ts';
 import { createMap } from './map.ts';
@@ -49,9 +50,6 @@ const settled = kept('puzzlecafe.qauto'); // what the first drive's benchmark se
 const pickedTier = (asked ?? (settled === 'low' || settled === 'medium' ? settled : '')) as Tier;
 const tier: Tier = pickedTier in PRESETS ? pickedTier : touch ? 'low' : 'medium';
 const quality = PRESETS[tier];
-// ?fps=30 (or a phone the benchmark found too slow for 60): a frame every other refresh.
-// ?fps=max: no cap, for measuring in a browser started with --disable-frame-rate-limit (frame time then shows the cost).
-const FRAME_GAP = params.get('fps') === 'max' ? 0 : (params.get('fps') ?? kept('puzzlecafe.fps')) === '30' ? 28 : 10;
 // Continue your drive (?continue): where, when and in what the last one left off.
 let saved: { x?: number; z?: number; yaw?: number; t?: number; season?: string; car?: string; fuel?: number } = {};
 try {
@@ -71,7 +69,8 @@ const origin = { x: 0, z: 0 };
 
 // ---------- renderer and scene
 
-const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has('webgl') });
+// trackTimestamp: GPU timestamp queries, so the fidelity engine sees the GPU's own ms a frame (where the GPU has them).
+const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has('webgl'), trackTimestamp: true });
 try {
   await renderer.init();
 } catch (error) {
@@ -120,10 +119,9 @@ if (occluded) {
 }
 const glow = bloom(hdr, 0.3, 0.4, 1);
 // The bloom's blurs are about a tenth of what the GPU does (2.1 ms of a 19.3 ms frame at half the screen's resolution,
-// 1.0 ms at a quarter: night in Prakashi on a 13 MP canvas, 2026-11-12). They run at a quarter (?bloom= sets it), and
-// not at all while the bloom has no strength (the middle of the day): then its last pass has left its texture black,
-// and nothing is added.
-glow.setResolutionScale(Number(params.get('bloom') ?? 0.25));
+// 1.0 ms at a quarter: night in Prakashi on a 13 MP canvas, 2026-11-12). They run at a quarter or an eighth (the
+// fidelity engine's choice), and not at all while the bloom has no strength (the middle of the day): then its last
+// pass has left its texture black, and nothing is added.
 {
   const passes = glow.updateBefore.bind(glow);
   let black = false; // drawn once with no strength
@@ -138,6 +136,19 @@ pipeline.outputColorTransform = false;
 const grade = cdl(renderOutput(hdr.add(glow)), vec3(1.04, 1, 0.95), vec3(0.002, 0.004, 0.008), vec3(1), float(1.1));
 const graded = (occluded ? fxaa(grade) : grade) as THREE.Node<'vec4'>;
 pipeline.outputNode = vec4(graded.rgb.mul(smoothstep(0.35, 0.85, screenUV.sub(0.5).length()).mul(0.28).oneMinus()), 1);
+// ?pafe=off: the old governor (render scale only); ?pafe=fixed: knobs held, for profiling.
+const pafe = params.get('pafe');
+const fidelity = createFidelity({
+  renderer,
+  light: daylight.light,
+  glow,
+  tier,
+  auto: !asked,
+  dpr: DPR,
+  mode: (pafe === 'off' || pafe === 'fixed' ? pafe : 'on') as Mode,
+  fps: params.get('fps'),
+  headroom: Number(params.get('headroom')) || undefined,
+});
 
 // ---------- terrain tiles, streamed around the car
 
@@ -357,7 +368,10 @@ const autodrive = createAutodrive(world);
 const audio = createAudio();
 const DRIVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
 const keys = new Set<string>();
+let lastInput = performance.now(); // a key, a click or a drive input: someone is at the controls
+addEventListener('pointerdown', () => (lastInput = performance.now()));
 addEventListener('keydown', (e) => {
+  lastInput = performance.now();
   if (e.repeat) return;
   if (e.code === 'KeyB' && !map.open) {
     if (garage.open) garage.close();
@@ -420,6 +434,7 @@ function readIntent(dt: number): Intent {
   const thumbs = pad?.intent();
   if (thumbs) [steer, throttle, brake] = [steer || thumbs.steer, Math.max(throttle, thumbs.throttle), Math.max(brake, thumbs.brake)];
   const boost = held('ShiftLeft', 'ShiftRight') || !!gamepad?.buttons[0]?.pressed || !!thumbs?.boost ? 1 : 0;
+  if (steer || throttle || brake || boost) lastInput = performance.now();
   return { steer, throttle, brake, boost };
 }
 
@@ -544,7 +559,7 @@ function debugOverlay() {
   const totals = { frames: 0, over25: 0, over50: 0 };
   const perf = { js: 0 }; // ms a frame of this thread's work, smoothed (it includes waiting on the GPU when that is behind)
   let before = { ...laps };
-  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, garage, tiles, slow, totals, perf, pipeline, glow } }); // for devtools and soak tests
+  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, garage, tiles, slow, totals, perf, pipeline, glow, fidelity } }); // for devtools and soak tests
   return (now: number, dt: number) => {
     const ms = dt * 1000;
     totals.frames++;
@@ -562,9 +577,10 @@ function debugOverlay() {
     const { drawCalls, triangles } = renderer.info.render;
     el.textContent =
       `${backend}  ${Math.round((frames * 1000) / (now - since))} fps  worst ${(worst * 1000).toFixed(1)} ms\n` +
-      `draws ${drawCalls}  tris ${Math.round(triangles / 1000)}k  tiles ${tiles.count}  res ${Math.round(scale * 100)}%  js ${perf.js.toFixed(1)} ms\n` +
+      `draws ${drawCalls}  tris ${Math.round(triangles / 1000)}k  tiles ${tiles.count}  js ${perf.js.toFixed(1)} ms\n` +
       `${Math.round(car.speed() * 3.6)} km/h  x ${Math.round(carModel.position.x + origin.x)}  z ${Math.round(carModel.position.z + origin.z)}  seed ${SEED}  ` +
-      `${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor((hours % 1) * 60)).padStart(2, '0')}${auto ? '  auto' : ''}`;
+      `${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor((hours % 1) * 60)).padStart(2, '0')}${auto ? '  auto' : ''}\n` +
+      fidelity.text();
     frames = 0;
     since = now;
     worst = 0;
@@ -624,7 +640,6 @@ const bestKey = (t: Track) => `puzzlecafe.best.${SEED}.${t.id}`;
 const bestOf = (t: Track | null) => (t && Number(kept(bestKey(t))) > 0 ? Number(kept(bestKey(t))) : null);
 let acc = 0;
 let last = performance.now();
-let shown = 0; // when the last frame was drawn (the frame's timestamp)
 let region = '';
 let regionCheck = 0;
 let here: Biome = 'coast';
@@ -633,11 +648,9 @@ let season = '';
 let ticks = 0;
 let waiting = false; // the map is up and nobody is driving
 renderer.setAnimationLoop((time) => {
-  // At most one frame per ~1/60 s: on a 120 Hz screen a GPU that manages 70–110 fps shows frames at uneven intervals,
-  // which reads as stutter (and keeps a fanless laptop hot). 120 Hz draws every other refresh, 144 Hz at 72 fps; 90 Hz
-  // and below draw every refresh.
-  if (time - shown < FRAME_GAP) return;
-  shown = time;
+  // Paced by the fidelity engine (see fidelity.ts); parked with nobody at the controls, half the frames.
+  const idle = !auto && Math.abs(car.speed()) < 0.3 && performance.now() - lastInput > 5000;
+  if (!fidelity.draw(time, idle)) return;
   const now = performance.now();
   // Timed by the frame's own timestamp (its vsync), not by when this callback got to run: a callback held up by other
   // work would otherwise take a longer step and the next a shorter one, and motion on a steady display would judder.
@@ -803,53 +816,13 @@ renderer.setAnimationLoop((time) => {
   grass.update(camera.position.x, camera.position.z, facing.x, facing.z);
   lap('tiles');
 
-  if (!map.open) pipeline.render(); // the map covers the whole screen
+  if (!map.open) {
+    pipeline.render(); // the map covers the whole screen
+    fidelity.frame(interval * 1000, performance.now() - now, idle);
+  }
   lap('render');
-  adapt(interval, now);
   debug?.(now, interval);
 });
-
-// Dynamic resolution: when frames run long (a slower GPU, a big screen) draw fewer pixels, down to half; draw more again
-// once there is room. Judged once a second from the average frame interval, so a single hitch changes nothing. A scale
-// that proved too slow is not tried again for a minute, so a GPU at its limit (a hard chase, a hot fanless laptop)
-// settles just under it instead of swinging back into slow frames every few seconds.
-let scale = 1;
-let average = 1 / 60;
-let judged = 0;
-let calm = 0;
-let ceiling = 1; // the last scale found too slow
-let ceilingUntil = 0;
-// How long a scale found too slow stays off limits: doubled each time one is (a fanless laptop that has got hot stays
-// slow for minutes, and trying full resolution again every minute keeps it hot), back to a minute after ten calm ones.
-let hold = 60_000;
-let seconds = 0; // judged so far
-function adapt(interval: number, now: number) {
-  if (params.has('fixres')) return; // TEMP bench
-  average += (Math.min(interval, 0.1) - average) * 0.05;
-  if ((judged += interval) < 1) return;
-  judged = 0;
-  calm = average < 1 / 58 ? calm + 1 : 0;
-  // The first-run benchmark: twenty seconds into a drive on a tier nobody picked, judge it. Too slow even at 70% of
-  // the pixels: a tier down from the next visit on (and a phone still slow on low at 55%: 30 frames a second). It only
-  // ever steps down: with frames capped at the screen's rate there is no telling how much room a GPU has left, and
-  // High on a machine without it stutters, so High is picked by hand on the landing page.
-  if (!asked && ++seconds === 20 && scale <= 0.7) {
-    kept('puzzlecafe.qauto', tier === 'high' ? 'medium' : 'low');
-    if (tier === 'low' && scale <= 0.55) kept('puzzlecafe.fps', '30');
-  }
-  let next = scale;
-  if (average > 1 / 52) {
-    [ceiling, ceilingUntil] = [scale, now + hold];
-    hold = Math.min(600_000, hold * 2);
-    next = Math.max(0.5, scale * 0.85);
-  } else if (calm >= 4) {
-    if (calm >= 600) hold = 60_000;
-    next = Math.min(now < ceilingUntil ? ceiling * 0.95 : 1, scale * 1.1);
-  }
-  if (Math.abs(next - scale) < 0.01) return;
-  scale = next;
-  renderer.setPixelRatio(DPR * scale);
-}
 
 /** m:ss */
 function clock(seconds: number) {

@@ -170,6 +170,8 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
   let baked = -10; // sun height at the last environment bake
   let pace = 1;
   return {
+    /** The sun (or moon): its shadow map's size is the fidelity engine's to set. */
+    light,
     /**
      * The environment for the sea to reflect: by day tinted toward the painted sky, whose deep blue the environment
      * itself leaves out (it lights the land too); untinted toward sunset, so the golden light still glitters on it.

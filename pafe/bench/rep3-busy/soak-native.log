@@ -1,0 +1,10 @@
+  32 s  gpu 9.6 busy 17%  cpu 3.3  f99 1916.5  [1,2048,0.25] 60 fps  ssim 1.0000
+  62 s  gpu 10.1 busy 19%  cpu 3.1  f99 1866.5  [1,2048,0.25] 60 fps  ssim 1.0000
+  92 s  gpu 10.5 busy 21%  cpu 3.0  f99 1833.3  [1,2048,0.25] 60 fps  ssim 1.0000
+ 126 s  gpu 11.2 busy 67%  cpu 4.0  f99 16.8  [1,2048,0.25] 60 fps  ssim 1.0000
+ 156 s  gpu 10.8 busy 65%  cpu 2.7  f99 16.8  [1,2048,0.25] 60 fps  ssim 1.0000
+ 188 s  gpu 31.0 busy 74%  cpu 21.5  f99 66.7  [1,2048,0.25] 60 fps  ssim 1.0000
+ 218 s  gpu 32.4 busy 76%  cpu 23.4  f99 66.7  [1,2048,0.25] 60 fps  ssim 1.0000
+ 248 s  gpu 14.3 busy 77%  cpu 9.3  f99 33.4  [1,2048,0.25] 60 fps  ssim 1.0000
+ 276 s  gpu 10.5 busy 63%  cpu 3.4  f99 16.8  [1,2048,0.25] 60 fps  ssim 1.0000
+wrote bench/rep3/soak-native.json: 278 s of telemetry, 9 quality samples, 0 errors

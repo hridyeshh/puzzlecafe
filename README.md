@@ -1,28 +1,29 @@
 # puzzlecafe
 
-> *An endless, calm drive through places that feel real.*
+> *Calm daily puzzles, and an endless drive through places that feel real.*
 
-puzzlecafe is a driving game in the browser. It has the peace of slowroads.io (endless roads, a day that turns to night, weather and seasons) with richer graphics and distinct places: a Mediterranean coast, countryside, mountain passes, a desert highway, and Prakashi, a dystopian river city of light. The products of paperboxd, stickynotes and thelocalcode live in it the way brands live in the real world: a bookstore café by the road, a hoarding on a bend, a sticky note pinned to the map. Texture, not ads.
+puzzlecafe is a table of calm games in the browser. Each day brings new puzzles (sudoku today; killer sudoku, nonograms, bridges, word ladders and more as each is built), and behind them waits Open Road: an endless driving game with the peace of slowroads.io (endless roads, a day that turns to night, weather and seasons), richer graphics and distinct places: a Mediterranean coast, countryside, mountain passes, a desert highway and cities. The products of paperboxd, stickynotes and thelocalcode live in it the way brands live in the real world: a bookstore café by the road, a hoarding on a bend, a sticky note pinned to the map. Texture, not ads.
 
-**Play:** not deployed yet (Vercel, like the other sites) · **Plan:** [`PLAN.md`](PLAN.md) · **Contact:** contact@paperboxd.in
+**Play:** [puzzlecafe.in](https://puzzlecafe.in) · **Plan:** [`PLAN.md`](PLAN.md) · **Frame-rate engine:** [`pafe/`](pafe/README.md) · **Contact:** contact@paperboxd.in
 
 ---
 
 ## Table of Contents
 
 - [What is puzzlecafe?](#what-is-puzzlecafe)
+- [The Front Page and the Calm Games](#the-front-page-and-the-calm-games)
 - [Repository Map](#repository-map)
 - [System Architecture](#system-architecture)
 - [How a Tile Streams In](#how-a-tile-streams-in)
 - [The World (pure)](#the-world-pure)
 - [Places](#places)
-- [Prakashi](#prakashi)
 - [Rendering](#rendering)
 - [Driving and Physics](#driving-and-physics)
 - [Brands in the World](#brands-in-the-world)
 - [Art Pipeline](#art-pipeline)
 - [Controls and URL Parameters](#controls-and-url-parameters)
-- [Performance](#performance)
+- [Performance and PAFE](#performance-and-pafe)
+- [Accounts and the Backend (coming)](#accounts-and-the-backend-coming)
 - [Development Setup](#development-setup)
 - [Testing](#testing)
 - [Known Limits](#known-limits)
@@ -33,12 +34,14 @@ puzzlecafe is a driving game in the browser. It has the peace of slowroads.io (e
 
 ## What is puzzlecafe?
 
-Get in a car and drive. The road never ends, the clock keeps turning, and every place is built from the same seed every time.
+Open today's puzzle, or get in a car and drive. The road never ends, the clock keeps turning, and every place is built from the same seed every time.
 
 - **Endless and seeded.** The whole world is computed from a seed as you drive: land and sea, a network of roads with junctions, villages, cafés and petrol stations. One seed always builds the same world, so a place can be shared by its coordinates.
-- **Places with their own look.** The coast with its cliffs, olive groves and sea; countryside with farmhouses; mountains with passes in hairpins; desert with mesas and saguaros; and Prakashi, a city on a black river.
-- **Time and weather.** One game hour every two real minutes, slower around golden and blue hour. Clear, cloudy, fog, rain and snow, a spell every few minutes; a season a game day.
-- **Drive or be driven.** Keyboard or gamepad; Q hands the wheel to autodrive, which keeps its lane and picks a way at junctions. Phones start in autodrive.
+- **Places with their own look.** The coast with its cliffs, olive groves and sea; countryside with farmhouses; mountains with passes in hairpins; desert with mesas and saguaros; and cities, Indian cities under fictional names, each with its own twist.
+- **Time and weather.** One game hour every two real minutes, slower around golden and blue hour. Clear, cloudy, fog, rain and snow, a spell every few minutes; a season a game day. Move the mouse and a panel steps the hour, the weather and the season.
+- **Drive or be driven.** Keyboard or gamepad; Q hands the wheel to autodrive, which keeps its lane and picks a way at junctions. The drive is for computers; phones get the puzzles.
+- **Race tracks** by the road: kerbs, grandstands, pits and floodlights, and a lap timer that keeps your best.
+- **Smooth on any device.** PAFE, the adaptive fidelity engine, keeps the GPU at 70% of each frame by trading resolution, shadows and bloom, so frames stay on time and a fanless laptop stays cooler ([`pafe/`](pafe/README.md)).
 - **A garage** of cars made from the concept art (B), **nitro** (Shift), and an opt-in **chase mode** (P) with police cars and a helicopter.
 - **A map** (M) of anywhere, drawn without loading it: badges for cafés, bookstores and fuel, region names, travel buttons, and pins in the stickynotes highlighter colours.
 
@@ -55,18 +58,35 @@ Generation code (`src/world/`) imports no DOM and no renderer and never calls `M
 | Fill the roads with traffic or traffic lights | Empty roads; only chase mode's police, when you turn it on |
 | Show ads or pop-ups | Brands are places: a café, a bookstore, a hoarding, a map pin |
 | Store the world | Everything is recomputed from the seed, on demand |
-| Need a server | No backend; settings and pins live in localStorage |
-| Ship a second game for phones | Phones are a quality tier and an input scheme: Low, autodrive first |
-| Draw as fast as the screen refreshes | At most one frame per 1/60 s, so a 120 Hz screen gets an even 60 |
+| Need a server to play | Puzzle progress, settings and pins live in the browser; accounts (coming) only sync them, and visitors never call a server |
+| Put the drive on phones | The site and its puzzles work on phones; the open-world drive is for computers |
+| Build games inside the drive | The drive is one card on the table; each puzzle is its own page |
+| Draw as fast as the screen refreshes | At most one frame per 1/60 s (a 120 Hz screen gets an even 60), and the GPU kept at 70% of each frame, not flat out |
+
+---
+
+## The Front Page and the Calm Games
+
+The front page is a pixel scene with floating cards (`index.html`, `src/landing.ts`): today's puzzles rise out of it, the other games sit below ("Also on the table, any time you like"), and the drive waits behind a dialog. What this browser has played decides the greeting, each card's state, the streak and "Your week" (`src/progress.ts`: one summary per day per game, kept in localStorage; a solved day never un-solves).
+
+| Game | State |
+|---|---|
+| Sudoku | Playable: a new puzzle each day at several levels, made from the date (`src/sudokugrid.ts`, pure: a bitmask solver and generator; `src/sudoku.ts`: the board) |
+| Open Road | The endless drive: everything below |
+| Killer Sudoku, Nonogram, Bridges, Word Ladder, Loop, Kakuro, Solitaire, The Mini | Next, one at a time, each lighting up its card when it is built |
+
+`?<game>` opens a game directly (`?sudoku`); `?play` goes straight to the drive.
 
 ---
 
 ## Repository Map
 
 ```
-index.html          The landing page: hero art, Start, chase mode, links to each kind of place
-src/landing.ts      Loads the game only when you press Start
-src/main.ts         The renderer, the loop, the car, input, fuel, HUD, rebasing, frame pacing, dynamic resolution
+index.html          The front page: a pixel scene with floating cards, one per game; the drive behind a dialog
+src/landing.ts      The front page's cards, greeting, streak and week; opens a game, loads the drive only on Start
+src/progress.ts     What this browser has played: one summary per day per game (localStorage)
+src/sudoku.ts       The sudoku board; src/sudokugrid.ts makes and solves the day's grids (pure)
+src/main.ts         The renderer and post chain, the loop, the car, input, fuel, HUD, rebasing; pacing by PAFE
 src/world/          The pure world (no DOM, no three.js scene, no Math.random)
   fields.ts           Continentalness, heights, hills, mountains, desert; `open` for roads
   nodes.ts            The inland road grid's nodes and edges
@@ -74,10 +94,11 @@ src/world/          The pure world (no DOM, no three.js scene, no Math.random)
   passes.ts           Mountain passes in hairpins
   pois.ts             Cafés, stations, hoardings and bookstores along roads
   villages.ts         Villages on the hills
-  cities.ts           Prakashi's site, its river and ghats, its ground
-  blocks.ts           Prakashi's buildings, palaces, spires and towers
+  cities.ts           The cities' sites, their water and ground
+  blocks.ts           The cities' buildings and landmarks
   chunk.ts            One 256 m chunk: carved heights, road ribbons, plants, walls, guardrails, signs
   places.ts           Biomes, region names, travel, where a drive to the city starts
+  tracks.ts           Race tracks: where they sit and their layouts
   world.ts            makeWorld(seed): areas, heightAt, spawn, map data
 src/tile.ts         A chunk at a level of detail, built in a worker
 src/worker.ts       The tile workers (up to four)
@@ -85,7 +106,7 @@ src/streaming.ts    Tiles in and out around the car; terrain, road and wall mate
 src/terrain.ts      Tile vertices, colours and skirts
 src/plants.ts       Trees, scrub, grass and flowers: one instanced shader with wind and seasons
 src/houses.ts       Village houses, instanced
-src/city.ts         Prakashi drawn: buildings, the river, lamps, ghats, expressway, spires, light-forms
+src/city.ts         The cities drawn: buildings, water, lamps, expressways, landmarks
 src/props.ts        Cafés, stations, hoardings, signs; loads the generated models
 src/daylight.ts     Sun, moon, sky, clouds, fog, stars; the `night` and `smog` uniforms
 src/ocean.ts        The sea: Gerstner waves, depth colour, foam
@@ -95,14 +116,17 @@ src/car.ts          The garage's cars and the procedural roadster
 src/autodrive.ts    Lane keeping and choosing a way at junctions
 src/chase.ts        Chase mode's rules and police AI (pure of three.js)
 src/police.ts       Police cars and the helicopter, drawn
+src/track.ts        A race track's trackside, made when the car comes near: kerbs, barriers, gantry, grandstands, pits
 src/garage.ts       The garage hall
 src/map.ts          The map; src/mapworker.ts draws its tiles
 src/hud.ts          Speed, fuel, nitro, clock, stars, hints, the controls card
 src/audio.ts        Engine, wind, tyres, surf, siren and rotor, all synthesised
-public/             Landing art, brand posters, cars, cafés, props, Prakashi's models
+pafe/               PAFE, the adaptive fidelity engine: engine, three.js timer, the game's knobs, benchmark, proof
+public/             Front page art, brand posters, cars, cafés, props, the cities' models
 art-src/            Masters: concepts, posters, studio shots and generated models, processing scripts
 PLAN.md             Decisions, phase status, measurements and next steps
 CLAUDE.md           Notes for coding agents
+docs/superpowers/   Design specs and implementation plans (front page, accounts, Topic of the day)
 ```
 
 ---
@@ -120,7 +144,7 @@ CLAUDE.md           Notes for coding agents
 │      │ city buildings, colliders             │                                        │
 │      ▼                                       │                                        │
 │  three.js WebGPURenderer (WebGL2 fallback): scene pass (MSAA) ► bloom ► grade         │
-│  at most one frame per 1/60 s · dynamic resolution                                   │
+│  at most one frame per 1/60 s · PAFE (see pafe/)                                     │
 └───────────────┬───────────────────────────────────────────────┬──────────────────────┘
                 │ { seed, cx, cz, lod }                          │ { seed, x0, z0, m, px }
                 ▼                                                ▼
@@ -164,7 +188,7 @@ Levels of detail: 2 m within two chunks (roads, props, plants, colliders), 8 m o
 | POIs | Cafés, stations and hoardings where the coast road crosses 640 m lines; along inland roads, a station, café or bookstore halfway, hoardings a quarter in |
 | Villages | At most one per 2.2 km cell, on the hill highest over its surroundings, houses along the contours |
 | Places | Biome per point, region names per ~9 km cell, travel to the nearest road of a kind |
-| Prakashi | One city per seed; see below |
+| Cities | Where each city sits, its ground, streets and buildings |
 
 The terrain is carved to the roads: a flat strip under each road, hills fading back in over 140 m, pads under cafés and stations. `heightAt(x, z)` equals the meshes at their vertices.
 
@@ -178,24 +202,22 @@ The terrain is carved to the roads: a flat strip under each road, hills fading b
 | Countryside | Rolling hills, woods, farmhouse cafés, bookstores |
 | Mountains | A long climb into ranges with ridged peaks, conifers to the tree line, snow, passes in hairpins, mountain-lodge cafés |
 | Desert | Dunes, red rock, flat-topped mesas, saguaros, diners |
-| Prakashi | A dystopian river city after Kashi; night first |
+| Cities | Below |
 
 The map's buttons (and `?place=coast|country|mountains|desert|city`) start a drive at the nearest road of that kind, at the same hour and season.
 
----
+### Cities
 
-## Prakashi
+Indian cities under fictional names, each with its own twist; all in the world as a first pass since 2026-11-10.
 
-The first of the cities of Phase 3, Indian cities under fictional names, each with its own twist. Prakashi is a dystopian river city of light. Its art direction is six concepts in the Figma file "puzzlecafe — Prakashi"; C1 (night on the riverside expressway) is the one the game is built toward.
-
-- **Where.** One per seed, placed at the first spot ringing out from the origin where a whole city fits on land clear of the coast road, not in the mountains or the desert. On seed 1 it is 15 km from the spawn. The map shows it; its button (or `?place=city`) starts on the expressway.
-- **The ring road.** Inland roads end on it in T-junctions, exactly as they end on the coast road: inside the ring, continentalness as roads see it is as if the sea.
-- **The river.** A black crescent 280 m wide and 1.85 km long, held by barrages at both ends, 3,200 floating lamps drifting on it, each with a reflection streak.
-- **The ghats.** Fourteen broad steps down to the water with oil lamps and small domed pavilions, a parapet along their top, and palaces along the riverfront (a generated model, glowing warm at night).
-- **The expressway on stilts.** Over the water along the ghats, piers down to the riverbed, sodium lamps with banners; ramps at each end come down to the riverfront avenue.
-- **Streets and buildings.** Avenues in arcs along the river, lanes out from it, every crossing a junction for autodrive. About 12,000 buildings: the old city in sandstone, ochre and rose by the river, concrete and neon further out.
-- **Spires and towers.** Six temple spires (a generated model) in scaffolding with floodlights and cables; broadcast towers with loudspeakers and a screen where the state broadcast keeps breaking into static.
-- **The sky.** Light-forms, never deities: a yantra over the river that always faces you, a lotus and a wheel that turn. A violet smog hangs in the haze near the city.
+| City | After | Its twist |
+|---|---|---|
+| Indrapuri | Delhi | A hopeful green capital: vertical-forest towers, ring roads and big roundabouts |
+| Saptadweep | Mumbai ("seven islands") | A monsoon city half under water: canals between towers, a sea link |
+| Gulabgarh | Jaipur | A pink sandstone solar desert city: mirror fields round a solar tower |
+| Sutanuti | Kolkata | Foggy retro-futurism: trams on overhead wires, neon Bangla signs |
+| Udyanapuri | Bengaluru ("garden city") | The traffic jam has moved into the sky: drone lanes overhead |
+| Himmarg | Ladakh ("snow road") | Passes strung with prayer flags, monasteries on crags, frozen lakes |
 
 ---
 
@@ -205,8 +227,10 @@ The first of the cities of Phase 3, Indian cities under fictional names, each wi
 - Bloom on bright things (the sun on the water by day, lamps and windows at night), ACES tone mapping, then a colour grade and vignette like the concept art.
 - The sky: a sky model repainted toward the concept's blue by day, fractal cumulus, a violet blue hour, stars; the environment is re-baked into the same target as the sun moves (a new one would recompile every material).
 - Fog takes the colour of the sky behind it; haze thickens at dawn and dusk, in mist and rain, and in a city's smog.
-- Quality presets: `?q=low|medium|high` (pixel ratio 1, 1.5, 2; shadows off, 2048, 4096; tiles out to 6, 9, 9 chunks). Medium on computers, Low on phones and tablets.
-- MSAA: 4 samples at a pixel ratio of 1, 2 above it.
+- Quality presets: `?q=low|medium|high` (pixel ratio 1, 1.5, 2; shadows off, 2048, 4096; tiles out to 6, 7, 9 chunks; ambient occlusion on High). Medium on computers unless chosen, Low on touch screens; a computer that can't hold its tier moves down one for its next visit.
+- MSAA: 4 samples at a pixel ratio of 1, 2 above it; High smooths edges with FXAA after its ambient occlusion.
+- The look follows slowroads: natural, textured ground, grass, trees and roads from CC0 libraries (Poly Haven, ambientCG).
+- PAFE moves the render scale (the whole chain), the shadow map and the bloom to keep the GPU at 70% of each frame (see Performance).
 
 ---
 
@@ -217,6 +241,7 @@ The first of the cities of Phase 3, Indian cities under fictional names, each wi
 - **Nitro**: Shift with the throttle down, about 4 s, refilling over 20 s.
 - **Autodrive** pursues the right lane, slows for bends and passes, and at a road's end picks a way (or the way toward a target: the police use it).
 - **Chase mode** (P, or `?chase=easy|normal|hard`): police cars (the garage's cars in police paint), then a helicopter with a searchlight; break their line of sight to escape, stop beside one and you're busted.
+- **Race tracks**: circuits by the road with red-and-white kerbs, gravel run-off, barriers and tyre walls, a start/finish gantry, grandstands, pits, floodlights and a paperboxd café in the paddock; a lap timer keeps the best lap per track.
 - A car that ends up in the sea or the river is put back on the nearest road.
 
 ---
@@ -238,7 +263,7 @@ Hoardings come in two formats (a roadside 48-sheet and a highway unipole). A new
 1. **Concepts in Figma.** About six candidates per place (GPT Image 2.5 through the Figma MCP); the user picks. Masters in `art-src/concepts/`.
 2. **Studio shots.** One clean shot per object: isolated, three-quarter view, plain grey, no text.
 3. **Image-to-3D.** Tripo H3.1 in Figma Weave (68 Weave credits a detailed model; agent runs need a Weave account with free runs or a paid plan), Tripo's API (`art-src/cars/tripo.py`, credits bought on platform.tripo3d.ai), or TRELLIS.2 on Hugging Face (`art-src/cafes/trellis2.py`, about two a day on the free quota, `HF_TOKEN` in `.env`).
-4. **For the web.** `python3 art-src/cars/process.py [folder ...]` cuts textures to 2048/1024 px JPEG and packs cafés, props and Prakashi's models with gltfpack (meshopt, some simplified) into `public/`.
+4. **For the web.** `python3 art-src/cars/process.py [folder ...]` cuts textures to 2048/1024 px JPEG and packs cafés, props and the cities' models with gltfpack (meshopt, some simplified) into `public/`.
 5. **In the game.** Each model is measured once (scale, glass, decks, axles) and gets an entry in `props.ts`, `car.ts` (`GARAGE`) or `city.ts`; the procedural version stays as the fallback.
 
 Ground and rock are procedural; signs and roads stay procedural so they follow the world's curves.
@@ -258,17 +283,17 @@ Ground and rock are procedural; signs and roads stay procedural so they follow t
 | B | Garage (← → browse, Enter drives) |
 | P | Chase mode on or off |
 | C | Chase or hood camera |
-| T / N / G | Skip an hour / next weather / next season |
-| Z | Zen: endless fuel |
-| V | Sound on or off |
+| E | Radio |
 | R | Back on the wheels |
-| H | The controls card |
+| Mouse | A panel along the bottom: the hour, the weather and the season (◂ ▸), endless fuel and sound |
+| H, Esc | The controls card |
 
 A gamepad drives too (stick to steer, triggers for throttle and brake, A for nitro).
 
 | Parameter | Does |
 |---|---|
-| `?play` | Skip the landing page |
+| `?play` | Straight to the drive |
+| `?sudoku` (any game's id) | Straight to that game |
 | `?at=x,z,yaw` | Start there |
 | `?place=coast\|country\|mountains\|desert\|city` (`&from=x,z`) | Start on the nearest road of that kind |
 | `?t=17.5` | Start at that hour |
@@ -278,11 +303,12 @@ A gamepad drives too (stick to steer, triggers for throttle and brake, A for nit
 | `?q=low\|medium\|high`, `?shadows=0`, `?webgl` | Quality, no shadows, WebGL2 |
 | `?zen`, `?fuel=0.3`, `?auto`, `?cruise=30` | Endless fuel, start low, start in autodrive, autodrive's speed in m/s |
 | `?seed=2` | Another world |
-| `?debug` | fps, draw calls, triangles, tiles, resolution, position; a log of slow frames in `puzzlecafe.slow` |
+| `?debug` | fps, draw calls, triangles, tiles, position, and PAFE's line (GPU ms, busy share, knob values); slow frames in `puzzlecafe.slow`, PAFE's per-second log in `puzzlecafe.fidelity.log` |
+| `?headroom=0.55`, `?pafe=fixed`, `?fps=30\|max` | PAFE: another GPU target, every knob held, a 30 fps cap or none (see [`pafe/`](pafe/README.md)) |
 
 ---
 
-## Performance
+## Performance and PAFE
 
 The target is 60 fps on Medium. Measured on an M4 MacBook Air in Chrome at 1920×1080 @2x (Medium draws 2880×1620):
 
@@ -290,10 +316,20 @@ The target is 60 fps on Medium. Measured on an M4 MacBook Air in Chrome at 1920�
 |---|---|---|
 | The coast at golden hour | 60 | ~1.5M triangles, ~250 draws; 86 fps with the frame cap off |
 | A sunset drive in chase mode | 59.8 | |
-| Prakashi's expressway at night | 60 | ~3.5M triangles, ~260 draws, ~3 ms of JavaScript a frame |
-| Autodrive through Prakashi's streets at night | 60 | no frame over 25 ms in 60 s |
+| A city's riverside expressway at night | 60 | ~3.5M triangles, ~260 draws, ~3 ms of JavaScript a frame |
+| Autodrive through a city's streets at night | 60 | no frame over 25 ms in 60 s |
 
-What keeps it there: the 60 fps cap (on a 120 Hz screen a GPU that manages 70–110 fps shows frames at uneven intervals, which reads as stutter), dynamic resolution that backs off when frames run long and stays off a scale that proved too slow for a minute, shaders compiled behind the landing page, tiles placed under a per-frame budget, and one shader per kind of instanced thing.
+What keeps it there is PAFE, the adaptive fidelity engine in [`pafe/`](pafe/README.md). It measures the GPU's own time every frame and keeps its 95th percentile at 70% of the frame budget, trading the render scale (the whole chain), the shadow map and the bloom, least visible loss first; it paces frames to an even 60 on 120 Hz screens and remembers where each device settled. Proven on the fanless M4 Air in two passes through the countryside at golden hour: the same picture for 10–15% less GPU than fixed settings at its default, ahead of the governor it replaced, and the smoothest policy in every run (99.9–100% of frames on time). The method, the tables and what is not measured yet are in its README.
+
+![Picture quality against GPU work: PAFE against fixed settings and the old governor](pafe/charts/quality-vs-gpu.svg)
+
+Also: shaders compiled behind the front page, tiles placed under a per-frame budget, and one shader per kind of instanced thing.
+
+---
+
+## Accounts and the Backend (coming)
+
+Phase 7 brings accounts (Google, or a link by email), so streaks follow a player across devices and signed-in players get an archive of every past day. A Go service in its own repo, [`puzzlecafe-backend`](https://github.com/hridyeshh/puzzlecafe-backend) (chi, pgx and sqlc, Postgres, on Railway), reached through a Vercel rewrite of `/api/*`, so the session is a first-party cookie and there is no CORS. Visitors keep playing as now: the browser keeps their log and never calls the backend. The plan: `docs/superpowers/plans/2026-11-28-accounts-backend.md`.
 
 ---
 
@@ -309,31 +345,38 @@ npm run lint       # oxlint
 npm test           # node --test
 ```
 
-Dependencies are pinned to releases at least two weeks old. `.env` holds `HF_TOKEN` and `TRIPO_API_KEY` for the art scripts only; the game needs no secrets.
+Dependencies are pinned to releases at least two weeks old. `.env` holds `HF_TOKEN` and `TRIPO_API_KEY` for the art scripts only; the game needs no secrets. The backend lives in its own repo and the site runs without it.
 
 ---
 
 ## Testing
 
-`npm test` runs four `node --test` suites, with no browser and no framework:
+`npm test` runs nine `node --test` suites, with no browser and no framework:
 
 | Suite | Covers |
 |---|---|
-| `src/world/world.test.ts` | One seed, one world; seams between chunks; the spawn on the coast road, no road in the sea; roads on the terrain; POIs on land and clear of junctions; villages; mountain passes at road grades; Prakashi (level, its river, country roads ending on its ring, streets and buildings clear of the river, the expressway over the water) |
+| `src/world/world.test.ts` | One seed, one world; seams between chunks; the spawn on the coast road, no road in the sea; roads on the terrain; POIs on land and clear of junctions; villages; mountain passes at road grades; the cities (level ground, country roads ending on their rings, streets and buildings clear of their water) |
 | `src/physics.test.ts` | Colliders match the chunk heights; a parked car holds on a 22% slope; throttle, steering, brake and reverse |
 | `src/autodrive.test.ts` | Slowing for a side road it takes, keeping going past one it skips |
 | `src/chase.test.ts` | A chase on real terrain: the police come and bust a stopped car; out of sight long enough, it escapes |
+| `src/world/tracks.test.ts` | The race tracks: where they sit and their layouts |
+| `src/noise.test.ts` | The noise the world is built from |
+| `src/sudokugrid.test.ts` | Sudoku's generator and solver |
+| `src/progress.test.ts` | The play log: days, streaks and the week |
+| `pafe/core.test.ts` | PAFE's engine against a simulated device |
 
-The look and the frame rate are checked in Chrome with `?debug`: comparison frames at fixed `?at=` spots and times against the concepts, and soak runs that log every frame over 25 ms with where its time went.
+The look and the frame rate are checked in Chrome with `?debug`: comparison frames at fixed `?at=` spots and times against the concepts, and soak runs that log every frame over 25 ms with where its time went. PAFE's benchmark (knob profiles, soaks and BD-GPU scoring) is in `pafe/scripts/`.
 
 ---
 
 ## Known Limits
 
-- **Not deployed yet.** The demo link waits on a Vercel deploy.
-- **Phones** have been tried only in Chrome's emulation (390×844, touch), where they boot at Low and autodrive at 60 fps.
-- **Prakashi is a first pass.** No reflections of the city or the light-forms in the river yet, the far bank is empty sand, the buildings behind the riverfront are boxes, and the city's story (its broadcast and a pirate voice) is still to come.
-- **Generated 3D runs are rationed.** Weave's agent runs need an account with free runs or a paid plan; the free Hugging Face quota allows about two models a day. Four garage cars, three cafés, a bookstore and Prakashi's lamp boat wait in the queue (see `PLAN.md`).
+- **Cornering.** At speed the car can't take a turn without slowing almost to a stop; better brakes and drifting (race-car and F1-like handling) are next (`PLAN.md`).
+- **Only sudoku** is playable among the calm games so far; the rest come one at a time.
+- **PAFE is proven on one device** (the M4 Air, Medium); its README lists what is not measured yet.
+- **Phones** get the puzzles; no real phone has been tried yet, only Chrome's emulation.
+- **The cities are a first pass.** The buildings behind their main streets are boxes, and their stories are still to come.
+- **Generated 3D runs are rationed.** Weave's agent runs need an account with free runs or a paid plan; the free Hugging Face quota allows about two models a day. Four garage cars, three cafés, a bookstore and a lamp boat wait in the queue (see `PLAN.md`).
 - **A hard chase** with five police cars and the helicopter can dip to 51–55 fps for a few seconds at 1920×1080 @2x.
 
 ---
@@ -343,7 +386,7 @@ The look and the frame rate are checked in Chrome with `?debug`: comparison fram
 | Problem | Try |
 |---|---|
 | "needs WebGPU or WebGL 2" | A recent Chrome, Edge or Safari; `?webgl` forces the WebGL2 path |
-| Stutter | `?debug`: if `res` is low the GPU is behind (try `?q=low` or a smaller window); `puzzlecafe.slow` in the console lists slow frames and what took the time |
+| Stutter | `?debug`: PAFE's line shows GPU ms and the render scale; a scale stuck near 0.5 means the GPU is behind (try `?q=low` or a smaller window); `puzzlecafe.slow` lists slow frames and what took the time |
 | The car is stuck or upside down | R |
 | Lost | M, then a travel button or one of your pins |
 | No sound | Sound starts on the first key or click; V toggles it |
@@ -355,7 +398,9 @@ The look and the frame rate are checked in Chrome with `?debug`: comparison fram
 | File | Contents |
 |---|---|
 | [`PLAN.md`](PLAN.md) | Product, decisions, every phase and step with its status and measurements, next steps |
-| [`CLAUDE.md`](CLAUDE.md) | Notes for coding agents: read `PLAN.md` first, keep `src/world/` pure, art through Figma |
+| [`pafe/README.md`](pafe/README.md) | PAFE: how the frame-rate engine works, its proof and charts, how to measure it |
+| [`CLAUDE.md`](CLAUDE.md) | Notes for coding agents: read `PLAN.md` first, keep `src/world/` pure, art through Figma (CC0 textures for ground, grass, trees and roads) |
+| `docs/superpowers/` | Design specs and implementation plans: the front page, accounts and the backend, Topic of the day |
 | `art-src/` | Masters and the scripts that turn them into what is in `public/` |
 
 ---
