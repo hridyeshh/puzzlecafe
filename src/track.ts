@@ -10,7 +10,7 @@ import { night } from './daylight.ts';
 import { RAPIER, addFixed } from './physics.ts';
 import { type Prop, canvasTexture, kit, makeProp, posterMaterial } from './props.ts';
 import { TRACK_HALF } from './world/roads.ts';
-import { type Track, circuit, indexAt, kerbs, layoutOf } from './world/tracks.ts';
+import { type Track, accessLane, circuit, indexAt, kerbs, layoutOf, paddock } from './world/tracks.ts';
 
 const KERB = 1.2; // m wide, just outside the asphalt
 const GRAVEL = 8; // m of gravel past the kerb on a corner's outside
@@ -172,7 +172,7 @@ export function createTrackView(physics: RAPIER.World, t: Track, origin: { x: nu
   const l = layoutOf(t);
   const pit = indexAt(t, c, l.pit);
   const sOut = outward(pit);
-  const lane: [number, number][] = [[px(pit), pz(pit)], off(pit, sOut * (t.ring + 10))];
+  const lane = accessLane(t).map(([x, z]): [number, number] => [x - t.x, z - t.z]); // as roads.ts lays it
   const fromLane = (x: number, z: number) => {
     const [[ax, az], [bx, bz]] = lane;
     const [dx, dz] = [bx - ax, bz - az];
@@ -254,10 +254,9 @@ export function createTrackView(physics: RAPIER.World, t: Track, origin: { x: nu
   }
 
   // The paddock: a paperboxd café and a bookstore either side of the lane, their fronts to it, met on the way in.
-  for (const [kind, along] of [['cafe', 30], ['bookstore', -30]] as const) {
-    const [x, z] = off(pit, sOut * 42, along);
-    const [tx, tz] = tangent(pit);
-    bake(makeProp({ kind, x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick: 0, variant: t.id }), x, z, Math.atan2(-tx * Math.sign(along), -tz * Math.sign(along)));
+  for (const p of paddock(t)) {
+    const [x, z] = [p.x - t.x, p.z - t.z];
+    bake(makeProp({ kind: p.kind, x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick: 0, variant: t.id }), x, z, p.yaw);
     keep.push([x, z, 30]);
   }
 

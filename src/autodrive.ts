@@ -1,6 +1,6 @@
 // Autodrive: keeps the car in the right lane of the road it is on, slows for bends, picks a way at junctions (at random,
 // or toward a target: the police use it to chase along roads).
-import type { Intent } from './physics.ts';
+import { type Intent, steerLock } from './physics.ts';
 import { CHUNK } from './world/chunk.ts';
 import { type Road, laneOf } from './world/roads.ts';
 import type { World } from './world/world.ts';
@@ -170,8 +170,7 @@ export function createAutodrive(world: World, grip = GRIP) {
       const ahead = Math.hypot(tx, tz) || 1;
       const side = (tx * Math.cos(yaw) - tz * Math.sin(yaw)) / ahead; // sine of the angle to the aim, + is left
       const angle = Math.atan((2 * WHEELBASE * side) / ahead);
-      const lock = 0.55 - 0.4 * Math.min(Math.abs(v) / 30, 1); // matches the car's speed-sensitive lock
-      const steer = Math.max(-1, Math.min(1, angle / lock));
+      const steer = Math.max(-1, Math.min(1, angle / steerLock(v)));
 
       const bendiness = turned / Math.max(walked, 1);
       let target = Math.min(cur.r.pass ? Math.min(PASS, cruise) : cruise, Math.sqrt(grip / Math.max(bendiness, 1e-4)));

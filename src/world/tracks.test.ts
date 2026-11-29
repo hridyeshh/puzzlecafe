@@ -4,7 +4,7 @@ import { REACH } from './cities.ts';
 import { CHUNK } from './chunk.ts';
 import { makeFields } from './fields.ts';
 import { MS, makeRoads } from './roads.ts';
-import { LAYOUTS, type Track, circuit, createLaps, crossed, indexAt, kerbs, layoutOf, placeTracks, trackStart } from './tracks.ts';
+import { LAYOUTS, type Track, circuit, createLaps, crossed, indexAt, kerbs, layoutOf, paddock, placeTracks, trackStart } from './tracks.ts';
 import { makeWorld } from './world.ts';
 
 /** Radius of the circle through three points (Infinity when they are in a line). */
@@ -89,6 +89,28 @@ test("a track's roads: the circuit closed, a ring the network reaches, one lane 
     const gap = Math.abs(c.along[nearest(inner[0], inner[1])] - c.along[pit]);
     assert.ok(Math.min(gap, c.length - gap) <= 150, `${t.id}: the lane meets the circuit ${gap.toFixed(0)} m from the pits`);
     for (const [x, z] of ends) assert.ok(junctions.some((j) => Math.hypot(j.x - x, j.z - z) < 1), `${t.id}: no junction at the lane's end ${x.toFixed(0)}, ${z.toFixed(0)}`);
+  }
+});
+
+test("the paddock's café and bookstore stand off every road, the access lane too, however it meets the circuit", () => {
+  const roads = makeRoads(world.fields);
+  for (const t of world.fields.tracks) {
+    const { roads: all } = roads.area(t.x - t.ring, t.z - t.ring, t.x + t.ring, t.z + t.ring);
+    for (const p of paddock(t)) {
+      // The terrace's front corners (11 m ahead, 14 m wide), the middle and the back corners.
+      for (const [across, ahead] of [[-7, 11], [7, 11], [0, 0], [-7, -8], [7, -8]]) {
+        const x = p.x + Math.cos(p.yaw) * across + Math.sin(p.yaw) * ahead;
+        const z = p.z - Math.sin(p.yaw) * across + Math.cos(p.yaw) * ahead;
+        for (const r of all) {
+          for (let k = 0; k + 1 < r.x.length; k++) {
+            const [dx, dz] = [r.x[k + 1] - r.x[k], r.z[k + 1] - r.z[k]];
+            const u = Math.max(0, Math.min(1, ((x - r.x[k]) * dx + (z - r.z[k]) * dz) / (dx * dx + dz * dz || 1)));
+            const d = Math.hypot(r.x[k] + dx * u - x, r.z[k] + dz * u - z) - r.half;
+            assert.ok(d > 2, `${t.id}: the ${p.kind} is ${d.toFixed(1)} m from a road's edge`);
+          }
+        }
+      }
+    }
   }
 });
 

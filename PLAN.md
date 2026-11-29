@@ -1067,7 +1067,25 @@ decision (the chase mode's police are the one exception, and only when it is on)
   better brakes and drifting, toward race-car and F1 handling (trail braking, a tyre slip curve with a progressive limit,
   weight transfer, handbrake and power-oversteer drifts, downforce that grows grip with speed for an F1-like car). To
   plan in its own session: measure first (cornering speed on a given radius, stopping distance from 100 km/h), keep
-  autodrive and the physics tests working.
+  autodrive and the physics tests working. Measured 2026-11-29 (tests in `physics.test.ts`): the tyres are not the
+  limit (a 40 m circle held to 88 km/h, 1.51 g); the keys are: their speed cut (`keyedSteer`, ×1/(1+(v/12)²) on top of
+  the car's own `steerLock`) leaves a held key at 100 km/h 0.85 g, a 91 m radius (7 m at 30 km/h, 45 m at 80, 173 m
+  at 130). Brakes give 0.62 g: 62.6 m from 100 km/h. Rapier's friction never lets go (sideslip ≤ 2°: at the cap the
+  car scrubs), so no drift is possible. Built 2026-11-29 (not yet felt by the user): Rapier keeps the springs (per-wheel
+  load, so weight moves under braking and cornering); its tyre friction is off and each tyre's force is ours: a slip
+  curve peaking at 7° and easing to 81% sliding (`tyre`), drive and brakes in one friction circle per wheel, brakes
+  like ABS by axle (by wheel, the loaded outer wheels braked hardest and straightened the car), rear-wheel drive,
+  Space (pad B) the handbrake, downforce 4.3·v² N, a lock that follows the grip (`steerLock`, shared with autodrive;
+  the keys' speed cut is gone). The centre of mass went down to 0.35 m: at the new grip the car rolled over. Now:
+  23 m from 100 km/h, a held key 1.7 g at 90 km/h, a 40 m circle 96 km/h, a 150 m circle 225 km/h on nitro (148
+  without downforce); trail braking turns the nose in, the handbrake drifts. Power oversteer needs nitro: 60 kW
+  cannot break the rears loose (a bigger engine is one constant, if wanted). Touch has no handbrake yet. Drift toned down the same day (the user: "drifting too much"): the rears grip 2% more, the
+  rear axle brakes 70% of its share, the handbrake locks 60%. Braking into a bend on part of a key: 17° of sideslip
+  → 5° (half brake 33° → 16°); a 0.3 s handbrake tap at 60 km/h 119° → 54°; nitro at the limit 71° → 65°. Rears 5%
+  grippier calmed braked turns to 2–5° and all but ended trail braking, so not that.
+  The paddock café stood on the access lane at Summit Ring: roads.ts lays the lane from the site's middle, track.ts
+  assumed it square to the circuit (26° apart there). Both now take `accessLane`; the café and bookstore stand 65 m
+  in and 30 m off the lane (`paddock`, tested clear of every road).
 - PAFE (its section above Phase 5): the whole-chain scale and the second proof done 2026-11-29: PAFE leads the old
   governor (smoother in both passes; GPU clearly in one, within noise in the other), BD-GPU −3.0% and −5.7% against
   fixed settings (−10 to −15% at the default headroom), frames on time 99.9–100%. Next: the user decides on deleting

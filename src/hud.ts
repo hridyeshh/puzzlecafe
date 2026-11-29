@@ -3,6 +3,7 @@
 const CONTROLS = [
   ['W S', 'drive'],
   ['A D', 'steer'],
+  ['Space', 'handbrake'],
   ['Shift', 'nitro'],
   ['Q', 'autodrive'],
   ['F', 'refuel at a pump'],
@@ -47,7 +48,7 @@ export function createPanel(items: PanelItem[]) {
       b.textContent = text;
       b.onclick = () => {
         act();
-        b.blur(); // else Space, the brake, would press it again
+        b.blur(); // else Space, the handbrake, would press it again
         refresh();
       };
       return b;

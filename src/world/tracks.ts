@@ -215,6 +215,32 @@ function makeCircuit(t: Track): Circuit {
 /** The circuit's index nearest fraction `f` of the layout's lap (fractions count from points[0], as the layout's do). */
 export const indexAt = (t: Track, c: Circuit, f: number) => Math.round(((((f - layoutOf(t).start) % 1) + 1) % 1) * c.x.length) % c.x.length;
 
+/**
+ * The access lane, the only way on: straight in from the ring to the circuit at the pits, along the line from the
+ * site's middle. World [x, z] of its ends, the ring's first. roads.ts lays it; track.ts opens the barriers for it.
+ */
+export function accessLane(t: Track): [[number, number], [number, number]] {
+  const c = circuit(t);
+  const pit = indexAt(t, c, layoutOf(t).pit);
+  const a = Math.atan2(c.z[pit] - t.z, c.x[pit] - t.x);
+  return [[t.x + Math.cos(a) * t.ring, t.z + Math.sin(a) * t.ring], [c.x[pit], c.z[pit]]];
+}
+
+/**
+ * The paddock's paperboxd café and bookstore, met on the way in: either side of the access lane, 65 m in from the
+ * circuit (clear of the pit building however the lane meets it) and 30 m off the lane, fronts to it (a café's terrace
+ * reaches 11 m in front). World x, z and yaw (+z local is the front).
+ */
+export function paddock(t: Track) {
+  const [[rx, rz], [px, pz]] = accessLane(t);
+  const l = Math.hypot(rx - px, rz - pz);
+  const [ux, uz] = [(rx - px) / l, (rz - pz) / l]; // out along the lane
+  return (['cafe', 'bookstore'] as const).map((kind, i) => {
+    const s = i ? -1 : 1; // which side of the lane
+    return { kind, x: px + ux * 65 - uz * s * 30, z: pz + uz * 65 + ux * s * 30, yaw: Math.atan2(uz * s, -ux * s) };
+  });
+}
+
 const RUN_UP = 90; // m before the start line where the grid (and a jump to the track) starts
 
 /** The circuit's index RUN_UP m before the start line. */

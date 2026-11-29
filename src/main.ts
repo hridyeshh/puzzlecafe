@@ -17,7 +17,7 @@ import { createPoliceView } from './police.ts';
 import { createStory } from './story.ts';
 import { createTouch } from './touch.ts';
 import { createTrackView } from './track.ts';
-import { createCar, createWorld, type Intent } from './physics.ts';
+import { createCar, createWorld, keyedSteer, type Intent } from './physics.ts';
 import { type CityModels, blockMesh, createCityView, disposeBlocks, disposeProps, loadCityModels, propMeshes, setCityLook } from './city.ts';
 import { disposeHouses, houseMesh } from './houses.ts';
 import { createGrass } from './grass.ts';
@@ -414,16 +414,16 @@ createPanel([
 ]);
 const held = (...codes: string[]) => codes.some((code) => keys.has(code));
 
-// Keys are on or off; hands on a wheel are not. The keys' steering eases in and out (~0.15 s) and asks for less lock the
-// faster the car goes (a fifth of it at 80 km/h), so a held key carves an arc the tyres can hold instead of twitching
-// the car into a slide. Autodrive, a gamepad's stick and touch steer as before.
+// Keys are on or off; hands on a wheel are not. The keys' steering eases in and out (~0.15 s); at speed the car's own lock
+// (`steerLock`, the tyres' grip) keeps a held key to a bend the tyres can hold, as it does a stick, touch and autodrive.
+// Space is the handbrake (S and ↓ brake, and reverse from a stop); a gamepad's B too.
 let keySteer = 0;
 function readIntent(dt: number): Intent {
   const keyed = (held('KeyA', 'ArrowLeft') ? 1 : 0) - (held('KeyD', 'ArrowRight') ? 1 : 0);
-  keySteer += (keyed / (1 + (car.speed() / 12) ** 2) - keySteer) * (1 - Math.exp(-dt / 0.15));
+  keySteer = keyedSteer(keySteer, keyed, dt);
   let steer = keySteer;
   let throttle = held('KeyW', 'ArrowUp') ? 1 : 0;
-  let brake = held('KeyS', 'ArrowDown', 'Space') ? 1 : 0;
+  let brake = held('KeyS', 'ArrowDown') ? 1 : 0;
   const gamepad = navigator.getGamepads().find((p) => p);
   if (gamepad) {
     const x = gamepad.axes[0] ?? 0;
@@ -434,8 +434,9 @@ function readIntent(dt: number): Intent {
   const thumbs = pad?.intent();
   if (thumbs) [steer, throttle, brake] = [steer || thumbs.steer, Math.max(throttle, thumbs.throttle), Math.max(brake, thumbs.brake)];
   const boost = held('ShiftLeft', 'ShiftRight') || !!gamepad?.buttons[0]?.pressed || !!thumbs?.boost ? 1 : 0;
-  if (steer || throttle || brake || boost) lastInput = performance.now();
-  return { steer, throttle, brake, boost };
+  const handbrake = held('Space') || !!gamepad?.buttons[1]?.pressed ? 1 : 0;
+  if (steer || throttle || brake || boost || handbrake) lastInput = performance.now();
+  return { steer, throttle, brake, boost, handbrake };
 }
 
 /** Is the car beside a pump island of a loaded petrol station? Islands sit at (±ISLAND_X, 3) in the station's frame. */

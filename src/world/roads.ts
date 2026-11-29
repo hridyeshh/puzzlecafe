@@ -4,7 +4,7 @@ import { BLOCK, type City, DAM, GHAT, plan, riverAt, themeOf, urban } from './ci
 import { COAST_C, type Fields, smoothstep } from './fields.ts';
 import { hash } from './hash.ts';
 import { GRID } from './nodes.ts';
-import { type Track, circuit, indexAt, layoutOf } from './tracks.ts';
+import { type Track, accessLane, circuit } from './tracks.ts';
 
 export const ROAD_HALF = 4; // m: two 3.5 m lanes and their edge lines (the coast road), the width distances assume
 export const HIGHWAY_HALF = 6.2; // m: the same lanes with 2.5 m shoulders
@@ -466,10 +466,8 @@ function trackRoads(f: Fields, t: Track, tees: Junction[]): Made {
   const c = circuit(t);
   piece(c.x.map((x, k): [number, number] => [x, c.z[k]]), TRACK_HALF, 0, true);
   // The lane: from the ring, straight in to the pits.
-  const pit = indexAt(t, c, layoutOf(t).pit);
-  const [px, pz] = [c.x[pit], c.z[pit]];
+  const [[rx, rz], [px, pz]] = accessLane(t);
   const a = Math.atan2(pz - t.z, px - t.x);
-  const [rx, rz] = [t.x + Math.cos(a) * t.ring, t.z + Math.sin(a) * t.ring];
   const steps = Math.max(1, Math.ceil(Math.hypot(px - rx, pz - rz) / MS));
   piece(Array.from({ length: steps + 1 }, (_, s): [number, number] => [rx + ((px - rx) * s) / steps, rz + ((pz - rz) * s) / steps]), LOCAL_HALF, 1);
   junctions.push({ x: px, z: pz, h: t.level, half: TRACK_HALF });

@@ -4,20 +4,35 @@ import { CHUNK, RES } from './world/chunk.ts';
 
 export { RAPIER };
 
-/** Steer +1 is full left. Throttle and brake run 0..1; holding brake when stopped reverses. Boost 0..1 is nitro. */
-export interface Intent { steer: number; throttle: number; brake: number; boost?: number }
+/**
+ * Steer +1 is full left. Throttle and brake run 0..1; holding brake when stopped reverses. Boost 0..1 is nitro; the
+ * handbrake (on past 0.5) brakes the rear wheels and part locks them.
+ */
+export interface Intent { steer: number; throttle: number; brake: number; boost?: number; handbrake?: number }
 
 const MASS = 1200; // kg
-const ENGINE = 6000; // N, peak tractive force
+const INERTIA = { x: 1900, y: 2100, z: 450 }; // kg·m² about the car's left, up and forward axes
+const ENGINE = 6000; // N, peak tractive force, to the rear wheels
 const POWER = 60_000; // W, caps force at speed; top speed lands near 170 km/h
 const NITRO = 5; // extra engine with the boost on: about 4 s to 230 km/h
 const REVERSE = ENGINE; // N: reverse is geared like first, so it backs up the hills the car drove down
 const REVERSE_MAX = 8; // m/s
-const BRAKE = 30; // Rapier brake: max braking impulse per wheel per step
-const COAST = 0.75; // a little brake off-throttle stands in for rolling resistance
 const DRAG = 0.45; // ½·ρ·Cd·A, N per (m/s)²
+const DOWNFORCE = 4.3; // N per (m/s)², F1-style: pressing as hard as the car weighs at ~190 km/h, so grip doubles
+const ROLLING = 0.015; // rolling resistance, of each tyre's load
 const REST = 0.35; // suspension rest length, m
 const RADIUS = 0.34; // wheel radius, m
+const WHEELBASE = 2.65; // m, front to rear axle
+const GRIP = 1.5; // tyres' peak friction
+export const PEAK = 0.12; // rad (~7°): the slip angle at which a tyre grips most
+const SHAPE = 1.4; // the slip curve's shape (Pacejka's C): past the peak, grip eases toward 81% sliding
+const SLIDE = Math.sin((SHAPE * Math.PI) / 2); // a sliding tyre's share of its grip
+const REAR_GRIP = 1.02; // the rears grip a touch more than the fronts, so the tail steps out less readily
+const REAR_BRAKE = 0.7; // the rear axle brakes at 70% of its load's share: front-biased, steadier braking into bends
+const HANDBRAKE = 0.6; // how far the handbrake locks the rears: a tap kicks the tail out, a pull drifts
+
+/** Share of its grip a tyre gives at slip angle `a`, rad: rising to 1 at PEAK, then easing off toward SLIDE. */
+export const tyre = (a: number) => Math.sin(SHAPE * Math.atan((Math.tan(Math.PI / (2 * SHAPE)) * Math.abs(a)) / PEAK));
 
 // Chassis space: +z forward, +x left, +y up. Front wheels first; they steer.
 export const HARDPOINTS = [
@@ -39,30 +54,61 @@ export function addTerrain(world: RAPIER.World, heights: Float32Array, centreX: 
 }
 
 /**
- * A collider on a tile's fixed body (walls, signs, props, trunks). Massless: Rapier's vehicle reads the ground body's own
- * mass when it works out grip, so a fixed body with mass (density 1 by default) makes the ground under it slippery.
+ * A collider on a tile's fixed body (walls, signs, props, trunks). Massless (Rapier's default density is 1): a fixed
+ * body needs no mass, and Rapier's own tyre friction, which read it, made the ground under a heavy one slippery.
  */
 export function addFixed(world: RAPIER.World, desc: RAPIER.ColliderDesc, parent?: RAPIER.RigidBody): RAPIER.Collider {
   return world.createCollider(desc.setDensity(0), parent);
 }
 
+/**
+ * Front wheels' lock at speed v, rad: enough for the tightest circle the tyres hold at that speed (downforce counted)
+ * with the fronts at their peak slip, so full lock at speed carves the bend instead of sliding; 0.55 (31°) at a crawl.
+ * Autodrive divides by it to turn an angle into steer.
+ */
+export const steerLock = (v: number, grip = GRIP) =>
+  Math.min(0.55, PEAK + (WHEELBASE * grip * (9.81 + (DOWNFORCE * v * v) / MASS)) / Math.max(v * v, 1));
+
+/** Steering keys (`keyed` -1, 0 or 1) as a wheel, eased in and out (~0.15 s); the car's lock does the rest at speed. */
+export const keyedSteer = (steer: number, keyed: number, dt: number) => steer + (keyed - steer) * (1 - Math.exp(-dt / 0.15));
+
+type Vec = { x: number; y: number; z: number };
+const dot = (a: Vec, b: Vec) => a.x * b.x + a.y * b.y + a.z * b.z;
+const cross = (a: Vec, b: Vec): Vec => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const scale = (a: Vec, k: number): Vec => ({ x: a.x * k, y: a.y * k, z: a.z * k });
+const sum = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+/** Vector v turned by unit quaternion q, or back by its inverse with `inv`. */
+function turn(q: Vec & { w: number }, v: Vec, inv = false): Vec {
+  const u = inv ? scale(q, -1) : q;
+  const t = scale(cross(u, v), 2);
+  return sum(sum(v, scale(t, q.w)), cross(u, t));
+}
+
 export type Car = ReturnType<typeof createCar>;
 
 /**
- * A car at x, y, z heading along yaw (0 faces +z); `power` scales the engine, `grip` is the tyres' friction slip.
+ * A car at x, y, z heading along yaw (0 faces +z); `power` scales the engine, `grip` is the tyres' peak friction.
+ *
+ * Rapier's raycast wheels are its springs: each wheel's load (`wheelSuspensionForce`) moves with braking, cornering and
+ * downforce. Its tyre friction is off; each tyre's force is ours: sideways from its slip angle along `tyre`, which
+ * gives way progressively past PEAK, and along the wheel from the engine (rear-wheel drive) and the brakes, all within
+ * one friction circle of grip × load. The brakes work like ABS, each wheel braked by the same share of its own grip, so
+ * braking into a bend loads the front and lightens the rear (trail braking turns the car in). The handbrake brakes the
+ * rears and part locks them into a slide; throttle at the limit uses up their grip (power oversteer).
  */
-export function createCar(world: RAPIER.World, x: number, y: number, z: number, yaw = 0, { power = 1, grip = 1.5 } = {}) {
+export function createCar(world: RAPIER.World, x: number, y: number, z: number, yaw = 0, { power = 1, grip = GRIP } = {}) {
   const body = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(x, y, z)
       .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
       .setCanSleep(false),
   );
-  // A box over the wheels, with the centre of mass pulled low so the car corners without tipping.
+  // A box over the wheels, its centre of mass pulled down to 0.35 m off the road, a race car's: at 2 g and more with
+  // downforce it corners without tipping (the box's middle, 0.47 m up, tipped at the tyres' limit).
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(0.9, 0.3, 2.1)
       .setTranslation(0, 0.05, 0)
-      .setMassProperties(MASS, { x: 0, y: -0.3, z: 0 }, { x: 1900, y: 2100, z: 450 }, { x: 0, y: 0, z: 0, w: 1 }),
+      .setMassProperties(MASS, { x: 0, y: -0.42, z: 0 }, INERTIA, { x: 0, y: 0, z: 0, w: 1 }),
     body,
   );
   const vehicle = world.createVehicleController(body);
@@ -75,9 +121,16 @@ export function createCar(world: RAPIER.World, x: number, y: number, z: number, 
     vehicle.setWheelSuspensionRelaxation(i, 2.3);
     vehicle.setWheelMaxSuspensionTravel(i, 0.3);
     vehicle.setWheelMaxSuspensionForce(i, 50_000);
-    vehicle.setWheelFrictionSlip(i, grip);
+    vehicle.setWheelFrictionSlip(i, 0); // the tyres are ours, below
+    vehicle.setWheelSideFrictionStiffness(i, 0);
   }
   let steer = 0;
+
+  /** The car's effective mass at offset r from its centre of mass, pushed along unit d: what an impulse there moves. */
+  const meff = (q: Vec & { w: number }, r: Vec, d: Vec) => {
+    const c = turn(q, cross(r, d), true);
+    return 1 / (1 / MASS + (c.x * c.x) / INERTIA.x + (c.y * c.y) / INERTIA.y + (c.z * c.z) / INERTIA.z);
+  };
 
   return {
     body,
@@ -87,28 +140,70 @@ export function createCar(world: RAPIER.World, x: number, y: number, z: number, 
     /** Apply one fixed step of driver input. Call before world.step(). */
     update(intent: Intent, dt: number) {
       const v = vehicle.currentVehicleSpeed();
-      // Less lock at speed, and the wheel turns at a finite rate so keys feel analogue.
-      const lock = 0.55 - 0.4 * Math.min(Math.abs(v) / 30, 1);
-      steer += Math.max(-2 * dt, Math.min(2 * dt, intent.steer * lock - steer));
+      // The lock follows the tyres' grip at speed, and the wheel turns at a finite rate so keys feel analogue.
+      steer += Math.max(-2 * dt, Math.min(2 * dt, intent.steer * steerLock(v, grip) - steer));
       vehicle.setWheelSteering(0, steer);
       vehicle.setWheelSteering(1, steer);
+      vehicle.updateVehicle(dt); // the springs: contacts and loads
 
-      let force = 0;
-      let brake = COAST;
-      if (intent.throttle > 0) force = intent.throttle * power * (1 + NITRO * (intent.boost ?? 0)) * Math.min(ENGINE, POWER / Math.max(v, 1));
-      else if (intent.brake > 0 && v < 1) force = v > -REVERSE_MAX ? -intent.brake * power * REVERSE : 0;
-      else if (Math.abs(v) < 1.5) brake = BRAKE; // no input and nearly stopped: hold the car, even on a slope
-      if (intent.brake > 0 && v >= 1) brake = intent.brake * BRAKE;
+      let drive = 0; // N, shared by the rear wheels
+      let brake = 0; // share of each tyre's grip
+      if (intent.throttle > 0) drive = intent.throttle * power * (1 + NITRO * (intent.boost ?? 0)) * Math.min(ENGINE, POWER / Math.max(v, 1));
+      else if (intent.brake > 0 && v < 1) drive = v > -REVERSE_MAX ? -intent.brake * power * REVERSE : 0;
+      else if (Math.abs(v) < 1.5) brake = 1; // no input and nearly stopped: hold the car, even on a slope
+      if (intent.brake > 0 && v >= 1) brake = intent.brake;
+      const locked = (intent.handbrake ?? 0) > 0.5;
+
+      const q = body.rotation();
+      const lv = body.linvel();
+      const w = body.angvel();
+      const com = body.worldCom();
+      const ahead = turn(q, { x: 0, y: 0, z: 1 });
+      const left = turn(q, { x: 1, y: 0, z: 0 });
+      const loads = [0, 1, 2, 3].map((i) => (vehicle.wheelIsInContact(i) ? (vehicle.wheelSuspensionForce(i) ?? 0) : 0));
+      const n = loads.filter((l) => l > 0).length;
       for (let i = 0; i < 4; i++) {
-        vehicle.setWheelEngineForce(i, force / 4);
-        vehicle.setWheelBrake(i, brake);
+        const load = loads[i];
+        if (!load) continue;
+        const p = vehicle.wheelContactPoint(i)!;
+        const up = vehicle.wheelContactNormal(i)!;
+        // The wheel's heading (turned by the steering, laid on the ground) and its left; the contact's velocity.
+        const a = i < 2 ? steer : 0;
+        let f = sum(scale(ahead, Math.cos(a)), scale(left, Math.sin(a)));
+        f = sum(f, scale(up, -dot(f, up)));
+        f = scale(f, 1 / Math.hypot(f.x, f.y, f.z));
+        const s = cross(up, f);
+        const r = { x: p.x - com.x, y: p.y - com.y, z: p.z - com.z };
+        const vc = sum(lv, cross(w, r));
+        const vf = dot(vc, f);
+        const vs = dot(vc, s);
+        const rear = i >= 2;
+        const most = grip * load * (rear ? REAR_GRIP : 1);
+        // A force that would stop the wheel's slip within this step, shared by the wheels down: none pushes harder, so
+        // the car holds still at a stop and slips stay calm at a crawl.
+        const stop = (d: Vec, slip: number) => (meff(q, r, d) * Math.abs(slip)) / (n * dt);
+        // Both wheels on an axle brake alike, by the axle's load (so the front does more as it loads up, the rear only
+        // REAR_BRAKE of its share); a light inner wheel gives what grip it has, as ABS would. By each wheel's own load,
+        // the outer ones would brake hardest in a bend and straighten the car. The handbrake brakes the rears fully.
+        const hand = locked && rear;
+        const braking = ((hand ? 1 : brake) * grip * (load + loads[i ^ 1]) * (rear ? REAR_BRAKE : 1)) / 2;
+        let fx = (rear && !locked ? drive / 2 : 0) - Math.sign(vf) * Math.min(braking + ROLLING * load, stop(f, vf));
+        let fy = -Math.sign(vs) * Math.min(most * tyre(Math.atan2(Math.abs(vs), Math.max(Math.abs(vf), 1))), stop(s, vs));
+        const all = Math.hypot(fx, fy);
+        if (all > most) [fx, fy] = [(fx * most) / all, (fy * most) / all];
+        if (hand) {
+          // ...and part locks them: that share of their force is a slide against the way they move.
+          const slip = Math.hypot(vf, vs) || 1;
+          const slide = Math.min(SLIDE * most, stop(scale(sum(scale(f, vf), scale(s, vs)), 1 / slip), slip));
+          fx = (HANDBRAKE * -slide * vf) / slip + (1 - HANDBRAKE) * fx;
+          fy = (HANDBRAKE * -slide * vs) / slip + (1 - HANDBRAKE) * fy;
+        }
+        body.applyImpulseAtPoint(scale(sum(scale(f, fx), scale(s, fy)), dt), p, true);
       }
 
-      const lv = body.linvel();
-      const k = -DRAG * Math.hypot(lv.x, lv.y, lv.z) * dt; // drag impulse = -DRAG·|v|·v·dt
-      body.applyImpulse({ x: lv.x * k, y: lv.y * k, z: lv.z * k }, true);
-
-      vehicle.updateVehicle(dt);
+      // Drag, and downforce pressing the car onto its tyres with the square of its speed.
+      const v2 = dot(lv, lv);
+      body.applyImpulse(sum(scale(lv, -DRAG * Math.sqrt(v2) * dt), scale(turn(q, { x: 0, y: 1, z: 0 }), -DOWNFORCE * v2 * dt)), true);
     },
   };
 }
