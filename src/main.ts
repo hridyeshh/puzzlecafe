@@ -553,6 +553,14 @@ function debugOverlay() {
   const el = document.body.appendChild(document.createElement('pre'));
   el.id = 'debug';
   const backend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
+  // The machine, for a player's screenshot when the drive lags on their computer: an integrated GPU, or SwiftShader /
+  // "Basic Render Driver" (no hardware acceleration), is the usual answer.
+  const be = renderer.backend as { device?: { adapterInfo?: { vendor: string; architecture: string; description: string } }; gl?: WebGL2RenderingContext };
+  const ai = be.device?.adapterInfo;
+  const ext = be.gl?.getExtension('WEBGL_debug_renderer_info');
+  const gpu = ai ? [ai.vendor, ai.architecture, ai.description].filter(Boolean).join(' ') : be.gl?.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : be.gl.RENDERER);
+  const memory = (navigator as { deviceMemory?: number }).deviceMemory;
+  const machine = `${gpu || 'gpu ?'}\n${navigator.hardwareConcurrency} cores  ${memory ?? '?'} GB  ${screen.width}×${screen.height} @${devicePixelRatio}  q ${tier}\n`;
   let frames = 0;
   let since = performance.now();
   let worst = 0;
@@ -577,6 +585,7 @@ function debugOverlay() {
     if (now - since < 500) return;
     const { drawCalls, triangles } = renderer.info.render;
     el.textContent =
+      machine +
       `${backend}  ${Math.round((frames * 1000) / (now - since))} fps  worst ${(worst * 1000).toFixed(1)} ms\n` +
       `draws ${drawCalls}  tris ${Math.round(triangles / 1000)}k  tiles ${tiles.count}  js ${perf.js.toFixed(1)} ms\n` +
       `${Math.round(car.speed() * 3.6)} km/h  x ${Math.round(carModel.position.x + origin.x)}  z ${Math.round(carModel.position.z + origin.z)}  seed ${SEED}  ` +
