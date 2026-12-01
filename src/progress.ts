@@ -17,6 +17,21 @@ export function dayName(d: Date): string {
   return `${d.toLocaleDateString('en-GB', { weekday: 'long' })}, ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
 }
 
+/** "YYYY-MM-DD" (a topic's day, a link's) as a local Date. */
+export const dayOf = (key: string) => new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10)));
+
+/** A setting kept in localStorage, where storage allows: kept(key) reads, kept(key, value) writes, kept(key, null)
+ * forgets. */
+export function kept(key: string, value?: string | null): string | null {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else if (value !== undefined) localStorage.setItem(key, value);
+    return localStorage.getItem(key);
+  } catch {
+    return null; // no storage: the default
+  }
+}
+
 /** The log as the backend last confirmed it (account.ts): what changed since is what the next sync sends. */
 export const SYNCED = 'puzzlecafe.synced';
 

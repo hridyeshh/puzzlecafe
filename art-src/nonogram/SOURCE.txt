@@ -1,0 +1,5 @@
+Nonogram pictures, 2026-12-02. LARGE (15×15) in src/nonogrampics.ts come from Kenney's 1-Bit Pack 1.2 (CC0; licence
+beside this file), https://kenney.nl/assets/1-bit-pack, sheet Tilesheet/monochrome-transparent_packed.png (16 px tiles,
+49 a row, kept here). Each tile was cropped to its drawing and centred; kept when 11–15 cells a side, 30–72% filled,
+at most 4 lone cells and 3 pieces, and a line solver finishes it without guessing; then picked by eye (46 of 103).
+SMALL (10×10) are our own, drawn as text in the same file, each checked by the same solver (nonogramgrid.test.ts).

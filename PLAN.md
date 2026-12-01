@@ -1022,6 +1022,40 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       CC0 pixel-icon pack (Kenney 1-Bit Pack, licence to confirm) filtered by a solver for unique solutions, plus
       about twenty of our own (cup, coupe, paperboxd book, sticky note); 10×10 weekdays, 15×15 weekends; the date
       picks from the library, nothing is generated daily.
+      [x] Killer Sudoku, Word Ladder, Nonogram and Bridges, built 2026-12-02 (the user: "start killer sudoku and
+      finish 1. Word ladder 2. monogram 3. bridges"); each lights up its card through `LOAD` in `landing.ts`, takes
+      `?date=` for a past day, and logs to `progress.ts`. Checked: `npm test` (73), tsc, oxlint, build, and in headless
+      Chrome each game opened at 1440 and 390 px and solved through the page (no console errors), the front page then
+      showing them solved. Loop, Kakuro, Solitaire and The Mini are next.
+      - Killer: `killer()` and `killerSolve()` in `sudokugrid.ts` (tested there); `sudoku.ts` plays both (`?killer`):
+        dashed cages, the sum in each cage's first cell, the selected cell's cage lit, its own level and saves. A full
+        grid is cut into cages (easy 2–3 cells, medium 2–4, hard 2–5, expert 2–6; lone cells join a neighbour);
+        where two answers still fit, a given goes where they differ (2–5 on average). The solver uses hidden singles,
+        the digits every way of making a cage's sum needs, and the rule of 45 (a row, column or box's cells outside
+        its whole cages are one more cage); a cut it can't settle in 4,000 steps is cut again. 100 days a level:
+        easy max 15 ms, medium 43, hard 246, expert 569 (p50 61).
+      - Word Ladder: `ladderwords.ts` + `words4.ts` (every four-letter word in ENABLE, public domain, for moves; our
+        own 1,217 everyday words, all in ENABLE, for the ends, the shown way and hints). Two everyday words 4 steps
+        apart on weekdays, 5 at the weekend, with no shorter way even through rare words (so par is true). Hints
+        climb one rung of a shortest way. `ladder.ts`: tiles, the changed letter lit, rails either side.
+      - Nonogram: `nonogramgrid.ts` (clues, a line solver, the day's pick) + `nonogrampics.ts`. Kenney's licence
+        confirmed CC0 (copy and sheet in `art-src/nonogram/`). Its 10×10 tiles are letters and digits, so weekdays
+        are our own 28 drawings (cup, car, book, sticky note, teapot…; the solved line names them); weekends are 46
+        Kenney 15×15 tiles picked by eye from 103 that a line solver finishes and that have few lone cells. Each list
+        plays through in a fixed shuffled order (28 weekdays ≈ 5½ weeks, 46 weekends ≈ 23 weeks before a repeat);
+        more pictures go at the end of the lists. `nonogram.ts`: drag to fill along a line, Cross mode or right click,
+        clues grey when met, the picture on mint when solved.
+      - Bridges: `bridgesgrid.ts` (9 × 9, about 18 islands grown out from one plus a few loops, kept when the solver,
+        bounds narrowing plus a join check, finds exactly one answer; median 0.2 ms). `bridges.ts` (SVG): tap the
+        water between two islands or drag from one, 0/1/2; a bridge that would cross shows the one in the way.
+      - `puzzlepage.ts`: what the three new pages share (day, bar, clock, save, log, Esc); sudoku keeps its own.
+      [x] 404 page, 2026-12-02 (the user: "a car upside down or something like that, that matches our vibe"):
+      `public/404.html` (Vercel serves it for any missing path), the front page's look over a gouache painting of a
+      car on its roof by the coast; R or "Flip back to today" flips the scene so the car lands on its wheels ("There
+      we go"), then home; links to today's puzzles; on phones the painting is a band under the words. Two candidates,
+      Figma generate_image in the Open Road file (YC8IZ74DNa0p1bF5S8p4tU, nodes 3:2 a meadow morning, 3:3 b road ends,
+      golden hour), masters in `art-src/404/`, `public/art/404-{a,b}.webp`; a is in, `?b` previews b. Waiting on the
+      user's pick, then the other file and the `?b` line go.
       [x] Logo and favicon (the user, 2026-11-28: "use mobbin mcp and our design principles and generate a logo for it
       that will also be it's favicon"), GPT Image 2.5 in the Figma file "puzzlecafe — logo"
       (https://www.figma.com/design/JlWq9e5tY9OooEfcXhcx3y); files and prompts in `art-src/logo/`. Round 1, cute
@@ -1031,7 +1065,7 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       blue, cut to `public/favicon.ico` (16/32/48) and `public/icons/icon-{180,192,512}.png` in place of the car
       photo; `index.html` links the favicon.
 
-### Phase 7: accounts, the Go backend and Topic of the day (7.1 live; 7.2 and 7.3 backends built 2026-11-29, their site pages next)
+### Phase 7: accounts, the Go backend and Topic of the day (7.1 live; 7.2 and 7.3 backends built 2026-11-29, puzzlecafe's pages and stickynotes' consent page 2026-12-02; puzzlecafe's backend deployed 2026-12-02)
 Design: `docs/superpowers/specs/2026-11-28-topic-of-the-day-design.md` (draft; the user asked to save it and build
 the games first, so it is not yet approved). In short: puzzlecafe gets its own accounts (email link or Google) and a
 Go backend built like `../Stickynotes/stickynotes-backend` (replacing "No backend" above), which saves puzzle results so
@@ -1136,12 +1170,33 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
       (puzzlecafe drops a grant on 401). Checked: both suites (TestConnections: two users, one summary, order kept,
       disconnect from either side). Not done: a puzzlecafe account deleted leaves its grant on stickynotes (useless
       without puzzlecafe's row; the user can remove it there).
-- [ ] 7.2/7.3 site work (the designs picked on the canvas: A everywhere): the topic page (reading column, phone too,
-      the expired page, the front-page strip), genre picking and settings (`?settings`, sending the browser's time
-      zone), handling `?topic=`, `?notes=`, `?stickynotes_code=`; the connect sheet; on stickynotes' site the consent
-      page `/connect/puzzlecafe?state=` (calls `…/code`, then goes to its redirect) and connected apps on the account
-      page. Needs the user first: a Gemini key for puzzlecafe, `SIGNING_KEY`, `POSTAL_ADDRESS`, the shared secret on
-      both Railway services, and deploying both backends.
+- [x] 7.2/7.3 site work on puzzlecafe, built 2026-12-02 (uncommitted, not deployed), the canvas's A pages:
+      `src/topic.ts` (the reading column, phone too; an old link's page on a 410 with today's topic; "on its way" on a
+      404 or offline; the front page's strip under today's cards, hidden until a topic loads,
+      so the site can ship before the 7.2 backend; Make notes and the connect sheet, `#connect` in `index.html`), the
+      calls in `account.ts`, routes in `landing.ts`: `?topic[=genre][&day=]`, `?notes=<token>` (the email's; its day and
+      genre are read from the token), `?stickynotes_code=&state=` (the topic waiting in `puzzlecafe.notes` gets its
+      notes once connected), `?settings` (the account dialog gains genres, the morning email and its hour, and
+      stickynotes' Disconnect). A visitor's random genre is kept for the day (`puzzlecafe.topic`); the time zone is sent
+      once per change after sign-in (`puzzlecafe.tz`). Signed out, Make notes opens sign-in and carries on after a
+      Google sign-in (an emailed link lands on the front page). The stickynotes icon is `public/art/stickynotes.png`
+      (from `../stickynotes`). Checked: tsc, oxlint, 65 tests, build; 26 headless flows against a mocked API (strip,
+      kept genre, escaping and non-https links dropped, sign-in from Make notes, 409 → sheet → consent → back → saved,
+      the email token and "already saved", 410 and 404 pages, settings) and 6 against the local backend with a seeded
+      topic (real 200/410/404/409/503; the DB took the genres, `Asia/Calcutta` and the hour).
+      The nav trimmed the same day (the user: "ai slop, we don't need that much data"): the logo, the streak and the
+      account only; the topic page the logo alone. Archive stays under Your week and in the footer.
+- [x] 7.3 on stickynotes' site, built 2026-12-02 (uncommitted, `../stickynotes/stickynotes`, its PLAN.md has the
+      details): the consent page (signed out it goes through sign-in and back, making the account if needed; Allow in
+      the accent) and Connected apps in its Settings (Disconnect). Seen working end to end against both local backends
+      with a shared secret: puzzlecafe's Connect → consent → Allow → `?stickynotes_code=` → connected → listed in
+      stickynotes' Settings → disconnected there.
+- puzzlecafe's backend (7.2/7.3, `3331dc6`) deployed by the user 2026-12-02; it crashed at start until `SIGNING_KEY`
+  was set on Railway (config refuses to run without one off localhost), then green (`/health`, `/genres`).
+  The shared secret is on both Railway services (checked equal by hash) and stickynotes' backend with connections was
+  deployed 2026-12-02. A Gemini key for puzzlecafe given 2026-12-02 (checked: lists the models, `gemini-3.5-flash-lite`
+  answers). Left, from the user: setting it on Railway, `POSTAL_ADDRESS`, and deploying stickynotes' site and
+  puzzlecafe's site (the topic pages).
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
@@ -1176,9 +1231,11 @@ decision (the chase mode's police are the one exception, and only when it is on)
   fixed settings (−10 to −15% at the default headroom), frames on time 99.9–100%. Next: the user decides on deleting
   `?pafe=off`; watts (`sudo powermetrics`); then its own repo.
 - The backend (7.1) is live, 2026-11-29: accounts by Google or emailed link, results synced, the archive. The 7.2
-  and 7.3 backends are built (not deployed); their site pages are next (Phase 7's open item).
+  and 7.3 backends are built, puzzlecafe's deployed 2026-12-02; puzzlecafe's topic pages and stickynotes' consent page
+  and connected apps built 2026-12-02 (not deployed). Phase 7 waits on the user's keys and deploys (7.3's last item).
   Then the calm games (6.5), one at a time, each lighting up its card on the front page (built 2026-11-28): Killer
-  Sudoku next, then Nonogram, Bridges, Word Ladder, Loop, Kakuro, Solitaire, The Mini. Then Topic of the day (7.2).
+  Sudoku, Nonogram, Bridges and Word Ladder done 2026-12-02; next Loop, Kakuro, Solitaire, The Mini. Then Topic of
+  the day (7.2).
   The front page's final scene art (Figma candidates) when the user wants it.
 - The look (Decisions, "The look: natural and textured"): steps 1–4 done 2026-11-28; next, step 5 (road).
   Measuring note: Chrome uncapped (`--disable-frame-rate-limit`, `?fps=max`) gave 18–135 ms for grass that costs under

@@ -1,7 +1,7 @@
 // The account (Phase 7): every call to the backend lives here. /api is the site's own origin (Vite's proxy in dev,
 // Vercel's rewrite to Railway live), so the session is a first-party HttpOnly cookie. Visitors never call: the site asks
 // only when the hint (puzzlecafe.account, set at sign-in) is there.
-import { type Log, SYNCED, changedDays, readLog, writeLog } from './progress.ts';
+import { type Log, SYNCED, changedDays, kept, readLog, writeLog } from './progress.ts';
 
 export const GOOGLE_CLIENT_ID = '1091060907261-uee3ttlqgr8b8eajuk7p19iqbgk4p67i.apps.googleusercontent.com';
 const HINT = 'puzzlecafe.account';
@@ -32,6 +32,7 @@ function forget() {
   hint(null);
   writeLog({});
   writeLog({}, SYNCED);
+  kept(TZ, null);
 }
 
 function api(method: string, path: string, body?: unknown, keepalive = false): Promise<Response> {
@@ -95,6 +96,58 @@ export function watch() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && account()) void api('POST', '/results', changes(), true).catch(() => {});
   });
+}
+
+// ---------- Topic of the day (7.2) and stickynotes (7.3). Topics are for visitors too.
+
+export type Link = { url: string; title: string; site: string };
+export type Topic = {
+  day: string; genre: string; genreName: string; title: string; lead: string; story: string[]; why: string[];
+  image?: { url: string; width: number; height: number; caption: string; credit: string; page: string };
+  readMore: Link; sources: Link[]; licence: string; minutes: number;
+};
+
+/** A day's topic (day: the reader's local day; no genre: the reader's genres in turn, or one at random), or the status:
+ * 404 not written yet, 410 the day is over everywhere, 0 offline or no topics on this backend. */
+export const topic = (day: string, genre = ''): Promise<Topic | number> =>
+  api('GET', `/topic?day=${day}${genre ? `&genre=${encodeURIComponent(genre)}` : ''}`)
+    .then((r) => (r.ok ? r.json() : r.status))
+    .catch(() => 0);
+
+/** Sends a topic to stickynotes, by the session or the morning email's token. status 200 (saved false: it was there
+ * already), 409 not connected, 410 the day is over, 401 signed out, 503 stickynotes didn't answer, 0 offline. */
+export async function makeNotes(body: { day: string; genre: string } | { token: string }): Promise<{ status: number; saved?: boolean }> {
+  const r = await api('POST', '/notes', body).catch(() => null);
+  if (r?.status === 401) hint(null);
+  if (!r?.ok) return { status: r?.status ?? 0 };
+  return { status: 200, saved: (await r.json()).saved };
+}
+
+/** stickynotes' consent page to send the browser to, or null (signed out, or stickynotes not set up). */
+export const connectURL = (): Promise<string | null> =>
+  api('GET', '/stickynotes/connect').then((r) => (r.ok ? r.json() : null)).then((o) => o?.url ?? null).catch(() => null);
+
+/** Back from stickynotes with its one-time code: true once connected. */
+export const connected = (code: string, state: string): Promise<boolean> =>
+  api('POST', '/stickynotes/connect', { code, state }).then((r) => r.ok).catch(() => false);
+
+export const disconnect = (): Promise<boolean> => api('DELETE', '/stickynotes').then((r) => r.ok).catch(() => false);
+
+export type Settings = { genres: string[]; timeZone: string; morningEmail: boolean; emailHour: number; stickynotes: boolean };
+
+/** The account's settings (GET /me), or with a change, saved and answered (PATCH /me); null if that failed. */
+export const settings = (change?: Partial<Settings>): Promise<(Me & Settings) | null> =>
+  api(change ? 'PATCH' : 'GET', '/me', change).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+export const genres = (): Promise<{ id: string; name: string }[]> =>
+  api('GET', '/genres').then((r) => (r.ok ? r.json() : [])).catch(() => []);
+
+const TZ = 'puzzlecafe.tz';
+
+/** Tells the backend this browser's time zone (a signed-in reader's day and email hour follow it), once per change. */
+export function sendTimeZone() {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (account() && kept(TZ) !== tz) void settings({ timeZone: tz }).then((me) => me && kept(TZ, tz));
 }
 
 declare const google: { accounts: { id: {

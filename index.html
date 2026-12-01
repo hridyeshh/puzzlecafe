@@ -176,12 +176,12 @@
       /* The front page (landing.ts) and the puzzles' pages: a light café look, with custom properties of its own (the
          drive's --ink is light text for the HUD). #home scrolls on its own over the page, so body stays locked for
          the drive. */
-      :is(#home, #drive, .puzzle) {
+      :is(#home, #drive, .puzzle, .reading) {
         --c-page: #f4f3ef; --c-ink: #1e1e1b; --c-soft: #56554f; --c-quiet: #7c7b75; --c-line: #e3e1da; --c-focus: #2f62d8;
         --serif: 'Instrument Serif', Georgia, serif; --sans: 'Instrument Sans', system-ui, sans-serif;
         color: var(--c-ink); font: 16px/1.5 var(--sans);
       }
-      :is(#home, #drive, .puzzle) :focus-visible { outline: 3px solid var(--c-focus); outline-offset: 3px; }
+      :is(#home, #drive, .puzzle, .reading) :focus-visible { outline: 3px solid var(--c-focus); outline-offset: 3px; }
       #home { position: fixed; inset: 0; z-index: 10; overflow-y: auto; display: flex; flex-direction: column; background: var(--c-page); visibility: hidden; }
       #home.on { visibility: visible; }
       #home a { color: inherit; }
@@ -197,7 +197,6 @@
       .hero nav { display: flex; justify-content: center; padding: max(20px, env(safe-area-inset-top)) 12px 0; }
       .pillnav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 4px; padding: 6px 6px 6px 18px; border-radius: 28px; background: #fff; box-shadow: 0 8px 24px rgb(20 40 80 / 0.18); }
       .pillnav a { display: flex; align-items: center; gap: 7px; padding: 12px 10px; font-size: 14px; text-decoration: none; }
-      .pillnav a i { width: 7px; height: 7px; border-radius: 50%; background: var(--dot); }
       .pillnav .mark { margin-right: 10px; padding-inline: 0; font: 24px/1 var(--serif); }
       .pillnav .streak { margin-left: 4px; padding: 10px 14px; border-radius: 999px; background: #fff4cc; font-size: 13px; font-weight: 600; }
       .hero-text { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: clamp(48px, 9vh, 88px) 16px 0; color: #fff; text-align: center; text-shadow: 0 1px 10px rgb(20 50 110 / 0.3); }
@@ -269,10 +268,7 @@
         :is(a.card, a.mini, button.road):hover { translate: 0 -6px; box-shadow: 0 30px 60px rgb(30 30 27 / 0.18); }
         a.card.next:hover { translate: 0 -20px; }
       }
-      @media (max-width: 480px) { /* the wordmark over one row of links; the streak shows in Your week */
-        .pillnav { padding: 6px 10px; }
-        .pillnav .mark { flex-basis: 100%; justify-content: center; margin: 0; padding: 8px 0 0; }
-        .pillnav :is(.wide, .streak) { display: none; }
+      @media (max-width: 480px) {
         .card .tile, #home.back .card .tile { height: 140px; }
         .card .tile svg { width: 88px; height: 88px; }
       }
@@ -287,10 +283,10 @@
       #drive p { margin: 6px 0 18px; color: var(--c-soft); }
       #drive fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 0; border: 0; }
       #drive legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; color: var(--c-soft); }
-      #drive label { position: relative; padding: 9px 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--c-line); font-size: 14px; cursor: pointer; }
-      #drive label:has(:checked) { background: var(--c-ink); color: #fff; box-shadow: none; }
-      #drive label:has(:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
-      #drive input { position: absolute; opacity: 0; pointer-events: none; }
+      :is(#drive, #prefs) fieldset label { position: relative; padding: 9px 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--c-line); font-size: 14px; cursor: pointer; }
+      :is(#drive, #prefs) fieldset label:has(:checked) { background: var(--c-ink); color: #fff; box-shadow: none; }
+      :is(#drive, #prefs) fieldset label:has(:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+      :is(#drive, #prefs) fieldset input { position: absolute; opacity: 0; pointer-events: none; }
       #drive .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
       #drive button { padding: 13px 22px; border: 0; border-radius: 999px; background: var(--c-ink); color: #fff; font: 600 15px var(--sans); cursor: pointer; }
       #drive button.ghost { background: none; color: var(--c-ink); box-shadow: inset 0 0 0 1px var(--c-line); }
@@ -320,7 +316,7 @@
       .puzzle .keys { margin: 0; color: var(--c-soft); font-size: 13px; }
       @media (pointer: coarse) { .puzzle .keys { display: none; } }
       @media (hover: hover) { .puzzle :is(.back, select, .tools button):hover { box-shadow: inset 0 0 0 1px var(--c-soft); } }
-      @media (prefers-reduced-motion: reduce) { :is(#home, #drive, #veil, .puzzle), :is(#home, #drive, #veil, .puzzle) * { animation: none !important; transition: none !important; } }
+      @media (prefers-reduced-motion: reduce) { :is(#home, #drive, #veil, .puzzle, .reading), :is(#home, #drive, #veil, .puzzle, .reading) * { animation: none !important; transition: none !important; } }
       @media not (any-pointer: fine) { #help { display: none !important; } } /* keyboard controls mean nothing on a phone */
       @media (max-width: 600px) {
         #hud { left: 12px; right: 12px; bottom: 12px; gap: 8px; }
@@ -379,16 +375,114 @@
       #signin .stack { display: grid; gap: 10px; }
       #signin .go { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 999px; background: var(--c-ink); color: #fff; font-weight: 600; text-decoration: none; }
       @media (max-width: 600px) {
-        #signin { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 28px 28px 0 0; max-height: calc(100% - 24px); }
+        :is(#signin, #connect) { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 28px 28px 0 0; max-height: calc(100% - 24px); }
         #signin > .band { height: 104px; }
-        #signin[open] { animation: sheet 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
+        :is(#signin, #connect)[open] { animation: sheet 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
       }
       @keyframes sheet { from { opacity: 0; transform: translateY(40px); } }
-      @media (prefers-reduced-motion: reduce) { #signin[open] { animation: none; } }
+      @media (prefers-reduced-motion: reduce) { :is(#signin, #connect)[open] { animation: none; } }
       .puzzle .days-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
       .puzzle .days-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; padding: 14px 16px; border-radius: 16px; background: #fff; box-shadow: 0 1px 0 var(--c-line); font-variant-numeric: tabular-nums; }
       .puzzle .days-list b { min-width: 56px; font-weight: 600; }
       .puzzle .days-list a, .puzzle .ask a { color: inherit; }
+      /* Topic of the day (7.2), option A on the Phase 7 canvas: the front page's strip, the reading column, an old
+         link's page, the connect sheet (7.3) and the settings in the account dialog. */
+      #topic { padding-top: 32px; }
+      .strip { display: flex; align-items: center; gap: 28px; padding: 14px 18px 14px 14px; border-radius: 26px; background: #fff; box-shadow: 0 1px 0 var(--c-line); text-decoration: none; }
+      .strip img { flex: none; width: 168px; height: 112px; border-radius: 18px; object-fit: cover; background: #1b2440; }
+      .strip .words { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .strip .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px; color: var(--c-soft); }
+      :is(.strip b, .reading .chip) { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--c-ink); }
+      :is(.strip b, .reading .chip) i { width: 7px; height: 7px; border-radius: 50%; background: var(--dot); }
+      .strip strong { font: 400 34px/1.08 var(--serif); text-wrap: balance; }
+      .strip .lead { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 15px; color: var(--c-soft); }
+      @media (hover: hover) { .strip { transition: translate 0.25s ease, box-shadow 0.25s ease; } .strip:hover { translate: 0 -4px; box-shadow: 0 24px 50px rgb(30 30 27 / 0.12); } }
+      @media (max-width: 600px) {
+        .strip { flex-wrap: wrap; gap: 14px; padding: 12px; }
+        .strip img { width: 100%; height: 160px; }
+        .strip strong { font-size: 28px; }
+        .strip .pill { display: none; }
+      }
+      .reading { position: fixed; inset: 0; z-index: 9; overflow-y: auto; display: flex; flex-direction: column; background: var(--c-page); }
+      .reading a { color: inherit; }
+      .reading .top { display: flex; justify-content: center; padding: max(24px, env(safe-area-inset-top)) 12px 0; }
+      .reading .pillnav { padding: 6px 22px; box-shadow: 0 8px 24px rgb(20 40 80 / 0.1); }
+      .reading .pillnav .mark { margin: 0; }
+      .reading .col { width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 64px 24px 0; }
+      .reading .kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; font-size: 14px; color: var(--c-soft); }
+      .reading .chip { padding: 6px 12px; border-radius: 999px; background: #fff; box-shadow: inset 0 0 0 1px var(--c-line); }
+      .reading h1 { margin: 20px 0 0; font: 400 clamp(40px, 6vw, 64px)/1.02 var(--serif); letter-spacing: -0.015em; text-wrap: balance; }
+      .reading .lead { margin: 20px 0 0; font-size: 21px; color: #3b3a36; }
+      .reading .meta { margin: 20px 0 0; font-size: 14px; color: var(--c-soft); }
+      .reading figure { margin: 36px 0 0; }
+      .reading figure img { display: block; width: 100%; height: auto; max-height: 560px; border-radius: 22px; object-fit: cover; background: #1b2440; }
+      .reading figcaption { margin-top: 10px; font-size: 13px; color: var(--c-soft); }
+      .reading article h2 { margin: 48px 0 0; font: 400 32px/1.15 var(--serif); }
+      .reading article > p { margin: 16px 0 0; font-size: 18px; line-height: 1.7; }
+      .reading article > h2 + p { margin-top: 14px; }
+      .keepit { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 48px; padding: 22px 22px 22px 26px; border-radius: 24px; background: #fff; }
+      .keepit > div:first-child { flex: 1 1 260px; }
+      .reading .keepit h2 { margin: 0; font-size: 26px; }
+      .keepit p { margin: 6px 0 0; font-size: 15px; color: var(--c-soft); }
+      .keepit .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+      :is(.keepit button, .reading .go) { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; box-sizing: border-box; padding: 0 20px; border: 0; border-radius: 999px; background: var(--c-ink); color: #fff; font: 600 15px var(--sans); text-decoration: none; cursor: pointer; }
+      .keepit button { padding-left: 8px; }
+      .keepit button img { border-radius: 50%; }
+      .keepit button:disabled { cursor: default; }
+      .reading .ghost { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; box-sizing: border-box; padding: 0 20px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--c-line); font-size: 15px; font-weight: 600; text-decoration: none; }
+      .keepit .note { flex-basis: 100%; margin: 0; color: var(--c-ink); }
+      .keepit .note:empty { display: none; }
+      .sources { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--c-line); font-size: 14px; color: var(--c-soft); }
+      .sources h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+      .sources ol { display: grid; gap: 4px; margin: 0; padding-left: 20px; }
+      .sources p { margin: 14px 0 0; }
+      .reading .table { padding-top: 56px; }
+      .reading .table h2 { margin: 0; font: 400 30px/1.1 var(--serif); }
+      .reading .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+      .reading .mini svg { border-radius: 12px; }
+      .reading footer { margin-top: auto; padding-top: 72px; }
+      .reading .gone { max-width: 560px; }
+      .gone .label { margin: 20px 0 0; font-size: 14px; color: var(--c-soft); }
+      .reading .gone h1 { margin-top: 6px; font-size: clamp(36px, 6vw, 48px); line-height: 1.05; }
+      .gone > p { margin: 14px 0 0; font-size: 17px; color: #3b3a36; }
+      .gone .today { display: flex; flex-direction: column; gap: 6px; margin-top: 28px; padding: 18px; border-radius: 22px; background: #fff; text-decoration: none; }
+      .gone .today .chip { align-self: flex-start; padding: 0; box-shadow: none; font-size: 13px; }
+      .gone .today strong { font: 400 26px/1.12 var(--serif); }
+      .gone .today .go { align-self: flex-start; margin-top: 8px; }
+      .gone .ghost { display: flex; margin-top: 12px; }
+      .gone .small { margin: 24px 0 0; font-size: 14px; color: var(--c-soft); }
+      @media (max-width: 600px) {
+        .reading .top { padding-top: max(16px, env(safe-area-inset-top)); }
+        .reading .col { padding: 36px 20px 0; }
+        .reading h1 { font-size: 42px; line-height: 1.04; }
+        .reading .lead { font-size: 19px; }
+        .reading figure { margin-inline: -20px; }
+        .reading figure img { border-radius: 0; }
+        .reading figcaption { margin-inline: 20px; }
+        .reading article h2 { margin-top: 36px; font-size: 28px; }
+        .reading article > p { font-size: 17px; }
+        .keepit, .keepit .acts { display: grid; }
+        .keepit { padding: 22px; }
+      }
+      #connect .logos { display: flex; align-items: center; justify-content: center; gap: 10px; }
+      #connect .logos img { border-radius: 16px; }
+      #connect h2 { margin-top: 22px; text-align: center; }
+      #connect h2 + p { margin: 10px 0 0; text-align: center; }
+      #connect ul { display: grid; gap: 12px; margin: 22px 0 0; padding: 0; list-style: none; font-size: 15px; }
+      #connect li { display: flex; align-items: flex-start; gap: 12px; }
+      #connect li svg { flex: none; margin-top: 2px; }
+      #connect .stack { display: grid; gap: 10px; margin-top: 26px; }
+      #connect .small { margin-top: 14px; color: var(--c-soft); text-align: center; }
+      #prefs { gap: 14px; margin: 0 0 20px; padding-top: 18px; border-top: 1px solid var(--c-line); }
+      #prefs h3 { margin: 0; font: 400 24px/1.1 'Instrument Serif', Georgia, serif; }
+      #prefs fieldset { margin: 0; padding: 0; border: 0; }
+      #prefs fieldset > div { display: flex; flex-wrap: wrap; gap: 8px; }
+      #prefs legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; color: var(--c-soft); }
+      #prefs .mail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+      #prefs .mail label { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 400; color: var(--c-ink); cursor: pointer; }
+      #prefs .mail input { width: 20px; min-height: 0; height: 20px; margin: 0; box-shadow: none; accent-color: var(--c-ink); }
+      #prefs select { min-height: 40px; padding: 0 10px; border: 0; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--c-line); font: inherit; }
+      #prefs p { margin: 0; font-size: 14px; }
       [hidden] { display: none !important; }
     </style>
   </head>
@@ -399,16 +493,13 @@
         <nav aria-label="Main">
           <span class="pillnav" id="nav">
             <a class="mark" href="/">puzzlecafe</a>
-            <a href="#today" class="wide" style="--dot: #e2762e"><i></i>Today</a>
-            <a href="#games" style="--dot: #e5b636"><i></i>Games</a>
-            <a href="#week" style="--dot: #d16ba5" id="nav-week" hidden><i></i>Archive</a>
-            <a href="#road" style="--dot: #4e9a5a"><i></i>Open Road</a>
             <button type="button" id="nav-me" hidden></button>
           </span>
         </nav>
         <div class="hero-text" id="hero-text"></div>
       </header>
       <section id="today" aria-label="Today's puzzles"><div class="wrap cards" id="today-cards"></div></section>
+      <section id="topic" aria-label="Topic of the day" hidden><div class="wrap" id="topic-strip"></div></section>
       <section id="star" aria-label="Open Road"><div class="wrap"><div id="road"></div></div></section>
       <section id="games">
         <div class="wrap">
@@ -497,6 +588,13 @@
       <div>
         <h2 id="account-title">Your account</h2>
         <p>Signed in as <strong id="account-email"></strong></p>
+        <form id="prefs" hidden>
+          <h3>Topic of the day</h3>
+          <fieldset><legend>Your genres (none: every genre in turn)</legend><div id="prefs-genres"></div></fieldset>
+          <div class="mail"><label><input type="checkbox" id="prefs-mail" />Email it to me each morning at</label>
+            <select id="prefs-hour" aria-label="Hour of the morning email"></select></div>
+          <p id="prefs-sticky" hidden>stickynotes is connected. <button type="button" class="link" id="prefs-unlink">Disconnect</button></p>
+        </form>
         <div class="acts" id="account-acts">
           <button type="button" id="account-out">Sign out</button>
           <button type="button" class="ghost" id="account-delete">Delete account</button>
@@ -510,6 +608,28 @@
         </div>
         <p class="note" id="account-note" role="status"></p>
         <p class="small"><a href="/privacy.html">What we keep</a> · <button type="button" class="link" id="account-close">Close</button></p>
+      </div>
+    </dialog>
+    <dialog id="connect" class="modal" aria-labelledby="connect-title">
+      <div>
+        <div class="logos">
+          <img src="/icons/icon-192.png" alt="puzzlecafe" width="60" height="60" />
+          <svg width="64" height="12" viewBox="0 0 64 12" aria-hidden="true"><g fill="#c9c6bd"><circle cx="6" cy="6" r="2.5" /><circle cx="19" cy="6" r="2.5" /><circle cx="32" cy="6" r="2.5" /><circle cx="45" cy="6" r="2.5" /><circle cx="58" cy="6" r="2.5" /></g></svg>
+          <img src="/art/stickynotes.png" alt="stickynotes" width="60" height="60" />
+        </div>
+        <h2 id="connect-title">Keep this in stickynotes</h2>
+        <p>Connect once. After that, Make notes saves in one tap.</p>
+        <ul>
+          <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#23633a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>Today's topic, turned into short notes</li>
+          <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#23633a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>All in one notebook: Fun fact · Topic of the day</li>
+          <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#23633a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>You sign in on stickynotes; puzzlecafe never sees that password</li>
+        </ul>
+        <div class="stack">
+          <button type="button" id="connect-go">Connect stickynotes</button>
+          <button type="button" class="ghost" id="connect-no">Not now</button>
+        </div>
+        <p class="note" role="status"></p>
+        <p class="small">No stickynotes account? You'll make one on the way. Disconnect any time in Your account.</p>
       </div>
     </dialog>
     <div id="veil" role="status">

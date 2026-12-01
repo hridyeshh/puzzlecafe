@@ -3,29 +3,23 @@
 // browser has played (progress.ts) decides the greeting, each card's state, the streak and the week.
 // ?play goes straight to the drive (the map's travel links reload into it); ?<game> straight to that game; ?archive
 // to every past day (signed in); ?signin opens the sign-in dialog, ?signin=<token> redeems an emailed link.
-import { type Me, account, deleteAccount, emailLink, showGoogle, signOut, sync, verifyLink, watch } from './account.ts';
-import { type Entry, type Log, dayKey, dayName, readLog, solvedOn, streak } from './progress.ts';
+import { type Me, account, connected, deleteAccount, disconnect, emailLink, genres, sendTimeZone, settings, showGoogle, signOut, sync, verifyLink, watch } from './account.ts';
+import { type Entry, type Log, dayKey, dayName, kept, readLog, solvedOn, streak } from './progress.ts';
 import { LEVELS, type Level } from './sudokugrid.ts';
+import { PENDING, type Then, esc, showTopic, strip, today } from './topic.ts';
 
 const params = new URLSearchParams(location.search);
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const home = $('home');
 const dialog = $('drive') as HTMLDialogElement;
 
-/** A setting kept in localStorage, where storage allows. */
-function kept(key: string, value?: string | null): string | null {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else if (value !== undefined) localStorage.setItem(key, value);
-    return localStorage.getItem(key);
-  } catch {
-    return null; // no storage: the default
-  }
-}
-
 // Each game's module, which takes the page's URL. A game without one is "Soon" on the page.
 const LOAD: Record<string, () => Promise<{ start(params: URLSearchParams): void }>> = {
   sudoku: () => import('./sudoku.ts'),
+  killer: () => import('./sudoku.ts'), // the same board; ?killer makes it the killer one
+  nonogram: () => import('./nonogram.ts'),
+  bridges: () => import('./bridges.ts'),
+  ladder: () => import('./ladder.ts'),
 };
 
 interface Game { id: string; title: string; line: string; tile: string; icon: string; today?: true }
@@ -66,8 +60,6 @@ const PLACES: Record<string, string> = {
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const WORDS = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 type State = 'new' | 'started' | 'solved' | 'soon';
-
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function showPage(log = readLog()) {
   const now = new Date(), day = dayKey(now), back = Object.keys(log).length > 0, name = account()?.name.split(' ')[0];
@@ -133,7 +125,6 @@ function showWeek(log: Log, now: Date) {
     const name = today ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short' });
     return `<a class="${today ? 'now' : n ? '' : 'none'}" href="?sudoku${today ? '' : `&date=${key}`}" aria-label="${dayName(d)}: ${n ? `${n} solved` : 'nothing solved'}. Play its sudoku"><i aria-hidden="true">${n || ''}</i><span aria-hidden="true">${name}</span></a>`;
   }).join('');
-  $('nav-week').hidden = false;
   $('nav').querySelector('.streak')?.remove();
   if (days) $('nav-me').insertAdjacentHTML('beforebegin', `<span class="streak">${days}-day streak</span>`);
 }
@@ -192,8 +183,6 @@ function showAccount(back: boolean) {
   if (me) b.setAttribute('aria-label', 'Account');
   else b.removeAttribute('aria-label');
   b.hidden = false;
-  $('nav-week').setAttribute('href', me ? '?archive' : '#week');
-  if (me) $('nav-week').hidden = false;
   $('week-all').hidden = !me;
   $('keep').hidden = !!me || !back;
 }
@@ -208,12 +197,16 @@ function openSignin(note = '') {
   });
 }
 
-/** After any sign-in: upload this browser's log, then re-render from the merged answer (not storage, which can be
- * blocked), in place. */
+/** What a sign-in goes on to: on the front page, refresh; on a topic page, what the reader was doing. */
+let afterSignin = refresh;
+
+/** After any sign-in: the time zone, then (on the front page) upload this browser's log and re-render from the merged
+ * answer (not storage, which can be blocked), in place. */
 async function signedIn(me: Me | null, failed: string) {
   if (!me) return openSignin(failed);
   signin.close();
-  await refresh();
+  sendTimeZone();
+  await afterSignin();
 }
 
 async function refresh() {
@@ -260,13 +253,34 @@ $('signin-resend').addEventListener('click', (e) => void sendLink(sentTo, e.curr
 $('signin-again').addEventListener('click', () => openSignin());
 $('signin-close').addEventListener('click', () => signin.close());
 $('keep-signin').addEventListener('click', () => openSignin());
-$('nav-me').addEventListener('click', () => {
-  if (!account()) return openSignin();
+$('nav-me').addEventListener('click', () => (account() ? openAccount() : openSignin()));
+
+/** The account dialog; with topics on the backend (7.2), the topic's genres, the morning email and stickynotes too. */
+async function openAccount() {
   $('account-email').textContent = account()!.email;
   $('account-acts').hidden = false;
   $('account-confirm').hidden = true;
   $('account-note').textContent = '';
-  acct.showModal();
+  if (!acct.open) acct.showModal();
+  const [me, list] = await Promise.all([settings(), genres()]);
+  if (!me?.genres || !list.length) return; // signed out meanwhile, or a backend without topics yet
+  $('prefs-genres').innerHTML = list.map((g) => `<label><input type="checkbox" name="genre" value="${esc(g.id)}"${me.genres.includes(g.id) ? ' checked' : ''} />${esc(g.name)}</label>`).join('');
+  ($('prefs-mail') as HTMLInputElement).checked = me.morningEmail;
+  const hour = $('prefs-hour') as HTMLSelectElement;
+  hour.innerHTML ||= Array.from({ length: 24 }, (_, h) => `<option value="${h}">${String(h).padStart(2, '0')}:00</option>`).join('');
+  hour.value = String(me.emailHour);
+  $('prefs-sticky').hidden = !me.stickynotes;
+  $('prefs').hidden = false;
+}
+$('prefs').addEventListener('change', async () => {
+  const picked = [...$('prefs').querySelectorAll<HTMLInputElement>('[name=genre]:checked')].map((i) => i.value);
+  const me = await settings({ genres: picked, morningEmail: ($('prefs-mail') as HTMLInputElement).checked, emailHour: Number(($('prefs-hour') as HTMLSelectElement).value) });
+  $('account-note').textContent = me ? 'Saved.' : "That didn't save. Try again in a minute.";
+});
+$('prefs-unlink').addEventListener('click', async () => {
+  const ok = await disconnect();
+  $('prefs-sticky').hidden = ok;
+  $('account-note').textContent = ok ? 'stickynotes is disconnected.' : "That didn't work. Try again in a minute.";
 });
 $('account-out').addEventListener('click', async () => {
   await signOut();
@@ -326,12 +340,30 @@ function showArchive() {
 
 // ---------- which way in
 
-const route = params.has('play') ? 'play' : params.has('archive') ? 'archive' : Object.keys(LOAD).find((id) => params.has(id));
+const route = params.has('play') ? 'play' : params.has('archive') ? 'archive'
+  : ['topic', 'notes', 'stickynotes_code'].some((k) => params.has(k)) ? 'topic' : Object.keys(LOAD).find((id) => params.has(id));
 if (route === 'play') {
   void drive(null);
 } else if (route === 'archive') {
   showArchive();
   home.remove();
+} else if (route === 'topic') {
+  home.remove();
+  let genre = params.get('topic') ?? '', day = params.get('day') ?? '';
+  const token = params.get('notes'), code = params.get('stickynotes_code'), then: Then = {};
+  if (token) [, , day = '', genre = ''] = token.split('.'); // n.<user>.<day>.<genre>.<until>.<mac>: Make notes in the email
+  if (token) then.token = token;
+  if (code !== null) { // back from stickynotes' consent page: the topic waiting for its notes
+    [day = '', genre = ''] = (kept(PENDING) ?? '').split(' ');
+    kept(PENDING, null);
+    if (await connected(code, params.get('state') ?? '')) then.notes = true;
+    else then.note = "stickynotes didn't connect. Press Make notes to try again.";
+  }
+  if (token || code !== null) history.replaceState(null, '', day ? `?topic=${encodeURIComponent(genre)}&day=${day}` : '?topic');
+  void showTopic(genre, day, (note, done) => {
+    afterSignin = async () => done();
+    openSignin(note);
+  }, then);
 } else if (route) {
   const { start } = await LOAD[route]();
   start(params);
@@ -352,4 +384,18 @@ if (route === 'play') {
   } else if (account()) {
     void refresh();
   }
+  if (params.has('settings')) { // the morning email's "change these emails"
+    history.replaceState(null, '', location.pathname);
+    if (account()) void openAccount();
+    else {
+      afterSignin = async () => { await refresh(); await openAccount(); };
+      openSignin('Sign in to change your topic and emails.');
+    }
+  }
+  void today().then((t) => { // today's topic, once there is one: the strip under the cards
+    if (typeof t === 'number') return;
+    $('topic-strip').innerHTML = strip(t);
+    $('topic').hidden = false;
+  });
 }
+sendTimeZone();

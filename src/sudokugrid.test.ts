@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LEVELS, type Level, dailySeed, generate, peers, solve } from './sudokugrid.ts';
+import { CAGES, LEVELS, type Level, dailySeed, generate, killer, killerSolve, peers, solve } from './sudokugrid.ts';
 
 const valid = (g: number[]) => g.every((n, i) => n >= 1 && n <= 9 && peers(i).every((j) => g[j] !== n));
 
@@ -33,4 +33,26 @@ test('a grid with a clash has no solution', () => {
   g[0] = 5;
   g[1] = 5;
   assert.equal(solve(g, 2), 0);
+});
+
+test('killer: cages cover the grid once, add up, repeat no number, and leave exactly one solution', () => {
+  for (const level of Object.keys(CAGES) as Level[]) {
+    for (const seed of [1, 2, 3]) {
+      const { cages, puzzle, solution } = killer(seed, level);
+      assert.ok(valid(solution));
+      assert.deepEqual(cages.flatMap((c) => c.cells).sort((a, b) => a - b), [...Array(81).keys()], 'every cell in one cage');
+      for (const c of cages) {
+        assert.equal(c.cells.reduce((s, i) => s + solution[i], 0), c.sum);
+        assert.equal(new Set(c.cells.map((i) => solution[i])).size, c.cells.length, 'no number twice in a cage');
+        assert.ok(c.cells.length <= CAGES[level][1] + 1);
+        // one piece: every cell reaches the first through neighbours in the cage
+        const seen = new Set([c.cells[0]]);
+        for (const i of seen) for (const j of c.cells) if (Math.abs(i - j) === 9 || (Math.abs(i - j) === 1 && Math.floor(i / 9) === Math.floor(j / 9))) seen.add(j);
+        assert.equal(seen.size, c.cells.length, `${level} ${seed}: a cage in two pieces`);
+      }
+      assert.ok(puzzle.every((n, i) => n === 0 || n === solution[i]));
+      assert.deepEqual(killerSolve(cages, puzzle), [solution]);
+    }
+  }
+  assert.deepEqual(killer(7, 'hard'), killer(7, 'hard'));
 });
