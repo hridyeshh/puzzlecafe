@@ -2,6 +2,7 @@
 // ?killer plays the killer one: cages with sums, few or no givens. Today's puzzle, the same for everyone on a date and
 // level; a past day's (?sudoku&date=YYYY-MM-DD); or a random one (?sudoku=random). Pencil notes, mistakes shown or not, undo; progress kept per puzzle in localStorage, and each
 // daily's summary in the page's log (progress.ts).
+import { helping, howTo } from './howto.ts';
 import { dayKey, dayName, readLog, record } from './progress.ts';
 import { type Cage, type Level, LEVELS, dailySeed, generate, killer, peers } from './sudokugrid.ts';
 
@@ -98,6 +99,7 @@ export function start(params: URLSearchParams) {
     <p class="keys">1–9 fill · N notes · arrows move · Backspace clear · Z undo · Esc back to today</p>
   </div>`;
   document.body.append(root);
+  howTo(id, root.querySelector('.bar')!);
   const board = root.querySelector('.board') as HTMLElement;
   const buttons = Array.from({ length: 81 }, (_, i) => {
     const b = document.createElement('button');
@@ -212,11 +214,11 @@ export function start(params: URLSearchParams) {
     else if (e.key.toLowerCase() === 'z') back();
     else if (e.key === 'Escape') leave();
   });
-  // The clock runs while the page is in view and the puzzle is unsolved.
+  // The clock runs while the page is in view, the puzzle unsolved and how to play closed.
   let last = performance.now();
   setInterval(() => {
     const now = performance.now();
-    if (!done && !document.hidden) seconds += (now - last) / 1000;
+    if (!done && !document.hidden && !helping()) seconds += (now - last) / 1000;
     last = now;
     showTime();
     if (!done) save();

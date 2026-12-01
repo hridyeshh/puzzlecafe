@@ -6,7 +6,7 @@
 import { type Me, account, connected, deleteAccount, disconnect, emailLink, genres, sendTimeZone, settings, showGoogle, signOut, sync, verifyLink, watch } from './account.ts';
 import { type Entry, type Log, dayKey, dayName, kept, readLog, solvedOn, streak } from './progress.ts';
 import { LEVELS, type Level } from './sudokugrid.ts';
-import { PENDING, type Then, esc, showTopic, strip, today } from './topic.ts';
+import { GEAR, NO_CONSENT, PENDING, type Then, consent, esc, showTopic, strip, today } from './topic.ts';
 
 const params = new URLSearchParams(location.search);
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -32,12 +32,12 @@ const GAMES: Game[] = [
     icon: px('<rect x="1" y="1" width="13" height="13" fill="#fff"/><path d="M1 1h13v1H1zM1 13h13v1H1zM1 1h1v13H1zM13 1h1v13h-1zM5 1h1v13H5zM9 1h1v13H9zM1 5h13v1H1zM1 9h13v1H1z" fill="#1e1e1b"/><path d="M3 3h1v1H3zM11 11h1v1h-1z" fill="#2f62d8"/><path d="M7 7h1v1H7z" fill="#1e1e1b"/>') },
   { id: 'killer', title: 'Killer Sudoku', line: 'Cages that add up', tile: '#fbebc0', today: true,
     icon: px('<rect x="1" y="1" width="13" height="13" fill="#fff"/><path d="M1 1h13v1H1zM1 13h13v1H1zM1 1h1v13H1zM13 1h1v13h-1z" fill="#1e1e1b"/><path d="M5 1h1v13H5zM9 1h1v13H9zM1 5h13v1H1zM1 9h13v1H1z" fill="#c9c4b8"/><path d="M2 2h7v1H2zM2 2h1v3H2zM2 4h7v1H2zM8 2h1v3H8zM10 6h3v1h-3zM10 6h1v7h-1zM12 6h1v7h-1zM10 12h3v1h-3z" fill="#c2410c"/>') },
-  { id: 'nonogram', title: 'Nonogram', line: '10×10 · a picture appears', tile: '#d8eedc', today: true,
-    icon: px('<path d="M4 6h6v5H4zM10 7h2v1h-2zM11 7h1v3h-1zM10 9h2v1h-2zM3 11h8v1H3zM6 3h1v2H6zM8 2h1v2H8z" fill="#1e1e1b"/>') },
+  { id: 'ladder', title: 'Word Ladder', line: 'One letter at a time', tile: '#e8defa', today: true,
+    icon: px('<path d="M2 2h11v3H2zM2 6h11v3H2zM2 10h11v3H2z" fill="#1e1e1b"/><path d="M3 3h9v1H3zM3 7h9v1H3z" fill="#fff"/>') },
   { id: 'bridges', title: 'Bridges', line: 'Join every island', tile: '#e3ecf6',
     icon: px('<path d="M5 3h5v1H5zM3 5h1v5H3zM11 5h1v5h-1zM5 11h5v1H5z" fill="#56554f"/><path d="M2 2h3v3H2zM10 2h3v3h-3zM2 10h3v3H2zM10 10h3v3h-3z" fill="#1e1e1b"/>') },
-  { id: 'ladder', title: 'Word Ladder', line: 'One letter at a time', tile: '#e8defa',
-    icon: px('<path d="M2 2h11v3H2zM2 6h11v3H2zM2 10h11v3H2z" fill="#1e1e1b"/><path d="M3 3h9v1H3zM3 7h9v1H3z" fill="#fff"/>') },
+  { id: 'nonogram', title: 'Nonogram', line: '10×10 · a picture appears', tile: '#d8eedc',
+    icon: px('<path d="M4 6h6v5H4zM10 7h2v1h-2zM11 7h1v3h-1zM10 9h2v1h-2zM3 11h8v1H3zM6 3h1v2H6zM8 2h1v2H8z" fill="#1e1e1b"/>') },
   { id: 'loop', title: 'Loop', line: 'One line, no ends', tile: '#fde2d6',
     icon: px('<path d="M3 3h9v1H3zM11 3h1v5h-1zM7 7h5v1H7zM7 7h1v5H7zM3 11h5v1H3zM3 3h1v9H3z" fill="#1e1e1b"/>') },
   { id: 'kakuro', title: 'Kakuro', line: 'A crossword of sums', tile: '#f0e6d2',
@@ -175,12 +175,13 @@ async function drive(search: string | null) {
 
 const signin = $('signin') as HTMLDialogElement, acct = $('account') as HTMLDialogElement;
 
-/** The nav's Sign in pill or the account's initial; signed in, the archive links; returning signed out, the keep panel. */
+/** The nav's Sign in pill or, signed in, its Settings gear; signed in, the archive links; returning signed out, the keep
+ * panel. */
 function showAccount(back: boolean) {
   const me = account(), b = $('nav-me');
-  b.textContent = me ? me.email[0].toUpperCase() : 'Sign in';
+  b.innerHTML = me ? GEAR : 'Sign in';
   b.className = me ? 'me' : 'signin';
-  if (me) b.setAttribute('aria-label', 'Account');
+  if (me) b.setAttribute('aria-label', 'Settings');
   else b.removeAttribute('aria-label');
   b.hidden = false;
   $('week-all').hidden = !me;
@@ -255,7 +256,8 @@ $('signin-close').addEventListener('click', () => signin.close());
 $('keep-signin').addEventListener('click', () => openSignin());
 $('nav-me').addEventListener('click', () => (account() ? openAccount() : openSignin()));
 
-/** The account dialog; with topics on the backend (7.2), the topic's genres, the morning email and stickynotes too. */
+/** Settings (the account dialog); with topics on the backend (7.2), the topic's genres, the morning email and
+ * stickynotes too. */
 async function openAccount() {
   $('account-email').textContent = account()!.email;
   $('account-acts').hidden = false;
@@ -270,6 +272,7 @@ async function openAccount() {
   hour.innerHTML ||= Array.from({ length: 24 }, (_, h) => `<option value="${h}">${String(h).padStart(2, '0')}:00</option>`).join('');
   hour.value = String(me.emailHour);
   $('prefs-sticky').hidden = !me.stickynotes;
+  $('prefs-nosticky').hidden = me.stickynotes;
   $('prefs').hidden = false;
 }
 $('prefs').addEventListener('change', async () => {
@@ -280,7 +283,15 @@ $('prefs').addEventListener('change', async () => {
 $('prefs-unlink').addEventListener('click', async () => {
   const ok = await disconnect();
   $('prefs-sticky').hidden = ok;
+  $('prefs-nosticky').hidden = !ok;
   $('account-note').textContent = ok ? 'stickynotes is disconnected.' : "That didn't work. Try again in a minute.";
+});
+$('prefs-link').addEventListener('click', async (e) => {
+  const go = e.currentTarget as HTMLButtonElement;
+  go.disabled = true;
+  const ok = await consent(null); // inside the click: the new tab opens before the await
+  go.disabled = false;
+  $('account-note').textContent = ok ? 'Finish connecting in the new tab.' : NO_CONSENT;
 });
 $('account-out').addEventListener('click', async () => {
   await signOut();
@@ -341,7 +352,8 @@ function showArchive() {
 // ---------- which way in
 
 const route = params.has('play') ? 'play' : params.has('archive') ? 'archive'
-  : ['topic', 'notes', 'stickynotes_code'].some((k) => params.has(k)) ? 'topic' : Object.keys(LOAD).find((id) => params.has(id));
+  : params.has('topic') || params.has('notes') || (params.has('stickynotes_code') && kept(PENDING)) ? 'topic'
+  : Object.keys(LOAD).find((id) => params.has(id));
 if (route === 'play') {
   void drive(null);
 } else if (route === 'archive') {
@@ -364,6 +376,7 @@ if (route === 'play') {
     afterSignin = async () => done();
     openSignin(note);
   }, then);
+  document.querySelector('.reading #nav-me')?.addEventListener('click', () => void openAccount()); // showTopic's nav
 } else if (route) {
   const { start } = await LOAD[route]();
   start(params);
@@ -397,5 +410,14 @@ if (route === 'play') {
     $('topic-strip').innerHTML = strip(t);
     $('topic').hidden = false;
   });
+  const code = params.get('stickynotes_code');
+  if (code !== null) { // back from stickynotes' consent page, connected from Settings (no topic waiting)
+    history.replaceState(null, '', location.pathname);
+    const ok = await connected(code, params.get('state') ?? '');
+    if (account()) {
+      await openAccount();
+      $('account-note').textContent = ok ? 'stickynotes is connected.' : "stickynotes didn't connect. Try again.";
+    }
+  }
 }
 sendTimeZone();

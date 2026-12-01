@@ -1,7 +1,9 @@
 // What the daily puzzles after sudoku share (ladder.ts, nonogram.ts, bridges.ts): the day played (today, or a past one
 // from ?date=YYYY-MM-DD, never a day to come), the page's bar, title and end line in the `.puzzle` look of index.html,
-// the clock (it runs while the page is seen and the puzzle unsolved), the save in localStorage, the day's summary in
+// the clock (it runs while the page is seen, the puzzle unsolved and how to play closed), the ? and how to play
+// (howto.ts), the save in localStorage, the day's summary in
 // the page's log (progress.ts), and Esc back to today.
+import { helping, howTo } from './howto.ts';
 import { dayKey, dayName, kept, readLog, record } from './progress.ts';
 
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -36,6 +38,7 @@ export function puzzlePage<T>(o: { id: string; title: string; params: URLSearchP
     <p class="keys">${o.keys}</p>
   </div>`;
   document.body.append(root);
+  howTo(o.id, root.querySelector('.bar')!);
   const clockOut = root.querySelector('.clock') as HTMLElement, wonOut = root.querySelector('.won') as HTMLElement;
   let saved: Page<T>['saved'] = null, last: { data: T; started: boolean } | null = null;
   try {
@@ -62,7 +65,7 @@ export function puzzlePage<T>(o: { id: string; title: string; params: URLSearchP
   clockOut.textContent = clock(page.seconds);
   setInterval(() => {
     const now = performance.now();
-    if (!page.done && !document.hidden) page.seconds += (now - tick) / 1000;
+    if (!page.done && !document.hidden && !helping()) page.seconds += (now - tick) / 1000;
     tick = now;
     clockOut.textContent = clock(page.seconds);
     if (!page.done && last) page.save(last.data, last.started);

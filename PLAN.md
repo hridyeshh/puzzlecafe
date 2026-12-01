@@ -1048,6 +1048,10 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       - Bridges: `bridgesgrid.ts` (9 × 9, about 18 islands grown out from one plus a few loops, kept when the solver,
         bounds narrowing plus a join check, finds exactly one answer; median 0.2 ms). `bridges.ts` (SVG): tap the
         water between two islands or drag from one, 0/1/2; a bridge that would cross shows the one in the way.
+      - 2026-12-02 (the user): Word Ladder joins today's three in Nonogram's place (Nonogram to the shelf). How to
+        play (`howto.ts`): the first time a game opens in a browser (`puzzlecafe.howto.<game>`), its rules in two or
+        three small pictures drawn in the boards' look, then again from a ? at the bar's right; the clock waits and the
+        game's keys stay behind it while it is open. All five games; Open Road keeps its own help.
       - `puzzlepage.ts`: what the three new pages share (day, bar, clock, save, log, Esc); sudoku keeps its own.
       [x] 404 page, 2026-12-02 (the user: "a car upside down or something like that, that matches our vibe"):
       `public/404.html` (Vercel serves it for any missing path), the front page's look over a gouache painting of a
@@ -1184,6 +1188,23 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
       kept genre, escaping and non-https links dropped, sign-in from Make notes, 409 → sheet → consent → back → saved,
       the email token and "already saved", 410 and 404 pages, settings) and 6 against the local backend with a seeded
       topic (real 200/410/404/409/503; the DB took the genres, `Asia/Calcutta` and the hour).
+      2026-12-02: Connect opens stickynotes' consent page in a new tab (opened inside the click, so popup blockers let
+      it through; blocked, the same tab goes); that tab comes back to `?stickynotes_code=` and makes the notes. With no
+      consent link (a local backend has no `STICKYNOTES_CLIENT_SECRET`) the sheet says so instead of sending the reader
+      to stickynotes' sign-in with no way back. The round trip only completes on the live site: stickynotes always
+      returns to `PUZZLECAFE_SITE_URL` (www.puzzlecafe.in).
+      2026-12-02: Settings. Signed in, the nav's button is a gear (front page and the topic page) opening the account
+      dialog, now titled Settings: genres, morning email, stickynotes Connect or Disconnect, sign out, delete. Connect
+      from Settings opens the consent page in a new tab (`consent()` in `topic.ts`, shared with the sheet); back with no
+      topic waiting, the front page opens Settings with "stickynotes is connected". Checked headless against a mocked
+      API: gear, genres saved, connect tab, the return, disconnect, the topic page's gear, signed out (no gear).
+      2026-12-02 (the user: niche topics, music, films, old art, museums, sports, tech, finance): 13 genres in
+      `puzzlecafe-backend/internal/topics/topics.go` (the database allows 16). New: Film and TV, Music, Museums,
+      Sports, Money and business, Video games, Food and drink; Technology and Art now come from Wikipedia's good-article
+      lists (niche, long, well sourced) instead of vital articles. Each new genre has an angle the writer is told
+      (film: how it was made; museums: how the museum works…). News left out: a topic comes from one Wikipedia article
+      and is checked against it, and breaking news isn't settled there. Built and vetted; DB tests not run (Docker
+      was off); not deployed. History, Science, Nature still use the broad vital-articles lists.
       The nav trimmed the same day (the user: "ai slop, we don't need that much data"): the logo, the streak and the
       account only; the topic page the logo alone. Archive stays under Your week and in the footer.
 - [x] 7.3 on stickynotes' site, built 2026-12-02 (uncommitted, `../stickynotes/stickynotes`, its PLAN.md has the

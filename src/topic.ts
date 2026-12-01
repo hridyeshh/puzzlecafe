@@ -9,7 +9,10 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 const safe = (url: string) => (url.startsWith('https://') ? esc(url) : '#');
 const out = (url: string, text: string) => `<a href="${safe(url)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 
-const DOT: Record<string, string> = { history: '#c2410c', space: '#3f7fdb', science: '#7c5cd6', nature: '#4e9a5a', technology: '#2a9d8f', art: '#d16ba5' };
+const DOT: Record<string, string> = {
+  history: '#c2410c', space: '#3f7fdb', science: '#7c5cd6', nature: '#4e9a5a', technology: '#2a9d8f', art: '#d16ba5',
+  film: '#8a5a44', music: '#c2185b', museums: '#6b7280', sports: '#e2762e', finance: '#b8860b', games: '#4f46e5', food: '#65a30d',
+};
 const dot = (genre: string) => DOT[genre] ?? '#3f7fdb';
 const VISITOR = 'puzzlecafe.topic'; // a visitor's topic for the day, "YYYY-MM-DD genre", so a reload shows the same one
 export const PENDING = 'puzzlecafe.notes'; // "YYYY-MM-DD genre" while the reader is away connecting stickynotes
@@ -32,7 +35,10 @@ export function strip(t: Topic): string {
     <strong>${esc(t.title)}</strong><span class="lead">${esc(t.lead)}</span></span><span class="pill">Read</span></a>`;
 }
 
-const NAV = '<nav class="top" aria-label="Main"><span class="pillnav"><a class="mark" href="/">puzzlecafe</a></span></nav>';
+/** The nav's Settings button (signed in): a gear in the line icons' style. */
+export const GEAR = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1e1e1b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>';
+const nav = () => `<nav class="top" aria-label="Main"><span class="pillnav"><a class="mark" href="/">puzzlecafe</a>${account()
+  ? `<button type="button" id="nav-me" class="me" aria-label="Settings">${GEAR}</button>` : ''}</span></nav>`;
 const FOOT = `<footer><p class="credits">puzzlecafe · a <a href="https://thefaber.in" target="_blank" rel="noopener">thefaber</a> production ·
   <a href="/privacy.html">What we keep</a></p><div class="grass" aria-hidden="true"><img class="scene px" src="/art/scene.svg" alt="" /></div></footer>`;
 const SUDOKU = '<svg viewBox="-5 -5 34 34" fill="none" stroke="#1e1e1b" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>';
@@ -52,7 +58,7 @@ export interface Then {
 export async function showTopic(genre: string, day: string, signin: (note: string, done: () => void) => void, then: Then = {}) {
   const page = document.createElement('main');
   page.className = 'reading';
-  page.innerHTML = NAV;
+  page.innerHTML = nav();
   document.body.append(page);
   const t = genre || day ? await topic(day || dayKey(new Date()), genre) : await today();
   if (typeof t === 'number') return showGone(page, t === 410 ? day : '');
@@ -107,6 +113,30 @@ export async function showTopic(genre: string, day: string, signin: (note: strin
   if (then.token || then.notes) void save(then.token);
 }
 
+export const NO_CONSENT = "Connecting to stickynotes isn't set up here yet.";
+
+/** stickynotes' consent page in a new tab; call it inside a click, since the tab opens before the await (a popup
+ * blocker refuses one opened after it); blocked, this tab goes. The consent page sends the browser back to
+ * ?stickynotes_code=… (landing.ts): with pending ("YYYY-MM-DD genre", kept in localStorage, which tabs share) that
+ * topic gets its notes, without it Settings opens. false: no consent link (a local backend has no
+ * STICKYNOTES_CLIENT_SECRET, and stickynotes only ever sends readers back to the live site). */
+export async function consent(pending: string | null): Promise<boolean> {
+  const tab = window.open('', '_blank');
+  const url = await connectURL();
+  if (!url || !url.startsWith('https://')) {
+    tab?.close();
+    return false;
+  }
+  kept(PENDING, pending);
+  if (tab) {
+    tab.opener = null;
+    tab.location.href = url;
+  } else {
+    location.assign(url); // popups blocked
+  }
+  return true;
+}
+
 /** The connect sheet (ConnectA on the canvas): on to stickynotes' consent page, which sends the browser back to
  * ?stickynotes_code=… (landing.ts), where the topic waiting in PENDING gets its notes. */
 function ask(t: Topic) {
@@ -116,13 +146,14 @@ function ask(t: Topic) {
   (sheet.querySelector('#connect-go') as HTMLButtonElement).onclick = async (e) => {
     const go = e.currentTarget as HTMLButtonElement;
     go.disabled = true;
-    const url = await connectURL();
+    const ok = await consent(`${t.day} ${t.genre}`);
     go.disabled = false;
-    // ponytail: no consent link (the backend has no STICKYNOTES_CLIENT_SECRET yet): stickynotes' sign-in at least makes
-    // the account; once connecting is on, its consent page sends signed-out readers there and back with ?next=.
-    if (!url || !url.startsWith('https://')) return location.assign('https://www.stickynotes.in/signin');
-    kept(PENDING, `${t.day} ${t.genre}`);
-    location.assign(url);
+    if (!ok) {
+      note.textContent = NO_CONSENT;
+      return;
+    }
+    sheet.close();
+    (document.getElementById('notes-note') as HTMLElement).textContent = 'Finish connecting in the new tab.';
   };
   (sheet.querySelector('#connect-no') as HTMLButtonElement).onclick = () => sheet.close();
   sheet.onclick = (e) => e.target === sheet && sheet.close(); // the backdrop
