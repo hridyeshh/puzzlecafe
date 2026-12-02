@@ -522,8 +522,10 @@ function showDay() {
 
 // ---------- which way in
 
-const route = params.has('play') ? 'play' : params.has('archive') ? 'archive' : params.has('day') ? 'day'
+// A topic's link carries its day too (?topic=<genre>&day=<day>), so topic is asked before the day's table of games.
+const route = params.has('play') ? 'play' : params.has('archive') ? 'archive'
   : params.has('topic') || params.has('notes') || (params.has('stickynotes_code') && kept(PENDING)) ? 'topic'
+  : params.has('day') ? 'day'
   : Object.keys(LOAD).find((id) => params.has(id));
 if ((route === 'play' || (route && route in LOAD)) && !account()) {
   document.documentElement.classList.remove('to-drive'); // ?play hid the page behind the veil
