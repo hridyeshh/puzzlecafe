@@ -1,6 +1,6 @@
 // Streams tiles around the car: workers build them nearest first, here they become meshes, props, plants and colliders.
 import * as THREE from 'three/webgpu';
-import { Fn, If, attribute, cameraViewMatrix, color, cos, float, fract, fwidth, max, mix, normalWorld, positionWorld, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, vertexColor } from 'three/tsl';
+import { Fn, If, attribute, cameraPosition, cameraViewMatrix, color, cos, float, fract, fwidth, max, mix, normalWorld, positionWorld, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, vertexColor } from 'three/tsl';
 import { RAPIER, addFixed, addTerrain } from './physics.ts';
 import { blockMesh, disposeBlocks, disposeProps, propMeshes } from './city.ts';
 import { disposeHouses, houseMesh } from './houses.ts';
@@ -11,8 +11,9 @@ import { makeProp, makeSign } from './props.ts';
 import { RED_ROCK, ROCK, type TileMesh, terrainIndex } from './terrain.ts';
 import { LODS, type Tile } from './tile.ts';
 import { grassTint, snowCover, wet, winter } from './weather.ts';
-import { FOOT } from './world/blocks.ts';
+import { FOOT, posts } from './world/blocks.ts';
 import { CHUNK, RES, type RoadMesh, STEP } from './world/chunk.ts';
+import { CORN_HALF, type Cornfield } from './world/corn.ts';
 import { smoothstep as ease } from './world/fields.ts';
 import { ROAD_HALF, TRACK_HALF } from './world/roads.ts';
 
@@ -37,6 +38,7 @@ interface Loaded {
   casters: THREE.Object3D[]; // what casts shadows when the tile is near
   surface: TileMesh | null; // the full-detail ground, for the grass; null once let go
   pads: { x: number; z: number; r: number }[]; // cafés', stations' and bookstores' pads (world x, z, radius)
+  corn: Cornfield[]; // the cornfields reaching into it
 }
 
 // Ground textures (CC0, sources in art-src/ground/README.md). Each repeats every power of two metres, so it lines up
@@ -120,6 +122,8 @@ export const originXZ = uniform(new THREE.Vector2());
 export const townAt = uniform(new THREE.Vector4(0, 0, -1, 0));
 /** That city's paving. */
 export const paving = uniform(new THREE.Color(0x6e675f));
+/** The cornfield nearest the camera: its middle (world x, z) and the sin and cos of its rows' heading; far off: none. */
+export const cornAt = uniform(new THREE.Vector4(1e9, 1e9, 0, 1));
 const ground = new THREE.MeshStandardNodeMaterial({ vertexColors: true });
 {
   const p = positionWorld.xz.add(originXZ);
@@ -146,6 +150,12 @@ const ground = new THREE.MeshStandardNodeMaterial({ vertexColors: true });
   const ring = smoothstep(townAt.z.add(25), townAt.z.sub(5), p.sub(townAt.xy).length()).mul(step(0, townAt.z));
   const sand = ring.mul(smoothstep(townAt.w.sub(0.3), townAt.w.sub(1.2), y));
   const paved = smoothstep(0.12, 0.4, attribute('town', 'float').add(noise2(p.mul(0.03)).mul(0.12)));
+  // A cornfield: bare soil between the rows near the camera, where the corn itself stands (corn.ts), and the green-gold
+  // of its tops farther off, where the plants are not drawn. Not on the road's verge or on rock.
+  const rel = p.sub(cornAt.xy);
+  const rows = max(rel.x.mul(cornAt.z).add(rel.y.mul(cornAt.w)).abs(), rel.x.mul(cornAt.w).sub(rel.y.mul(cornAt.z)).abs());
+  const tops = color(0x8d9a42).mul(noise2(p.mul(0.045)).mul(0.18).add(1)).mul(grassTint);
+  const corn = mix(color(0x4a3c2b), tops, smoothstep(22, 60, positionWorld.sub(cameraPosition).length()));
   /** Each Fn's planes: from above, from the east (x) and from the north (z). Their derivatives are taken first. */
   const planes = () => {
     const [dx, dy] = [positionWorld.dFdx().toVar(), positionWorld.dFdy().toVar()];
@@ -168,7 +178,10 @@ const ground = new THREE.MeshStandardNodeMaterial({ vertexColors: true });
     const rock = stone.mul(cut).mul(mottle).mul(gully.mul(0.4).add(0.66)).div(vertexColor()); // the material multiplies by the vertex colour
     const growth = mix(mix(vec3(1), mix(green, dry, pick), 1.5).max(0), grit, so); // the grass at more contrast
     const shore = smoothstep(0.9, 0.25, y); // wet sand at the waterline
-    const land = mix(growth.mul(mix(vec3(1), vec3(1.4, 1.16, 0.68), patches)).mul(mottle).mul(grassTint), rock, st) // the season, on what grows
+    const field = smoothstep(CORN_HALF + 1, CORN_HALF - 2, rows).mul(so.oneMinus()).mul(st.oneMinus()).toVar();
+    const grass = growth.mul(mix(vec3(1), vec3(1.4, 1.16, 0.68), patches)).mul(mottle).mul(grassTint).toVar();
+    const grown = only(field.greaterThan(0.002), grass, () => vec3(mix(grass, corn.mul(mottle).div(vertexColor()), field))); // the field's colour read only in it
+    const land = mix(grown, rock, st) // the season, on what grows
       .mul(mix(float(1), float(0.62), shore))
       .mul(wet.mul(-0.2).add(1)); // rain darkens it
     const paved0 = tar.mul(paving).mul(wet.mul(-0.25).add(1));
@@ -389,11 +402,17 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       addFixed(physics, desc, body);
     }
 
-    // Their props: on the roofs, over the streets; mandirs are solid.
+    // Their props: on the roofs, over the streets; mandirs are solid, and so are the posts of lamps, power lines,
+    // wires across a lane and solar canopies.
     const kit = t.props.length > 0 ? propMeshes(t.props) : [];
     for (const mesh of kit) group.add(mesh);
     const ps = t.props;
     for (let i = 0; body && i < ps.length; i += 6) {
+      const [cos, sin] = [Math.cos(ps[i + 3]), Math.sin(ps[i + 3])];
+      for (const [x, z, r, h] of posts(ps[i + 5], ps[i + 4])) {
+        const desc = RAPIER.ColliderDesc.cylinder(h / 2, Math.max(r, 0.12)).setTranslation(ps[i] + x * cos + z * sin, ps[i + 1] + h / 2, ps[i + 2] - x * sin + z * cos);
+        addFixed(physics, desc, body);
+      }
       if (!(ps[i + 5] in FOOT)) continue;
       const half = FOOT[ps[i + 5]] * ps[i + 4];
       const desc = RAPIER.ColliderDesc.cuboid(half, 3, half)
@@ -412,7 +431,7 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
     scene.add(group);
     const stations = t.pois.filter((s) => s.kind === 'station').map(({ x: sx, z: sz, yaw }) => ({ x: sx, z: sz, yaw }));
     const pads = t.pois.filter((p) => p.pad > 0).map((p) => ({ x: p.x, z: p.z, r: p.pad }));
-    const made = { cx: t.cx, cz: t.cz, lod: t.lod, group, body, owned, homes, town, kit, stations, casters, surface: t.lod === 0 ? t.mesh : null, pads };
+    const made = { cx: t.cx, cz: t.cz, lod: t.lod, group, body, owned, homes, town, kit, stations, casters, surface: t.lod === 0 ? t.mesh : null, pads, corn: t.corn };
     shade(made);
     return made;
   }
@@ -544,6 +563,12 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       }
     },
     stations: () => [...loaded.values()].flatMap((t) => t.stations),
+    /** The cornfield nearest world (x, z) among those the loaded tiles reach into (the workers found them). */
+    cornfield(x: number, z: number): Cornfield | null {
+      let best: Cornfield | null = null;
+      for (const t of loaded.values()) for (const c of t.corn) if (!best || Math.hypot(c.x - x, c.z - z) < Math.hypot(best.x - x, best.z - z)) best = c;
+      return best;
+    },
     get count() {
       return loaded.size;
     },

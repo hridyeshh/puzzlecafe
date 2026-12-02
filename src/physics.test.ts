@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PEAK, RAPIER, addFixed, addTerrain, type Car, createCar, createWorld, type Intent, keyedSteer, steerLock, tyre } from './physics.ts';
 import { CHUNK, N, RES, STEP, colliderHeights } from './world/chunk.ts';
+import { CABLE, LAMP, POLE, posts } from './world/blocks.ts';
 import { makeWorld } from './world/world.ts';
 
 test('a chunk collider matches the chunk heights at its grid points', async () => {
@@ -259,4 +260,22 @@ test('the same inputs drive the same car to the same place, to the bit', async (
     return [x, y, z, ...Object.values(car.body.rotation())];
   };
   assert.deepEqual(await drive(), await drive());
+});
+
+test('a car at speed hits a street lamp, a power pole and a cable post rather than passing through', async () => {
+  for (const [kind, size] of [[LAMP, 1], [POLE, 40], [CABLE, 12]]) {
+    const world = await createWorld();
+    addFixed(world, RAPIER.ColliderDesc.cuboid(500, 0.5, 500).setTranslation(0, -0.5, 0));
+    const [, , r, h] = posts(kind, size)[0];
+    addFixed(world, RAPIER.ColliderDesc.cylinder(h / 2, Math.max(r, 0.12)).setTranslation(0.5, h / 2, 80)); // in its way, a little off its middle
+    const car = createCar(world, 0, 0.9, 0, 0);
+    car.body.setLinvel({ x: 0, y: 0, z: 64 }, true); // 230 km/h
+    let far = 0;
+    for (let i = 0; i < 180; i++) {
+      car.update({ steer: 0, throttle: 1, brake: 0, boost: 1 }, 1 / 60);
+      world.step();
+      far = Math.max(far, car.body.translation().z);
+    }
+    assert.ok(far < 80, `kind ${kind}: the car got to z ${far.toFixed(1)}, past the post at 80`);
+  }
 });

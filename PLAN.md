@@ -543,6 +543,33 @@ happens in gta." Opt-in, so the calm drive stays the default.
 
 Exit: a chase on normal holds 60 fps on Medium and the user calls it an adrenaline rush.
 
+### Cornfields and the drone (built 2026-12-03; the drone's model waits on Weave; the user judges the chase)
+The user: "that easter egg of having a huge cornfield like in interstellar where cooper drove to catch that drone ...
+at a few places, not just one single location, and whenever i am near it the drone ... will lure me into catching it
+by flying away from in front of me".
+- `src/world/corn.ts` (pure): at most one field per 3 km square of farmland (inland, not mountains or desert, 1.5 km
+  from a city, 600 m from a track), 400 m square with a country road down its middle, rows along the road. Seed 1: 57
+  fields in 80 × 80 km, the nearest 4.3 km from the spawn (`?play&at=-4335,1503,1.48` drives into one). Trees, bushes
+  and rocks keep clear; the tile workers send the fields with each tile (a cold lookup cost 8–34 ms on the main thread).
+- `src/corn.ts`: the corn around the camera like the grass (one instanced draw, solid leaves, a 100 m window in the
+  field's own rows, plants 0.5 m apart in rows 0.9 m apart, 2.5 m tall, six leaves, ear and tassel; fewer and gone by
+  50 m); the ground shader paints soil between the rows near the camera and the field's tops beyond (`cornAt`). The
+  corn parts for the car and holds it back (60% throttle off the road).
+- `src/drone.ts` (pure, `drone.test.ts`): within 450 m of a field's middle it turns up 70 m ahead, low, flying away into
+  the field; it waits up high when the car is 150 m behind, darts at 24 m/s (or 80% of the car's speed) within 40 m,
+  weaves to points away from and ahead of the car; 3 s within 10 m under it catches it and it comes down in the corn;
+  900 m away it goes (and comes back next time). Catching it takes about 90 km/h and following its turns.
+  `src/droneview.ts`: a stand-in (white pod, 9.6 m solar wing, twin booms, pusher prop, nav lights) until the Weave model.
+- Measured 2026-12-03 (headless, 3840×2160, Medium): the corn costs 1.5 ms of GPU parked in it looking down the rows,
+  0.5 ms of that its shadows, now off. Two-minute drives through the field with PAFE on, with the corn and with it
+  hidden: GPU median 8.7 / 8.8 ms, 99.8% of frames on time, and PAFE shed to scale 0.9 in both (Brave was at 83% CPU),
+  so the corn is not what moved it.
+- Poles: city lamps, power poles, cable and bunting posts and solar canopy posts had no colliders (only road signs
+  did); `posts()` in `blocks.ts` gives them cylinders. Tested at 230 km/h (`physics.test.ts`); no CCD needed: even a
+  road sign's 12 cm post stops the car.
+- Left: the drone's model through Weave (concepts, the user picks, image-to-3D), its sound, the corn's look judged by
+  the user.
+
 ### Phase 3: cities (all seven in the world, first pass, 2026-11-10: the user judges each; Prakashi's first pass landed 2026-10-31)
 Cities after India's, each with its own twist, under fictional names so nothing clashes later (the GTA way: Los Santos
 is clearly LA but free to be its own thing). Stylised, not photoreal; each with a distinct mood, not just a skyline,
@@ -1211,7 +1238,8 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
       18 topics written through a stub Wikipedia and Gemini, refused drafts never published, the busy model skipped,
       settings, the email once, its links, unsubscribe), `go vet`; the Wikipedia and Commons parsing against the live
       APIs (Venus gets NASA's public-domain Mariner 10 picture); the new build served on :8081. Not run: a real Gemini
-      key (none here; puzzlecafe needs its own, never stickynotes'). `make test` empties the local live days' topics.
+      key (none here; puzzlecafe needs its own, never stickynotes'). `make test` emptied the local live days' topics
+      until 2026-12-03; it now runs on its own database, `puzzlecafe_test`.
 - [x] 7.3 backends built 2026-11-29. The topic page URL is the contract: `/?topic=<genre>&day=<YYYY-MM-DD>` (stickynotes
       files the notes under it). puzzlecafe: `GET /stickynotes/connect` gives stickynotes' consent page with a signed
       state (30 min); the browser comes back to `/?stickynotes_code=…&state=…` and the site posts both to `POST
@@ -1327,6 +1355,14 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
     Fraunces soft, Newsreader, Young Serif, Gloock) the user picked Fraunces with its SOFT axis at 100 (thefaber uses
     Fraunces too). Google Fonts serves it with SOFT fixed, so no `font-variation-settings`; swapped in `index.html`,
     `public/404.html` and `public/privacy.html`. It runs wider: card titles 34 → 30 px. Body stays Instrument Sans.
+  - Topic of the day changed before the day ended (the user: "one account gets one"). The backend picked a reader's
+    genre afresh on every request from the day's topics written so far, so it moved as the job wrote more (locally
+    today's were written 02:16–03:03 IST, after a `make test` wipe at 01:48), and with any genre change. Now
+    `reader_topics` (migration 000005) keeps the first genre given for (account, day), for the site and the morning
+    email alike; only a pulled topic gives way. `make test` now uses its own database, so it no longer rewrites the
+    dev topics. Localhost and the live site still differ by design: separate databases, each job writing its own
+    drafts, separate account rows. `TestTopics` checks a genre change keeps the day's topic (fails without the keep).
+    Backend only; deploy it to take effect (the migration runs on start).
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by

@@ -20,11 +20,15 @@ import { createTrackView } from './track.ts';
 import { createCar, createWorld, keyedSteer, type Intent } from './physics.ts';
 import { type CityModels, blockMesh, createCityView, disposeBlocks, disposeProps, loadCityModels, propMeshes, setCityLook } from './city.ts';
 import { disposeHouses, houseMesh } from './houses.ts';
+import { createCorn } from './corn.ts';
+import { createDrone } from './drone.ts';
+import { createDroneView } from './droneview.ts';
 import { createGrass } from './grass.ts';
 import { disposePlants, farMesh, foliageReady, plantMeshes } from './plants.ts';
 import { ISLAND_X, loadModels, makeProp, makeSign } from './props.ts';
 import { barrierSamples, createStreaming, groundReady, paving, townAt } from './streaming.ts';
 import { CHUNK } from './world/chunk.ts';
+import type { Cornfield } from './world/corn.ts';
 import { type City, sunk, themeOf } from './world/cities.ts';
 import { laneOf } from './world/roads.ts';
 import { createWeather, wet } from './weather.ts';
@@ -157,8 +161,14 @@ const physics = await createWorld();
 const tiles = createStreaming(scene, physics, origin, SEED, quality.far);
 // Dense grass around the camera (one draw), standing on the full-detail tiles; redone where a tile comes in.
 const grass = createGrass(tiles.ground, origin);
-tiles.landed = grass.refresh;
-scene.add(grass.mesh);
+// And the corn of the nearest cornfield, the same way (only drawn near one).
+const corn = createCorn(tiles.ground, origin);
+let cornfield: Cornfield | null = null;
+tiles.landed = (x0, z0, x1, z1) => {
+  grass.refresh(x0, z0, x1, z1);
+  corn.refresh();
+};
+scene.add(grass.mesh, corn.mesh);
 const facing = new THREE.Vector3();
 // The cities' set pieces (rivers, ghats, landmarks, light-forms; their streets and buildings stream in with the tiles):
 // each is built when the car first comes within sight of it, and let go again far behind.
@@ -335,6 +345,9 @@ const hud = createHud();
 // ?chase=easy|normal|hard; P switches it on (at the level last picked, else normal) and off.
 const chase = createChase(physics, world, origin, car, rescue);
 const police = createPoliceView(scene, chase, renderer, camera);
+// The cornfields' drone: near one, it turns up ahead and lures you into the corn after it.
+const drone = createDrone((x, z) => world.heightAt(x, z));
+const droneView = createDroneView(scene);
 const picked = params.get('chase') ?? kept('puzzlecafe.chase');
 if (picked && picked in LEVELS) chase.set(picked as Level);
 const garage = createGarage(renderer, swapCar);
@@ -534,6 +547,7 @@ function rebase() {
   }
   tiles.shift(sx, sz);
   grass.shift(sx, sz);
+  corn.shift(sx, sz);
   chase.shift(sx, sz);
 }
 
@@ -579,7 +593,7 @@ function debugOverlay() {
   const totals = { frames: 0, over25: 0, over50: 0 };
   const perf = { js: 0 }; // ms a frame of this thread's work, smoothed (it includes waiting on the GPU when that is behind)
   let before = { ...laps };
-  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, garage, tiles, slow, totals, perf, pipeline, glow, fidelity } }); // for devtools and soak tests
+  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, drone, corn, garage, tiles, slow, totals, perf, pipeline, glow, fidelity } }); // for devtools and soak tests
   return (now: number, dt: number) => {
     const ms = dt * 1000;
     totals.frames++;
@@ -624,7 +638,8 @@ const warmKit = propMeshes(new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 4, 4,
 warm.add(...warmPlants, ...warmBarriers, warmHouses, warmBlocks, ...warmKit);
 for (let kind = 0; kind < 6; kind++) warm.add(makeSign(kind).object);
 for (const variant of ['country', 'mountains', 'desert']) warm.add(makeProp({ kind: 'cafe', x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick: 0, variant }).object);
-warm.add(...police.warmers());
+warm.add(...police.warmers(), droneView.warmer());
+corn.mesh.visible = true; // its shader too (no plants in it yet); the first frame hides it again away from a field
 flames.visible = true; // and the nitro's
 warm.position.copy(currPos);
 warm.traverse((o) => (o.frustumCulled = false));
@@ -727,7 +742,9 @@ renderer.setAnimationLoop((time) => {
   if (chase.phase === 'busted') intent = { steer: 0, throttle: 0, brake: 0 }; // held where they stopped you
   // Thin air: up high the engine loses power, up to a third of it (Himmarg's road, the passes).
   const thin = Math.min(0.33, Math.max(0, (currPos.y - 250) / 700));
-  intent = { ...intent, throttle: intent.throttle * (1 - thin) };
+  // And the corn holds the car back, off the field's road.
+  const thick = corn.thick(currPos.x + origin.x, currPos.z + origin.z);
+  intent = { ...intent, throttle: intent.throttle * (1 - thin) * (thick ? 0.6 : 1) };
   // Nitro: with the throttle down it lasts ~4 s and refills over ~20 s.
   if (nitro <= 0) spent = true;
   else if (!intent.boost && nitro >= 0.1) spent = false;
@@ -765,6 +782,8 @@ renderer.setAnimationLoop((time) => {
 
   // Fuel burns with distance (more on the throttle); hold F beside a pump to fill up.
   const v = car.speed();
+  const flew = drone.step(dt, cornfield, currPos.x + origin.x, currPos.z + origin.z, carYaw(), v);
+  if (flew) hud.place(flew === 'seen' ? 'A drone, low over the corn: catch it' : 'You caught the drone');
   if (!zen) fuel = Math.max(0, fuel - ((Math.abs(v) * dt) / TANK) * (0.5 + 0.5 * intent.throttle));
   // On its roof or side and stopped: say how to right it, and after 3 s right it anyway (not everyone remembers R).
   up.set(0, 1, 0).applyQuaternion(currQuat);
@@ -783,6 +802,7 @@ renderer.setAnimationLoop((time) => {
   else if (chase.heat && chase.lost > 0) message = `Out of sight: ${Math.ceil(chase.escape - chase.lost)} s to lose them`;
   else if (chase.heat) message = 'Lose the police: break their line of sight';
   else if (chase.phase === 'chase') message = 'Sirens: the police are coming';
+  else if (drone.d.phase === 'flee' && drone.d.gap < 250) message = drone.d.hold > 0 ? `Stay under the drone: ${Math.round(drone.d.hold * 100)}%` : 'Chase the drone: get right under it';
   else if (!zen && fuel <= 0) message = 'Out of fuel: limping at 20 km/h to the next pump';
   else if (!zen && fuel < 0.2) message = 'Fuel low: look out for a FUEL sign';
   else if (auto) message = touch ? 'Autodrive' : 'Autodrive: press any drive key to take over';
@@ -811,6 +831,8 @@ renderer.setAnimationLoop((time) => {
     void lookAround(wx, wz, true);
     void trackside(wx, wz, true);
     inCity = world.fields.cityAt(wx, wz, 0);
+    cornfield = tiles.cornfield(wx, wz);
+    corn.field(cornfield);
     if (!map.open) story.update(inCity, wx, wz); // its subtitles would be under the map
     audio.ambience(night.value * (inCity || here === 'sea' ? 0 : 1) * (1 - wet.value), inCity ? 1 : 0);
     if (gps) {
@@ -839,6 +861,7 @@ renderer.setAnimationLoop((time) => {
   carModel.quaternion.slerpQuaternions(prevQuat, currQuat, alpha);
   turnWheels(wheels, car.vehicle);
   police.update(alpha, dt, carModel.position);
+  droneView.update(drone.d, origin, dt);
   flames.visible = boosting;
   if (boosting) for (const f of flames.children) f.scale.set(1, 1, 0.6 + Math.random() * 0.7);
   // The boost widens the view.
@@ -862,6 +885,7 @@ renderer.setAnimationLoop((time) => {
   tiles.update(carModel.position.x + origin.x, carModel.position.z + origin.z);
   camera.getWorldDirection(facing);
   grass.update(camera.position.x, camera.position.z, facing.x, facing.z);
+  corn.update(camera.position.x, camera.position.z, facing.x, facing.z, carModel.position.x, carModel.position.z);
   lap('tiles');
 
   if (!map.open) {

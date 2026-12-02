@@ -35,10 +35,10 @@ const decal = new THREE.MeshStandardMaterial({
   }),
 });
 
-const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
 /** Parts merged into one geometry, each in its colour (sRGB hex) as vertex colours. */
-function painted(parts: [THREE.BufferGeometry, number][]) {
+export function painted(parts: [THREE.BufferGeometry, number][]) {
   return mergeGeometries(
     parts.map(([g, hex]) => {
       const flat = g.index ? g.toNonIndexed() : g;

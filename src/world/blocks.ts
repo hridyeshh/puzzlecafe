@@ -123,6 +123,15 @@ export const TALL = [CROWN, MANDIR, DOME, STUPA, TOMB, MAST, PAD];
 export const MANDIR_FOOT = 0.31;
 /** Props a car cannot drive through: m each reaches from its middle, per unit of its size. */
 export const FOOT: Record<number, number> = { [MANDIR]: MANDIR_FOOT, [STUPA]: MANDIR_FOOT, [TOMB]: MANDIR_FOOT, [DHABA]: 3.4 };
+/** The posts of a prop of `kind` and size s that stand in the street: x, z from its middle (turned by its yaw), radius
+ * and height, m, as city.ts draws them. A car hits them. */
+export function posts(kind: number, s: number): [number, number, number, number][] {
+  if (kind === LAMP) return [[0, 0, 0.1, 7]];
+  if (kind === POLE) return [[0, 0, 0.0038 * s, 0.21 * s]];
+  if (kind === CABLE || kind === BUNTING) return [-0.5, 0.5].map((x) => [x * s, 0, 0.008 * s, 0.56 * s]);
+  if (kind === CANOPY) return [[5.3, 6], [5.3, -6], [-5.3, 6], [-5.3, -6]].map(([x, z]) => [x, z, 0.14, 7.2]);
+  return [];
+}
 
 const DEEP = 15; // m between rows of buildings, out from the river
 const WIDE = 13; // m between buildings along a row

@@ -2,6 +2,7 @@
 import { type TileMesh, terrainMesh } from './terrain.ts';
 import { CHUNK, type Grid, RES, type RoadMesh, type WallMesh, colliderHeights } from './world/chunk.ts';
 import { APPROACH } from './world/blocks.ts';
+import type { Cornfield } from './world/corn.ts';
 import { biomeAt } from './world/places.ts';
 import type { Poi } from './world/pois.ts';
 import type { World } from './world/world.ts';
@@ -28,6 +29,7 @@ export interface Tile {
   blocks: Float32Array; // x, y, z (from the tile centre), yaw, w, h, d, style per city building's box; at every detail
   props: Float32Array; // x, y, z (from the tile centre), yaw, size, kind per city prop; full detail only
   pois: (Poi & { base: number; variant: string })[]; // base: the ground its prop stands on; variant: a café's style
+  corn: Cornfield[]; // the cornfields reaching into it, at every detail (found here, off the main thread)
 }
 
 /**
@@ -96,6 +98,7 @@ export function buildTile(world: World, cx: number, cz: number, lod: number): Ti
       houses: houseRecords(world, d, cx, cz, RES),
       blocks: blockRecords(world, cx, cz),
       props: propRecords(world, cx, cz),
+      corn: world.cornIn(cx, cz),
     };
   }
   const { res } = LODS[lod];
@@ -116,6 +119,7 @@ export function buildTile(world: World, cx: number, cz: number, lod: number): Ti
     houses: lod === 1 ? houseRecords(world, g, cx, cz, res) : new Float32Array(), // none on the farthest tiles: the fog has them
     blocks: blockRecords(world, cx, cz, lod === 1 ? 0 : 30), // the farthest: only the towers, for the skyline
     props: new Float32Array(), // only on the nearest tiles: each kind a draw, for details that far off
+    corn: world.cornIn(cx, cz),
   };
 }
 

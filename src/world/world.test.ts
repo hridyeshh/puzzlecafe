@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CHUNK, N } from './chunk.ts';
 import { APPROACH, CROWN, DHABA, LAMP, MANDIR, POLE } from './blocks.ts';
 import { DAM, THEMES, inRiver, riverAt, sunk, themeOf, urban, waters, within } from './cities.ts';
+import { type Cornfield, inField } from './corn.ts';
 import { COAST_C } from './fields.ts';
 import { GRID } from './nodes.ts';
 import { biomeAt, cityStart } from './places.ts';
@@ -372,4 +373,20 @@ test('no grid node and no house inside a track\'s ring', () => {
     assert.equal(f.trackAt(t.x, t.z), t);
     assert.equal(f.trackAt(t.x + t.ring + 2000, t.z), null);
   }
+});
+
+test('cornfields grow out in the farmland, each on a road and far from any city, with no trees in the corn', () => {
+  const found = new Set<Cornfield>();
+  for (let x = -30000; x <= 30000; x += 3000) for (let z = -30000; z <= 30000; z += 3000) found.add(world.cornfield(x, z, 2200)!);
+  found.delete(null!);
+  assert.ok(found.size >= 10, `${found.size} fields`);
+  for (const c of found) {
+    assert.ok(!world.fields.cityAt(c.x, c.z, 1000), 'not by a city');
+    assert.ok(world.area(Math.floor(c.x / CHUNK), Math.floor(c.z / CHUNK)).index.dist(c.x, c.z) < 1, 'its middle on a road');
+    assert.deepEqual(world.cornfield(c.x + 50, c.z - 50, 300), c, 'the same field again');
+  }
+  const near = [...found].sort((a, b) => Math.hypot(a.x - start.x, a.z - start.z) - Math.hypot(b.x - start.x, b.z - start.z))[0];
+  const [fx, fz] = [Math.floor(near.x / CHUNK), Math.floor(near.z / CHUNK)];
+  const p = world.chunk(fx, fz).plants;
+  for (let i = 0; i < p.length; i += 6) assert.ok(!inField(near, (fx + 0.5) * CHUNK + p[i], (fz + 0.5) * CHUNK + p[i + 2]), 'a plant in the corn');
 });

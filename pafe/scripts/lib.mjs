@@ -19,6 +19,8 @@ export async function openGame(browser, query, { storageState, port = 5198 } = {
   await context.addInitScript(() => {
     let seed = 1;
     Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // ?play asks to sign in first (since 2026-12-03): a local account hint lets the drive start (no backend needed).
+    localStorage.setItem('puzzlecafe.account', JSON.stringify({ email: 'bench@example.invalid', name: 'Bench' }));
   });
   const page = await context.newPage();
   const errors = [];

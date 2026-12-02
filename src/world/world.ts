@@ -2,6 +2,7 @@
 import { APPROACH, type Blocks, FOOT, makeBlocks } from './blocks.ts';
 import type { City } from './cities.ts';
 import { type Area, CHUNK, type Grid, buildChunk, farAt, latticeDist, sampleGrid, shape, trees } from './chunk.ts';
+import { CORN_HALF, makeCornfields } from './corn.ts';
 import { COAST_C, type Sample, makeFields } from './fields.ts';
 import { placePois } from './pois.ts';
 import { makeVillages } from './villages.ts';
@@ -44,6 +45,10 @@ export function makeWorld(seed: number) {
   }
 
   const villages = makeVillages(fields, area, heightAt);
+  const corn = makeCornfields(seed, fields, (x, z) => area(Math.floor(x / CHUNK), Math.floor(z / CHUNK)).index);
+  /** Cornfields reaching into chunk (cx, cz) and 20 m around, as footprints nothing else grows on. */
+  const fields0 = (cx: number, cz: number) =>
+    corn.inBox(cx * CHUNK - 20, cz * CHUNK - 20, (cx + 1) * CHUNK + 20, (cz + 1) * CHUNK + 20).map((c) => ({ x: c.x, z: c.z, w: 2 * CORN_HALF, d: 2 * CORN_HALF }));
   // Each city's buildings, spires and towers, made the first time a tile near it asks.
   const built0 = new Map<City, Blocks>(
     fields.cities.map((c, n) => [c, makeBlocks(seed + n * 7919, c, () => roads.grid(c.x - c.ring - APPROACH, c.z - c.ring - APPROACH, c.x + c.ring + APPROACH, c.z + c.ring + APPROACH).roads)]),
@@ -67,7 +72,7 @@ export function makeWorld(seed: number) {
     const marks = (b?.landmarks() ?? [])
       .filter((l) => l.x > box[0] - l.r && l.x < box[2] + l.r && l.z > box[1] - l.r && l.z < box[3] + l.r)
       .map((l) => ({ x: l.x, z: l.z, w: l.r * Math.SQRT2, d: l.r * Math.SQRT2 }));
-    return [...villages.houses(...box), ...(b?.blocks(...box) ?? []), ...shrines, ...marks];
+    return [...villages.houses(...box), ...(b?.blocks(...box) ?? []), ...shrines, ...marks, ...fields0(cx, cz)];
   };
 
   /** The right lane of the coast road nearest the origin, heading with the sea on the right. */
@@ -136,7 +141,11 @@ export function makeWorld(seed: number) {
     props: (cx: number, cz: number) => blocksIn(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK)?.props(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK) ?? [],
     chunk: (cx: number, cz: number) => buildChunk(fields, area(cx, cz), cx, cz, built(cx, cz)), // plants keep clear of buildings
     /** The trees of chunk (cx, cz) for a distant tile on its `grid` (at `res`); with `roads` they keep off roads and POIs. */
-    trees: (cx: number, cz: number, grid: Grid, res: number, roads: boolean) => trees(fields, cx, cz, grid, res, roads ? area(cx, cz).pois : [], roads ? built(cx, cz) : []),
+    trees: (cx: number, cz: number, grid: Grid, res: number, roads: boolean) => trees(fields, cx, cz, grid, res, roads ? area(cx, cz).pois : [], roads ? built(cx, cz) : fields0(cx, cz)),
+    /** The cornfields reaching into chunk (cx, cz). */
+    cornIn: (cx: number, cz: number) => corn.inBox(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK),
+    /** The cornfield whose middle is nearest world (x, z), within `r` m; else null. */
+    cornfield: (x: number, z: number, r: number) => corn.near(x, z, r),
     /** Chunk (cx, cz) sampled at `res` cells a side for distant tiles; roads carve it only when `roads` is set. */
     grid: (cx: number, cz: number, res: number, roads: boolean) => sampleGrid(fields, roads ? area(cx, cz) : null, cx, cz, res),
   };
