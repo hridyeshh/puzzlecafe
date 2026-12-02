@@ -987,8 +987,8 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       JS in the page, a developer token signed with a key from the Apple Developer Program ($99 a year), listeners
       with an Apple Music subscription. Today the radio starts off, so music playing in another tab or app plays
       under the drive.
-- [ ] 6.5 All the calm games, before any backend (the user, 2026-11-28: "build all the games first, we will build
-      backend after all the games"). Next session. The list is not fixed yet; candidates raised 2026-11-28: killer
+- [x] 6.5 All the calm games, before any backend (the user, 2026-11-28: "build all the games first, we will build
+      backend after all the games"). Every game on the chosen list built by 2026-12-02 (the last three below). Next session. The list is not fixed yet; candidates raised 2026-11-28: killer
       sudoku (reuses `sudokugrid.ts`), kakuro, nonogram, bridges, a loop puzzle, the crossword (a 5×5 mini daily), word
       ladder, letter wheel, word search, solitaire, mahjong solitaire, memory pairs. Each is a daily puzzle from the
       date, pure and tested like `sudokugrid.ts`, on web and phones. The front page is chosen from the four directions
@@ -1026,7 +1026,60 @@ the machine, the game loads in it, the camera zooms in, and the options that gam
       finish 1. Word ladder 2. monogram 3. bridges"); each lights up its card through `LOAD` in `landing.ts`, takes
       `?date=` for a past day, and logs to `progress.ts`. Checked: `npm test` (73), tsc, oxlint, build, and in headless
       Chrome each game opened at 1440 and 390 px and solved through the page (no console errors), the front page then
-      showing them solved. Loop, Kakuro, Solitaire and The Mini are next.
+      showing them solved. Loop, Kakuro, Solitaire and The Mini are next (The Mini became Crossword; Loop, Kakuro and Solitaire done 2026-12-02: every game on the list is built).
+      - Crossword (was "The Mini", renamed: that is the New York Times' name) built 2026-12-02: `crossword.ts`, pure
+        `crosswordgrid.ts` (numbering, the day's pick; tested), library `crosswords.ts` (19 grids, one a day in turn,
+        about three weeks before a repeat). Grids filled offline from ENABLE words among the 10,000 commonest
+        (google-10000-english), the clues hand-written. Phones type through a hidden input holding one space (so
+        backspace fires); a second tap or Space turns direction; Check, Reveal square, Clear. Its card joins today's
+        row (cards now `minmax(240px, 1fr)`: four across on a desktop). Checked in headless Chrome at 390 px: typed,
+        solved, won, no console errors. More grids: rerun the filler (not kept in the repo) and write clues.
+      - Loop (the puzzle usually called Slitherlink) built 2026-12-02: `loop.ts`, pure `loopgrid.ts` (tested). 7×7: a
+        random region grown square by square (one piece, no holes, no squares meeting only at a corner) whose edge is
+        the line; every square's count, then counts taken away in a random order while the solver (edges on, off or
+        open; a dot takes 0 or 2; a closed line leaving any edge outside fails) finds exactly one answer, down to 25
+        of 49 so it stays gentle. 30 days in 60 ms. Tap a side: line, cross, empty (each side's tap zone is the
+        diamond to the two squares' middles, 45 px across at 390 px); numbers grey when met, red when over; Undo
+        (a Clear comes back in one step), Clear. Checked in headless Chrome at 1280 and 390 px: cycled, undone,
+        cleared, solved, logged, no console errors, no sideways scroll.
+      - Kakuro built 2026-12-02: `kakuro.ts`, pure `kakurogrid.ts` (tested). 7×7 on weekdays, 8×8 at the weekend (the
+        top row and left column black). A pattern mirrored through the centre (lone squares blacked out, runs of at
+        most 5, all in one piece, 55% white or more), filled with random digits, none twice in a run; where the solver
+        (each run's digits from the sets that make its sum, fewest candidates first) finds a second answer, one square
+        where the two differ gets another digit and it looks again. 30 days in 0.3 s. Sums in the black squares
+        (across above the diagonal, down below), the selected squares' sums lit and spelled out under the board; a
+        sum goes grey when its run is full and adds up, red when it can't. Pad of 1–9 and erase (five across on a
+        phone, 67×52 px keys), Notes, Undo, Check (marks wrong squares). Squares 50 px at 390 px (46 px for 8×8: the
+        board takes 10 px of the page's margin each side). Checked in headless Chrome at 1280 and 390 px (and a
+        Saturday at 390): a wrong digit checked and undone, notes, solved, no console errors, no sideways scroll.
+      - Solitaire built 2026-12-02: `solitaire.ts`, pure `solitairegrid.ts` (tested). Klondike, draw one, endless
+        passes through the stock. The day's deal is shuffled from the date and rerolled until the solver wins it (about
+        70% do within its 5,000 positions; 30 days in 0.5 s). The solver treats every stock and waste card as open
+        (with draw one and endless passes any of them can be drawn round to), plays safe cards home without branching,
+        and tries home moves, runs that turn a card over, waste to piles, then emptying a pile for a waiting king; the
+        test replays each answer through the real rules, draws included. Tap a card: home if it can go, else the next
+        pile it fits (an empty one only for a king that leaves something behind), else it shakes; drag works with a
+        mouse and a finger (`touch-action: none` on face-up cards only, so the page still scrolls). Undo; once every
+        card is face up and the stock is spent, the rest go home by themselves. Our own card faces (rank and suit top
+        left, a big suit bottom right, a green striped back). Face-up cards step 44 px down a pile, so each one's
+        strip is a 44 px target; cards 46×65 px at 390 px. Checked in headless Chrome at 1280 and 390 px: drew and
+        undid, a stuck card shook, then won through the page (43 taps, 22 drags, touch drags on the phone, 142 draws),
+        no console errors, no sideways scroll; the front page shows Loop, Kakuro and Solitaire as new, not soon.
+      - Archive, floats and late plays, 2026-12-03 (the user: a floating animation per game on the front-page cards;
+        "you can play any game any day", past days only for those signed in; a calendar per game like the Wordle
+        Archive; "late played won't affect the streak at all, it is just considered playing or if they finished then
+        finished"). Each card has three things from its game bobbing round the icon (sudoku digits, killer cages,
+        ladder and crossword letters, bridges islands, nonogram pixels popping, loop rings turning, kakuro clues,
+        solitaire cards swaying; `FLOATS` in `landing.ts`, `.fl` in `index.html`, still under reduced motion). Every
+        game's bar has a calendar button and a win shows "Play the archive": `?archive&game=<id>` (`showCalendar`), the
+        month since `LAUNCH` (2026-12-01, `progress.ts`), each day solved (its tile colour and a star), started (half
+        filled) or not played, today ringed, days to come as dots; signed out it asks to sign in. A past day
+        (`?<game>&date=`) signed out opens the front page's sign-in, then the game. `record()` marks an entry first
+        written after its day `late`; `streak()` counts only days solved on time (the calendars and "solved this month"
+        count all). The backend keeps `late` (migration 000004, `late = results.late AND EXCLUDED.late`, tested on the
+        local database; **not deployed**); until then `sync()` keeps the browser's `late` flags over an answer without
+        them. Checked in headless Chrome at 390 and 1280 px: floats on all nine cards, a signed-out past day asks to sign
+        in, a signed-in 1 December loop solved late shows in its calendar with no streak, no console errors of ours.
       - Killer: `killer()` and `killerSolve()` in `sudokugrid.ts` (tested there); `sudoku.ts` plays both (`?killer`):
         dashed cages, the sum in each cage's first cell, the selected cell's cage lit, its own level and saves. A full
         grid is cut into cages (easy 2–3 cells, medium 2–4, hard 2–5, expert 2–6; lone cells join a neighbour);
@@ -1218,6 +1271,62 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
   deployed 2026-12-02. A Gemini key for puzzlecafe given 2026-12-02 (checked: lists the models, `gemini-3.5-flash-lite`
   answers). Left, from the user: setting it on Railway, `POSTAL_ADDRESS`, and deploying stickynotes' site and
   puzzlecafe's site (the topic pages).
+- [x] 2026-12-02 (uncommitted, not deployed), after a friend's Windows laptop lagged in the drive:
+  - Device reports: 30 s into a drive `src/main.ts` sends one anonymous report (GPU, user agent, cores, memory, screen,
+    tier, fps, frame p95/p99, late frames, GPU/CPU ms, PAFE's knobs) to `POST /api/v1/device-report`
+    (`internal/devices`, migration 000003: no user, no IP, no cookie, 4 KB, 4 a minute, rows past 90 days cleared on
+    each insert); none under Global Privacy Control. `public/privacy.html` says so ("When you drive"). Read them with
+    the query in `migrations/000003_device_reports.up.sql`. `?debug` shows the same machine lines.
+  - Settings didn't save on the live site: Chrome reports `Asia/Calcutta`, the live Postgres (Debian tzdata without
+    tzdata-legacy) doesn't know it, so the time zone stayed empty and every morning-email save was refused ("needs a
+    timeZone"). Fixed both ends: the backend maps CLDR's legacy names to IANA's (`legacyZones`), and the settings save
+    sends `timeZone`. `TestTopics` had failed at its topic-job count since the museums and finance genres: its stub
+    named their articles "List of … good N", which `worth()` skips; the stub now drops that prefix. `make test` green.
+- [x] 2026-12-02 (uncommitted, not deployed), the user's list:
+  - Three more genres (16, the database's cap): Astrophysics (`cosmos`: unsolved problems in physics and astronomy),
+    Maths and puzzles (`maths`: Millennium Prize problems, unsolved maths and computer science such as P vs NP,
+    mathematical puzzles, recreational maths), AI and computing (`ai`: AGI, the history and outline of AI).
+  - Every topic has a picture: an article without a usable Commons image is skipped like a thin one (tested: a
+    "Plain" stub article without one never becomes a topic; removing the check fails the test).
+  - The morning email: right after the topic, "Now, today's Word Ladder" with a Play button (`/?ladder`) and "All
+    today's puzzles"; the old Play box under the sources is gone. Text version too.
+  - Settings opened slowly (two round trips to Railway before drawing): the settings are fetched at page load and
+    kept from each save, the genre list once per page (`genres()` in `account.ts`).
+  - "Can't tick the morning email, no email came": the live backend refused every save (400, the time zone) since
+    the `Asia/Calcutta` fix isn't deployed yet; the checkbox itself works (checked at 1280 and 390 px).
+- [x] 2026-12-03 (uncommitted, not deployed), the user's list:
+  - A day's table: Your week's days opened that day's sudoku; now each opens `?day=YYYY-MM-DD` (`showDay` in
+    `landing.ts`, `.table` in `index.html`), every game as a square cover standing on a shelf, three to a shelf, after
+    Mobbin's Shopify Editions shelf in our look (tile colours, pixel icons, floats; white planks drawn as gradients so
+    a row reads as one board). Each name below says that day's state (solved in green, time so far, or not played); a
+    hover lifts the cover off the shelf with Play/Continue/View. "N of 9 solved" in the bar. A past day signed out
+    asks to sign in on the way into the game (the existing route). Checked at 1280 and 390 px, no console errors.
+  - Onboarding (the user: sign in, then "their username which we will use with the good morning", then topics; from
+    Mobbin: Cosmos's one question a screen and topic chips, Greg's "what should we call you"). A new account goes on
+    in the sign-in dialog: step 2 "What should we call you?" (Google's first name to start with), the greeting
+    previewed live on the dialog's band; step 3 the genres as chips (+, then ✓), "Start playing". However the dialog
+    closes, the page then greets by name; signed in counts as returning even before a first play. Settings has
+    "What we call you". Backend: sign-in answers `created` for a new account (`created_at = now()` in `UpsertUser`),
+    PATCH /me takes `name` (trimmed, ≤ 40 characters, no control characters; Google never overwrites it); tested in
+    `TestSessions`, `make test` green. Driven headless against a mocked API at 1280 and 390 px. **The backend must be
+    deployed before (or with) the site**: an old backend ignores `name`, so Settings' name wouldn't save.
+  - Every game needs sign-in (the user: "to play any game a user must be signed in"), Open Road included. One guard
+    in `landing.ts`'s routing (`?<game>`, `?<game>&date=`, `?play`): signed out, the front page with sign-in, then a
+    reload into the game. On the front page a game's link or the road button opens sign-in in place and goes on into
+    the game afterwards (a new account through onboarding first). Replaces the past-days-only rule. Checked headless:
+    cards, shelf, footer, direct links, a past day, `?play` and the road button all ask; signed in they open.
+    Signed out, the front page and a day's table show no results (`shown()` in `landing.ts`): this browser's log stays
+    and goes up to the account at sign-in, as before (the user saw a stale "Solved" while signed out).
+  - Cards: the "next to play" lift is gone (the user: "why is sudoku up"), and every card's button sits under its
+    words at the card's foot, so a long one-word name ("Crossword") no longer pushes it out.
+  - Phones (≤ 600 px; the user: "big floating cubes one at a time, not looking good"): today's games are rows on one
+    white sheet (Mobbin: BitePal's daily challenges): a 60 px tile icon, name and note, the button on the right; "Also
+    on the table" the same, 48 px icons, no floats. CSS only (`index.html`); wider screens unchanged. Checked at 390 and
+    360 px, signed in and out, no sideways scroll. The games' own pages were already checked at 390 px when built.
+  - Font: the user asked for a better one than Instrument Serif for the headings; of five shown (Instrument Serif,
+    Fraunces soft, Newsreader, Young Serif, Gloock) the user picked Fraunces with its SOFT axis at 100 (thefaber uses
+    Fraunces too). Google Fonts serves it with SOFT fixed, so no `font-variation-settings`; swapped in `index.html`,
+    `public/404.html` and `public/privacy.html`. It runs wider: card titles 34 → 30 px. Body stays Instrument Sans.
 
 ### Not planned
 Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
@@ -1255,7 +1364,7 @@ decision (the chase mode's police are the one exception, and only when it is on)
   and 7.3 backends are built, puzzlecafe's deployed 2026-12-02; puzzlecafe's topic pages and stickynotes' consent page
   and connected apps built 2026-12-02 (not deployed). Phase 7 waits on the user's keys and deploys (7.3's last item).
   Then the calm games (6.5), one at a time, each lighting up its card on the front page (built 2026-11-28): Killer
-  Sudoku, Nonogram, Bridges and Word Ladder done 2026-12-02; next Loop, Kakuro, Solitaire, The Mini. Then Topic of
+  Sudoku, Nonogram, Bridges, Word Ladder, Crossword, Loop, Kakuro and Solitaire done 2026-12-02: the list is built. Then Topic of
   the day (7.2).
   The front page's final scene art (Figma candidates) when the user wants it.
 - The look (Decisions, "The look: natural and textured"): steps 1–4 done 2026-11-28; next, step 5 (road).

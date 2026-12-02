@@ -8,7 +8,7 @@ import { createAutodrive } from './autodrive.ts';
 import { type CarName, GARAGE, PAINTS, createCarModel, createFlames, loadCar, turnWheels } from './car.ts';
 import { LEVELS, type Level, createChase } from './chase.ts';
 import { createDaylight, night, smog, smogDay, smogNight } from './daylight.ts';
-import { type Mode, createFidelity } from '../pafe/fidelity.ts';
+import { KNOBS, type Mode, createFidelity } from '../pafe/fidelity.ts';
 import { createGarage } from './garage.ts';
 import { createHud, createPanel } from './hud.ts';
 import { createMap } from './map.ts';
@@ -548,19 +548,30 @@ function lap(part: keyof typeof laps) {
   lapAt = t;
 }
 
+// The machine, for ?debug and the drive's report: when the drive lags on a player's computer, an integrated GPU, or
+// SwiftShader / "Basic Render Driver" (no hardware acceleration), is the usual answer.
+const be = renderer.backend as {
+  isWebGPUBackend?: boolean;
+  device?: { adapterInfo?: { vendor: string; architecture: string; description: string } };
+  gl?: WebGL2RenderingContext;
+};
+const adapter = be.device?.adapterInfo;
+const glInfo = be.gl?.getExtension('WEBGL_debug_renderer_info');
+const machine = {
+  gpu: String((adapter ? [adapter.vendor, adapter.architecture, adapter.description].filter(Boolean).join(' ') : be.gl?.getParameter(glInfo ? glInfo.UNMASKED_RENDERER_WEBGL : be.gl.RENDERER)) || '?'),
+  backend: be.isWebGPUBackend ? 'WebGPU' : 'WebGL2',
+  cores: navigator.hardwareConcurrency,
+  memory: (navigator as { deviceMemory?: number }).deviceMemory ?? 0,
+  screen: `${screen.width}×${screen.height}@${devicePixelRatio}`,
+  tier,
+};
+
 const debug = params.has('debug') ? debugOverlay() : null;
 function debugOverlay() {
   const el = document.body.appendChild(document.createElement('pre'));
   el.id = 'debug';
-  const backend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
-  // The machine, for a player's screenshot when the drive lags on their computer: an integrated GPU, or SwiftShader /
-  // "Basic Render Driver" (no hardware acceleration), is the usual answer.
-  const be = renderer.backend as { device?: { adapterInfo?: { vendor: string; architecture: string; description: string } }; gl?: WebGL2RenderingContext };
-  const ai = be.device?.adapterInfo;
-  const ext = be.gl?.getExtension('WEBGL_debug_renderer_info');
-  const gpu = ai ? [ai.vendor, ai.architecture, ai.description].filter(Boolean).join(' ') : be.gl?.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : be.gl.RENDERER);
-  const memory = (navigator as { deviceMemory?: number }).deviceMemory;
-  const machine = `${gpu || 'gpu ?'}\n${navigator.hardwareConcurrency} cores  ${memory ?? '?'} GB  ${screen.width}×${screen.height} @${devicePixelRatio}  q ${tier}\n`;
+  const backend = machine.backend;
+  const head = `${machine.gpu}\n${machine.cores} cores  ${machine.memory || '?'} GB  ${machine.screen}  q ${tier}\n`;
   let frames = 0;
   let since = performance.now();
   let worst = 0;
@@ -585,7 +596,7 @@ function debugOverlay() {
     if (now - since < 500) return;
     const { drawCalls, triangles } = renderer.info.render;
     el.textContent =
-      machine +
+      head +
       `${backend}  ${Math.round((frames * 1000) / (now - since))} fps  worst ${(worst * 1000).toFixed(1)} ms\n` +
       `draws ${drawCalls}  tris ${Math.round(triangles / 1000)}k  tiles ${tiles.count}  js ${perf.js.toFixed(1)} ms\n` +
       `${Math.round(car.speed() * 3.6)} km/h  x ${Math.round(carModel.position.x + origin.x)}  z ${Math.round(carModel.position.z + origin.z)}  seed ${SEED}  ` +
@@ -638,6 +649,33 @@ for (const b of warmBarriers) b.geometry.dispose();
 disposeHouses(warmHouses);
 disposeBlocks(warmBlocks);
 for (const m of warmKit) disposeProps(m);
+
+// ---------- one anonymous performance report a drive, 30 s in (public/privacy.html), so a lag on a player's computer
+// shows up without asking them for a screenshot. No cookie goes with it, and none at all under Global Privacy Control.
+// ponytail: one report at 30 s; one at 5 min too would show a laptop throttling as it heats.
+setTimeout(() => {
+  const last = fidelity.log.slice(-20); // the last 20 judged seconds
+  if (!last.length || (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl) return;
+  const mid = (xs: number[]) => xs.sort((a, b) => a - b)[xs.length >> 1];
+  const gpus = last.flatMap((e) => (e.gpu === null ? [] : [e.gpu]));
+  const end = last[last.length - 1];
+  void fetch('/api/v1/device-report', {
+    method: 'POST',
+    credentials: 'omit',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...machine,
+      browser: navigator.userAgent,
+      fps: Math.round(10000 / mid(last.map((e) => e.f50))) / 10,
+      f95: mid(last.map((e) => e.f95)),
+      f99: Math.max(...last.map((e) => e.f99)),
+      late: last.reduce((n, e) => n + e.late, 0),
+      gpuMs: gpus.length ? mid(gpus) : null,
+      cpuMs: mid(last.map((e) => e.cpu)),
+      knobs: [...KNOBS.map((k, i) => `${k.id} ${end.values[i]}`), `rate ${end.rate}`].join(' '),
+    }),
+  }).catch(() => {}); // a report that doesn't arrive costs the player nothing
+}, 30_000);
 
 // ---------- loop
 

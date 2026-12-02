@@ -42,6 +42,14 @@ const rungs = (words: string[], changed: number[]) => svg(76, 92, words.map((w, 
   return `<rect x="${x}" y="${y}" width="15" height="16" rx="3" fill="${end ? INK : hi ? BLUE_BG : '#fff'}" stroke="${end ? INK : LINE}"/>${t(x + 7.5, y + 8, ch, 10, end ? '#fff' : hi ? BLUE : INK)}`;
 }).join('')).join(''));
 
+/** A kakuro black square with its across sum (above the diagonal) and down sum (below), 0 for none. */
+const clueSq = (x: number, y: number, a = 0, d = 0) => `<rect x="${x}" y="${y}" width="24" height="24" fill="${INK}"/>
+  <path d="M${x} ${y}l24 24" stroke="#5e5d57"/>${a ? t(x + 17, y + 7.5, a, 8, '#fff') : ''}${d ? t(x + 7, y + 16.5, d, 8, '#fff') : ''}`;
+/** A small playing card, its rank and suit in the top left. */
+const card = (x: number, y: number, r: string, s: string, isRed: boolean) => `<rect x="${x}" y="${y}" width="30" height="38" rx="4" fill="#fff" stroke="${LINE}"/>
+  ${t(x + 8, y + 9, r, 10, isRed ? '#c8452f' : INK)}${t(x + 21, y + 27, s, 13, isRed ? '#c8452f' : INK)}`;
+const dot = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="2.2" fill="${INK}"/>`;
+
 const pill = (x: number, w: number, s: string, dark: boolean) =>
   `<rect x="${x}" y="3" width="${w}" height="24" rx="12" fill="${dark ? INK : '#fff'}" stroke="${dark ? INK : LINE}"/>${t(x + w / 2, 15, s, 11, dark ? '#fff' : INK)}`;
 
@@ -74,6 +82,39 @@ const HOW: Record<string, { title: string; steps: [pic: string, text: string][] 
       const y = 14 + n * 28;
       return (n === 1 ? bridge(`M19 ${y}H61`) : n === 2 ? bridge(`M19 ${y - 3}H61`) + bridge(`M19 ${y + 3}H61`) : '') + island(10, y, 2, 9) + island(70, y, 2, 9);
     }).join('')), 'Tap the water between two islands, or drag from one toward the other, for none, one or two bridges.'],
+  ] },
+  crossword: { title: 'Crossword', steps: [
+    [svg(76, 76, `${[...'catoxeten'].map((ch, i) => {
+      const x = 4 + (i % 3) * 23, y = 4 + Math.floor(i / 3) * 23;
+      return `${sq(x, y, 23, i === 4 ? INK : i < 3 ? '#fce4ec' : '#fff', INK)}${i === 4 ? '' : t(x + 11.5, y + 13, ch.toUpperCase(), 12)}`;
+    }).join('')}${t(9, 9, 1, 7, '#56554f')}`),
+      'Every row and column across or down answers its clue. Tap a square and type.'],
+    [svg(110, 30, `${pill(2, 50, 'Check', false)}${pill(58, 50, 'Reveal', true)}`),
+      'Tap the square again (or press Space) to turn between across and down. Stuck? <b>Check</b> marks wrong squares, <b>Reveal</b> fills one in.'],
+  ] },
+  loop: { title: 'Loop', steps: [
+    [svg(82, 82, `<path d="M8 8H52V30H30V52H8Z" fill="none" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>
+      ${Array.from({ length: 16 }, (_, i) => dot(8 + (i % 4) * 22, 8 + Math.floor(i / 4) * 22)).join('')}${t(41, 19, 3)}${t(19, 41, 3)}${t(41, 41, 2)}${t(63, 63, 0)}`),
+      'Draw one closed loop along the dotted lines, with no branches and no crossings. Each number says how many sides of its square the loop runs along.'],
+    [svg(110, 30, `<path d="M6 15H30" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>${X(46, 7, 16, '#7c7b75')}${[6, 30, 42, 66, 78, 102].map((x) => dot(x, 15)).join('')}`),
+      'Tap a side for a line, again for a cross (sure it stays empty), again to clear. A number turns grey once its sides are all drawn.'],
+  ] },
+  kakuro: { title: 'Kakuro', steps: [
+    [svg(76, 76, `${clueSq(2, 2)}${clueSq(26, 2, 0, 4)}${clueSq(50, 2, 0, 3)}${clueSq(2, 26, 3)}${clueSq(2, 50, 4)}
+      ${sq(26, 26, 24, '#fff', INK)}${sq(50, 26, 24, '#fff', INK)}${sq(26, 50, 24, '#fff', INK)}${sq(50, 50, 24, BLUE_BG, INK)}
+      ${t(38, 38, 1)}${t(62, 38, 2)}${t(38, 62, 3)}${t(62, 62, '?', 13, BLUE)}`),
+      'Fill the white squares with 1 to 9. Each run adds up to the sum before it: across sums sit above the diagonal, down sums below it.'],
+    [svg(110, 30, `${pill(2, 50, '3 in 2', false)}${pill(58, 50, '1 + 2', true)}`),
+      'No digit twice in a run, so some sums can only be made one way. A sum turns grey once its run is full and adds up.'],
+    [notes, NOTES],
+  ] },
+  solitaire: { title: 'Solitaire', steps: [
+    [svg(70, 80, `${card(20, 4, '9', '♣︎', false)}${card(20, 22, '8', '♥︎', true)}${card(20, 40, '7', '♠︎', false)}`),
+      'Build the seven piles down, red on black and black on red. Only a king goes into an empty pile.'],
+    [svg(110, 50, `${card(6, 6, 'A', '♦︎', true)}${card(40, 6, '2', '♦︎', true)}${card(74, 6, '3', '♦︎', true)}`),
+      'Bring every card home to the four piles at the top, one suit each, from ace up to king. Tap the stock for a new card.'],
+    [svg(110, 30, `${pill(2, 50, 'Tap', true)}${pill(58, 50, 'Drag', false)}`),
+      'Tap a card to send it to its best place, or drag it where you want. Undo takes a move back.'],
   ] },
   ladder: { title: 'Word Ladder', steps: [
     [rungs(['COLD', 'CORD', 'CARD', 'WARD', 'WARM'], [-1, 2, 1, 0, 3]),

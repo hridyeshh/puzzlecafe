@@ -5,7 +5,8 @@ import { type Log, SYNCED, changedDays, kept, readLog, writeLog } from './progre
 
 export const GOOGLE_CLIENT_ID = '1091060907261-uee3ttlqgr8b8eajuk7p19iqbgk4p67i.apps.googleusercontent.com';
 const HINT = 'puzzlecafe.account';
-export type Me = { email: string; name: string };
+/** created: only at the sign-in that made the account (the site onboards it); never kept in the hint. */
+export type Me = { email: string; name: string; created?: boolean };
 
 /** The account as last seen at sign-in, or null. Only a hint: the cookie decides, and a 401 clears it. */
 export function account(): Me | null {
@@ -48,7 +49,7 @@ async function signIn(path: string, body: unknown): Promise<Me | null> {
   const r = await api('POST', path, body);
   if (!r.ok) return null;
   const me: Me = await r.json();
-  hint(me);
+  hint({ email: me.email, name: me.name });
   return me;
 }
 
@@ -84,7 +85,10 @@ export async function sync(): Promise<Log | null> {
   const r = await api('POST', '/results', changes()).catch(() => null);
   if (r?.status === 401) hint(null);
   if (!r?.ok) return null;
-  const { days } = (await r.json()) as { days: Log };
+  const { days } = (await r.json()) as { days: Log }, mine = readLog();
+  for (const [day, games] of Object.entries(days)) { // a backend from before `late` drops it: keep ours
+    for (const [game, e] of Object.entries(games)) if (mine[day]?.[game]?.late) e.late = true;
+  }
   writeLog(days);
   writeLog(days, SYNCED);
   return days;
@@ -135,12 +139,23 @@ export const disconnect = (): Promise<boolean> => api('DELETE', '/stickynotes').
 
 export type Settings = { genres: string[]; timeZone: string; morningEmail: boolean; emailHour: number; stickynotes: boolean };
 
-/** The account's settings (GET /me), or with a change, saved and answered (PATCH /me); null if that failed. */
-export const settings = (change?: Partial<Settings>): Promise<(Me & Settings) | null> =>
-  api(change ? 'PATCH' : 'GET', '/me', change).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+/** The account's settings (GET /me), or with a change, saved and answered (PATCH /me); null if that failed. The answer
+ * refreshes the hint, so a new name greets at once. */
+export const settings = (change?: Partial<Settings & { name: string }>): Promise<(Me & Settings) | null> =>
+  api(change ? 'PATCH' : 'GET', '/me', change)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((me: (Me & Settings) | null) => {
+      if (me) hint({ email: me.email, name: me.name });
+      return me;
+    })
+    .catch(() => null);
 
-export const genres = (): Promise<{ id: string; name: string }[]> =>
-  api('GET', '/genres').then((r) => (r.ok ? r.json() : [])).catch(() => []);
+let genreList: Promise<{ id: string; name: string }[]> | undefined;
+/** The topic genres, fetched once per page (a failure isn't kept: the next call asks again). */
+export function genres(): Promise<{ id: string; name: string }[]> {
+  genreList ??= api('GET', '/genres').then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
+  return genreList.catch(() => ((genreList = undefined), []));
+}
 
 const TZ = 'puzzlecafe.tz';
 

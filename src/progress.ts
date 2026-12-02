@@ -2,10 +2,14 @@
 // (greeting, card states, streak, the week). Until accounts (Phase 7) this is "signed in". Each game keeps its own
 // detailed save besides; this is only what the page needs.
 
-export type Entry = { s: number; done?: true; level?: string }; // seconds spent, solved, the level played
+// seconds spent, solved, the level played; late: first played after its day (it shows in the calendars, never in the streak)
+export type Entry = { s: number; done?: true; level?: string; late?: true };
 export type Log = Record<string, Record<string, Entry>>; // 'YYYY-MM-DD' (local) → game id → entry
 
 const KEY = 'puzzlecafe.days';
+
+/** The first day of the dailies on the live site: every game's calendar starts here. */
+export const LAUNCH = '2026-12-01';
 
 /** The local date as YYYY-MM-DD. */
 export function dayKey(d: Date): string {
@@ -52,11 +56,13 @@ export function writeLog(log: Log, key = KEY) {
   }
 }
 
-/** A solved day never un-solves (the backend keeps the same rule); otherwise the latest entry wins. */
+/** A solved day never un-solves (the backend keeps the same rule); otherwise the latest entry wins. An entry first
+ * written after its day is late, and stays late. */
 export function record(game: string, day: string, entry: Entry) {
-  const log = readLog();
-  if (log[day]?.[game]?.done && !entry.done) return;
-  (log[day] ??= {})[game] = entry;
+  const log = readLog(), was = log[day]?.[game];
+  if (was?.done && !entry.done) return;
+  const late = was ? was.late : day < dayKey(new Date());
+  (log[day] ??= {})[game] = late ? { ...entry, late: true } : entry;
   writeLog(log);
 }
 
@@ -67,7 +73,7 @@ export function changedDays(base: Log, log: Log): Log {
   for (const [day, games] of Object.entries(log)) {
     for (const [game, e] of Object.entries(games)) {
       const b = base[day]?.[game];
-      if (!b || b.s !== e.s || !b.done !== !e.done || (b.level ?? '') !== (e.level ?? '')) (out[day] ??= {})[game] = e;
+      if (!b || b.s !== e.s || !b.done !== !e.done || !b.late !== !e.late || (b.level ?? '') !== (e.level ?? '')) (out[day] ??= {})[game] = e;
     }
   }
   return out;
@@ -78,12 +84,14 @@ export function solvedOn(log: Log, day: string): number {
   return Object.values(log[day] ?? {}).filter((e) => e.done).length;
 }
 
-/** Days in a row with a solved daily, ending today, or yesterday while today has none yet. */
+/** Days in a row with a daily solved on its day (late ones don't count), ending today, or yesterday while today has none
+ * yet. */
 export function streak(log: Log, today: Date): number {
   const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  if (!solvedOn(log, dayKey(d))) d.setDate(d.getDate() - 1);
+  const onTime = (day: string) => Object.values(log[day] ?? {}).some((e) => e.done && !e.late);
+  if (!onTime(dayKey(d))) d.setDate(d.getDate() - 1);
   let n = 0;
-  while (solvedOn(log, dayKey(d))) {
+  while (onTime(dayKey(d))) {
     n++;
     d.setDate(d.getDate() - 1);
   }

@@ -7,7 +7,7 @@
     <meta name="description" content="Calm daily puzzles: sudoku and more, new every morning and the same for everyone. And Open Road, an endless quiet drive." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..500,100;1,9..144,300..500,100&display=swap" />
     <link rel="icon" href="/favicon.ico" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/icon-180.png" />
@@ -178,7 +178,7 @@
          the drive. */
       :is(#home, #drive, .puzzle, .reading) {
         --c-page: #f4f3ef; --c-ink: #1e1e1b; --c-soft: #56554f; --c-quiet: #7c7b75; --c-line: #e3e1da; --c-focus: #2f62d8;
-        --serif: 'Instrument Serif', Georgia, serif; --sans: 'Instrument Sans', system-ui, sans-serif;
+        --serif: 'Fraunces', Georgia, serif; --sans: 'Instrument Sans', system-ui, sans-serif;
         color: var(--c-ink); font: 16px/1.5 var(--sans);
       }
       :is(#home, #drive, .puzzle, .reading) :focus-visible { outline: 3px solid var(--c-focus); outline-offset: 3px; }
@@ -206,14 +206,15 @@
       .hero-text p { font-size: 18px; text-wrap: balance; }
       #today { position: relative; margin-top: -260px; }
       #home.back #today { margin-top: -220px; }
-      .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
+      .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; }
       .card { display: flex; flex-direction: column; padding: 12px; border-radius: 26px; background: #fff; box-shadow: 0 24px 50px rgb(30 30 27 / 0.14); text-decoration: none; }
       .card .tile { position: relative; display: grid; place-items: center; height: 210px; border-radius: 18px; background: var(--tile); }
       #home.back .card .tile { height: 180px; }
       .card .tile svg { width: 120px; height: 120px; }
-      .card .foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 18px 12px 10px; }
+      .card .foot { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 18px 12px 10px; }
+      .card .foot .pill { margin-top: auto; } /* every card's button in the same place: under the words, at the card's foot */
       .card .words { display: flex; flex-direction: column; gap: 4px; }
-      .card strong { font: 400 34px/1 var(--serif); }
+      .card strong { font: 400 30px/1.05 var(--serif); letter-spacing: -0.01em; } /* Fraunces runs wider than the old serif */
       .card .note, .mini span { font-size: 14px; color: var(--c-soft); font-variant-numeric: tabular-nums; }
       .badge { position: absolute; top: 12px; right: 12px; padding: 5px 10px; border-radius: 999px; background: #e4f2e6; color: #23633a; font-size: 12px; font-weight: 600; }
       .pill { flex: none; padding: 12px 18px; border-radius: 999px; background: var(--c-ink); color: #fff; font-size: 14px; font-weight: 600; line-height: 20px; }
@@ -222,12 +223,36 @@
       .card.solved { opacity: 0.92; }
       .card.soon { box-shadow: 0 16px 40px rgb(30 30 27 / 0.08); }
       .card.soon strong, .mini.soon strong { color: var(--c-soft); }
-      .card.next { translate: 0 -14px; box-shadow: 0 30px 60px rgb(30 30 27 / 0.2); }
       #star { padding-top: 56px; } /* Open Road, the star game: first after today's cards */
       #games { padding-block: 64px 40px; }
       .shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; margin-top: 22px; }
       .mini { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 18px; background: #fff; box-shadow: 0 1px 0 var(--c-line); text-decoration: none; }
       .mini svg { width: 44px; height: 44px; background: var(--tile); }
+      /* Each game's floating things (landing.ts FLOATS), bobbing round its icon */
+      .card .tile { overflow: hidden; }
+      .mini { position: relative; overflow: hidden; }
+      .card .tile > svg { position: relative; z-index: 1; }
+      .badge { z-index: 1; }
+      .floats { position: absolute; inset: 0; pointer-events: none; font-size: 15px; }
+      .mini .floats { font-size: 10px; }
+      .fl { position: absolute; left: var(--x); top: var(--y); animation: fl-bob 6s ease-in-out calc(var(--k) * -2.1s) infinite; }
+      @keyframes fl-bob { 0%, 100% { transform: translate(0, 0) rotate(var(--r, -6deg)); } 50% { transform: translate(var(--dx, 3px), -9px) rotate(calc(var(--r, -6deg) * -1)); } }
+      .fl b { display: grid; place-items: center; min-width: 1.9em; height: 1.9em; box-sizing: border-box; color: var(--c-ink); font: 600 1em/1 var(--sans); }
+      .f-dg b { border-radius: 0.3em; background: #fff; box-shadow: 0 2px 6px rgb(30 30 27 / 0.12); color: #2f62d8; }
+      .f-cage b { place-items: start; padding: 0.2em; border: 1.5px dashed #c2410c; border-radius: 0.2em; color: #c2410c; font-size: 0.8em; min-width: 2.4em; height: 2.4em; }
+      .f-lt b { border-radius: 0.35em; background: #fff; box-shadow: inset 0 0 0 1.5px var(--c-ink); }
+      .f-cw b { background: #fff; box-shadow: inset 0 0 0 1.5px var(--c-ink); }
+      .f-isle b { border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px var(--c-ink); }
+      .f-px { animation-name: fl-pop; }
+      .f-px b { min-width: 0.9em; height: 0.9em; background: var(--c-ink); }
+      @keyframes fl-pop { 0%, 100% { transform: scale(0.3); opacity: 0.2; } 45%, 60% { transform: scale(1); opacity: 1; } }
+      .f-loop { animation: fl-spin 16s linear calc(var(--k) * -5s) infinite; }
+      .f-loop b { min-width: 2.4em; height: 1.6em; border: 2px solid var(--c-ink); border-radius: 0.45em; }
+      @keyframes fl-spin { to { transform: rotate(360deg); } }
+      .f-kk b { border-radius: 0.2em; background: linear-gradient(to top right, transparent calc(50% - 0.5px), #5e5d57 0 calc(50% + 0.5px), transparent 0) var(--c-ink); color: #fff; font-size: 0.75em; min-width: 2.4em; height: 2.4em; place-items: start end; padding: 0.25em; }
+      .f-card { --r: -14deg; --dx: 8px; }
+      .f-card b { place-items: start; min-width: 1.9em; height: 2.6em; padding: 0.25em; border-radius: 0.25em; background: #fff; box-shadow: 0 2px 6px rgb(30 30 27 / 0.18), inset 0 0 0 1px #d6d2c7; font-size: 0.85em; }
+      .f-card b.r { color: #c8452f; }
       .mini strong { font-size: 17px; font-weight: 600; line-height: 1.2; }
       .mini span { margin-top: -6px; font-size: 13px; }
       .road { position: relative; display: flex; align-items: flex-end; width: 100%; height: clamp(280px, 36vw, 420px); padding: 0; overflow: hidden; border: 0; border-radius: 26px; color: #fff; font: inherit; text-align: left; box-shadow: 0 24px 50px rgb(30 30 27 / 0.14); }
@@ -266,11 +291,31 @@
       @media (hover: hover) {
         :is(a.card, a.mini, button.road) { transition: translate 0.25s ease, box-shadow 0.25s ease; }
         :is(a.card, a.mini, button.road):hover { translate: 0 -6px; box-shadow: 0 30px 60px rgb(30 30 27 / 0.18); }
-        a.card.next:hover { translate: 0 -20px; }
       }
-      @media (max-width: 480px) {
-        .card .tile, #home.back .card .tile { height: 140px; }
-        .card .tile svg { width: 88px; height: 88px; }
+      /* Phones: today's games as rows on one white sheet (Mobbin: BitePal's daily challenges), not a stack of big
+         cards: the tile shrinks to an icon on the left, the name and note beside it, the button on the right. */
+      @media (max-width: 600px) {
+        #today, #home.back #today { margin-top: -200px; }
+        .cards { gap: 0; padding: 4px 16px; border-radius: 26px; background: #fff; box-shadow: 0 24px 50px rgb(30 30 27 / 0.14); }
+        .card { flex-direction: row; align-items: center; gap: 14px; padding: 14px 0; border-radius: 0; background: none; box-shadow: none; }
+        .card + .card { border-top: 1px solid var(--c-line); }
+        .card .tile, #home.back .card .tile { flex: none; width: 60px; height: 60px; border-radius: 16px; }
+        .card .tile svg { width: 38px; height: 38px; }
+        .card :is(.floats, .badge) { display: none; }
+        .card .foot { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding: 0; }
+        .card .words { min-width: 0; gap: 2px; }
+        .card strong { font-size: 22px; }
+        .card .note { font-size: 13px; }
+        .card .foot .pill { margin-top: 0; padding: 9px 16px; font-size: 13px; }
+        .card.solved { opacity: 1; }
+        .card.solved strong { color: var(--c-soft); }
+        /* the other games the same way: rows on one sheet, icon left, name and note right */
+        .shelf { grid-template-columns: 1fr; gap: 0; padding: 4px 16px; border-radius: 26px; background: #fff; box-shadow: 0 1px 0 var(--c-line); }
+        .mini { display: grid; grid-template-columns: 48px 1fr; align-items: center; column-gap: 14px; row-gap: 2px; padding: 12px 0; border-radius: 0; background: none; box-shadow: none; }
+        .mini + .mini { border-top: 1px solid var(--c-line); }
+        .mini svg { grid-row: span 2; width: 48px; height: 48px; border-radius: 12px; }
+        .mini .floats { display: none; }
+        .mini span { margin-top: 0; }
       }
 
       /* The drive's options, and the veil while it loads. */
@@ -283,17 +328,17 @@
       #drive p { margin: 6px 0 18px; color: var(--c-soft); }
       #drive fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 0; border: 0; }
       #drive legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; color: var(--c-soft); }
-      :is(#drive, #prefs) fieldset label { position: relative; padding: 9px 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--c-line); font-size: 14px; cursor: pointer; }
-      :is(#drive, #prefs) fieldset label:has(:checked) { background: var(--c-ink); color: #fff; box-shadow: none; }
-      :is(#drive, #prefs) fieldset label:has(:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
-      :is(#drive, #prefs) fieldset input { position: absolute; opacity: 0; pointer-events: none; }
+      :is(#drive fieldset, #prefs fieldset, #signin-genres) label { position: relative; padding: 9px 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--c-line); font-size: 14px; cursor: pointer; }
+      :is(#drive fieldset, #prefs fieldset, #signin-genres) label:has(:checked) { background: var(--c-ink); color: #fff; box-shadow: none; }
+      :is(#drive fieldset, #prefs fieldset, #signin-genres) label:has(:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+      :is(#drive fieldset, #prefs fieldset, #signin-genres) input { position: absolute; opacity: 0; pointer-events: none; }
       #drive .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
       #drive button { padding: 13px 22px; border: 0; border-radius: 999px; background: var(--c-ink); color: #fff; font: 600 15px var(--sans); cursor: pointer; }
       #drive button.ghost { background: none; color: var(--c-ink); box-shadow: inset 0 0 0 1px var(--c-line); }
       #drive .keys { margin: 16px 0 0; font-size: 13px; }
       #veil { position: fixed; inset: 0; z-index: 20; display: none; place-content: center; gap: 18px; padding: 24px; background: var(--night); color: var(--ink); text-align: center; font: 16px/1.5 'Instrument Sans', system-ui, sans-serif; }
       .to-drive #veil, #veil.on { display: grid; }
-      #veil h2 { margin: 0; font: 400 clamp(36px, 6vw, 56px)/1 'Instrument Serif', Georgia, serif; }
+      #veil h2 { margin: 0; font: 400 clamp(36px, 6vw, 56px)/1 'Fraunces', Georgia, serif; }
       #veil .bar { width: min(320px, 70vw); height: 3px; margin: 0 auto; overflow: hidden; border-radius: 2px; background: var(--track); }
       #veil .bar i { display: block; width: 40%; height: 100%; background: var(--ink); animation: slide 1.2s ease-in-out infinite; }
       @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
@@ -302,6 +347,12 @@
       /* A puzzle's page (sudoku.ts and the games after it): the bar, the tools, the end line. Boards style themselves. */
       .puzzle { position: fixed; inset: 0; z-index: 9; overflow-y: auto; box-sizing: border-box; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: var(--c-page); }
       .puzzle .sheet { display: grid; gap: 16px; width: min(560px, 100%); margin: 0 auto; }
+      /* Wide screens: the bar stays at the top (as game apps do), the rest centred in the room below; taller, it scrolls */
+      @media (min-width: 700px) {
+        .puzzle .sheet { display: flex; flex-direction: column; min-height: 100%; }
+        .puzzle .bar { margin-bottom: auto; }
+        .puzzle .sheet::after { content: ''; margin: auto 0 -16px; } /* -16px: no gap after it */
+      }
       .puzzle .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
       .puzzle .title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
       .puzzle h1 { margin: 0; font: 400 clamp(36px, 8vw, 48px)/1 var(--serif); }
@@ -324,6 +375,62 @@
       .puzzle .tools button { flex: 1 1 auto; cursor: pointer; }
       .puzzle .tools button[aria-pressed='true'] { background: var(--c-ink); color: #fff; box-shadow: none; }
       .puzzle .won { margin: 0; padding: 14px 16px; border-radius: 18px; background: #e4f2e6; color: #23633a; font-weight: 600; text-align: center; }
+      .puzzle a.help { display: grid; place-items: center; text-decoration: none; }
+      .puzzle .more { justify-self: center; align-self: center; min-height: 48px; padding: 0 28px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--c-ink); color: var(--c-ink); font: 600 15px/48px var(--sans); text-decoration: none; }
+      @media (hover: hover) { .puzzle .more:hover { background: #fff; } }
+      /* A game's calendar (landing.ts showCalendar) */
+      .calendar .head { display: flex; align-items: center; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid var(--c-line); }
+      .calendar .ico svg { display: block; width: 52px; height: 52px; border-radius: 12px; background: var(--tile); }
+      .calendar .head p { margin: 6px 0 0; color: var(--c-soft); }
+      .calendar .months { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .calendar .months h2 { margin: 0; font: 400 clamp(24px, 6vw, 30px)/1 var(--serif); }
+      .calendar .round { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1px var(--c-line); color: var(--c-ink); font: 500 24px/1 var(--sans); text-decoration: none; }
+      .calendar .round.off { opacity: 0.35; }
+      .calendar .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 14px 6px; }
+      .calendar .cal b { margin-inline: -3px; padding-bottom: 10px; border-bottom: 1.5px solid var(--c-ink); font-size: 14px; font-weight: 600; text-align: center; }
+      .calendar .day { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 66px; color: var(--c-ink); font-size: 14px; font-variant-numeric: tabular-nums; text-decoration: none; }
+      :is(.calendar .day, .calendar .key) .sq { display: grid; place-items: center; width: min(46px, 100%); aspect-ratio: 1; box-sizing: border-box; border-radius: 12px; background: #ecebe6; box-shadow: inset 0 0 0 1px #d6d2c7; color: var(--c-ink); }
+      :is(.calendar .day.started .sq, .calendar .key .sq.started) { background: linear-gradient(to top, var(--tile) 50%, #fff 50%); box-shadow: inset 0 0 0 1.5px var(--c-ink); }
+      :is(.calendar .day.done .sq, .calendar .key .sq.done) { background: var(--tile); box-shadow: inset 0 0 0 1.5px var(--c-ink); }
+      .calendar .day.now .sq { outline: 2.5px solid var(--c-focus); outline-offset: 2px; }
+      .calendar .day.now .n { font-weight: 700; }
+      .calendar .day.later i { width: 10px; height: 10px; margin-top: 18px; border-radius: 50%; background: #dcdad3; }
+      @media (hover: hover) { .calendar a.day:hover .sq { box-shadow: inset 0 0 0 1.5px var(--c-ink); } }
+      .calendar .key { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 0; color: var(--c-soft); font-size: 13px; }
+      .calendar .key .sq { width: 16px; border-radius: 4px; margin-left: 10px; }
+      /* A day's table (landing.ts showDay): the games as covers standing on shelves, three to a shelf, names below */
+      .table .sheet { width: min(700px, 100%); }
+      .table .lede { display: grid; gap: 8px; text-align: center; }
+      .table .lede > * { margin: 0; }
+      .table .lede span { font-size: 14px; letter-spacing: 0.04em; color: var(--c-soft); }
+      .table .lede p { color: var(--c-soft); }
+      .table .rows { --gap: clamp(14px, 4.5vw, 44px); --over: clamp(10px, 3vw, 28px); display: grid; gap: clamp(24px, 5vw, 44px); margin-top: 12px; }
+      .table .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--gap); margin-inline: var(--over); }
+      .table .slot { display: flex; flex-direction: column; color: var(--c-ink); text-decoration: none; }
+      .table .slot:focus-visible { outline: none; }
+      .table .slot:focus-visible .cover { outline: 3px solid var(--c-focus); outline-offset: 3px; }
+      .table .cover { position: relative; z-index: 1; display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: 14px 14px 3px 3px; background: var(--tile); box-shadow: inset 0 0 0 1px rgb(30 30 27 / 0.06), 0 12px 16px -10px rgb(30 30 27 / 0.4); }
+      .table .cover > svg { position: relative; z-index: 1; width: 46%; height: auto; }
+      .table .cover .pill { position: absolute; bottom: 8%; z-index: 1; padding: 8px 16px; font-size: 13px; opacity: 0; transition: opacity 0.2s ease; }
+      .table .cover .pill.solved { background: #fff; }
+      /* the shelf: one plank per cover, run into the gaps so a row reads as one board; gradients, so the joins don't show */
+      .table .plank { height: 24px; margin: -3px calc(var(--gap) / -2) 0; background: linear-gradient(#fff 0 3px, #faf9f6 3px 11px, #d9d6cc 11px 12px, rgb(30 30 27 / 0.08) 12px, transparent); }
+      .table .slot:first-child .plank { margin-left: calc(-1 * var(--over)); }
+      .table .slot:last-child .plank { margin-right: calc(-1 * var(--over)); }
+      .table .label { display: grid; gap: 2px; padding-top: 2px; }
+      .table .label strong { font-size: 15px; font-weight: 600; line-height: 1.25; }
+      .table .label span { font-size: 13px; color: var(--c-soft); font-variant-numeric: tabular-nums; }
+      .table .solved .label span { color: #23633a; font-weight: 600; }
+      @media (hover: hover) {
+        .table .cover { transition: translate 0.25s ease, box-shadow 0.25s ease; }
+        .table .slot:is(:hover, :focus-visible) .cover { translate: 0 -8px; box-shadow: inset 0 0 0 1px rgb(30 30 27 / 0.06), 0 22px 24px -12px rgb(30 30 27 / 0.35); }
+        .table .slot:is(:hover, :focus-visible) .pill { opacity: 1; }
+      }
+      @media (max-width: 600px) {
+        .table .floats { font-size: 10px; }
+        .table .label strong { font-size: 14px; }
+        .table .label span { font-size: 12px; }
+      }
       .puzzle .keys { margin: 0; color: var(--c-soft); font-size: 13px; }
       @media (pointer: coarse) { .puzzle .keys { display: none; } }
       @media (hover: hover) { .puzzle :is(.back, select, .tools button):hover { box-shadow: inset 0 0 0 1px var(--c-soft); } }
@@ -355,7 +462,7 @@
       .modal[open] { animation: open 0.2s ease-out; }
       .modal::backdrop { background: rgb(30 30 27 / 0.45); }
       .modal :focus-visible { outline: 3px solid var(--c-focus); outline-offset: 3px; }
-      .modal h2 { margin: 0; font: 400 34px/1.05 'Instrument Serif', Georgia, serif; }
+      .modal h2 { margin: 0; font: 400 34px/1.05 'Fraunces', Georgia, serif; }
       .modal p { margin: 8px 0 18px; color: var(--c-soft); }
       .modal form { display: grid; gap: 8px; }
       .modal label { font-size: 13px; font-weight: 600; color: var(--c-soft); }
@@ -388,6 +495,20 @@
       #signin .mail { display: block; margin-bottom: 14px; }
       #signin-sent strong { color: var(--c-ink); }
       #signin .stack { display: grid; gap: 10px; }
+      /* Onboarding: the steps' bars, the greeting previewed on the band, the name, the topics as chips (+, then ✓) */
+      #signin > .band .hello { position: absolute; inset: 0 0 auto; z-index: 1; margin: 0; padding: 22px 72px 26px 24px; background: linear-gradient(rgb(20 40 80 / 0.4), transparent); color: #fff; font: 400 32px/1.05 'Fraunces', Georgia, serif; text-shadow: 0 1px 12px rgb(20 50 110 / 0.5); overflow-wrap: anywhere; }
+      #signin .steps { display: flex; gap: 6px; margin: 0 0 14px; }
+      #signin .steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--c-line); }
+      #signin .steps i.on { background: var(--c-ink); }
+      #signin .who { margin: 0 0 4px; font-size: 13px; }
+      #signin .who strong { color: var(--c-ink); font-weight: 600; }
+      #signin-first { min-height: 56px; margin-bottom: 6px; font-size: 20px; }
+      #signin-genres { display: flex; flex-wrap: wrap; gap: 8px; max-height: min(320px, 42vh); margin: 0; padding: 2px; overflow-y: auto; border: 0; }
+      #signin-genres label::before { content: '+'; margin-right: 6px; font-weight: 600; }
+      #signin-genres label:has(:checked)::before { content: '✓'; }
+      #signin .count { margin: 6px 0 12px; font-size: 13px; }
+      #signin .acts button[type='submit'] { flex: 1; }
+      #prefs .name { display: grid; gap: 6px; }
       #signin .go { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 999px; background: var(--c-ink); color: #fff; font-weight: 600; text-decoration: none; }
       @media (max-width: 600px) {
         :is(#signin, #connect) { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 28px 28px 0 0; max-height: calc(100% - 24px); }
@@ -491,7 +612,7 @@
       #connect .stack { display: grid; gap: 10px; margin-top: 26px; }
       #connect .small { margin-top: 14px; color: var(--c-soft); text-align: center; }
       #prefs { gap: 14px; margin: 0 0 20px; padding-top: 18px; border-top: 1px solid var(--c-line); }
-      #prefs h3 { margin: 0; font: 400 24px/1.1 'Instrument Serif', Georgia, serif; }
+      #prefs h3 { margin: 0; font: 400 24px/1.1 'Fraunces', Georgia, serif; }
       #prefs fieldset { margin: 0; padding: 0; border: 0; }
       #prefs fieldset > div { display: flex; flex-wrap: wrap; gap: 8px; }
       #prefs legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; color: var(--c-soft); }
@@ -563,7 +684,7 @@
       </form>
     </dialog>
     <dialog id="signin" class="modal" aria-labelledby="signin-title">
-      <div class="band" aria-hidden="true"><img class="scene px" src="/art/scene.svg" alt="" /></div>
+      <div class="band" aria-hidden="true"><img class="scene px" src="/art/scene.svg" alt="" /><p class="hello" id="signin-hello" hidden></p></div>
       <button type="button" class="shut" id="signin-close" aria-label="Close">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
       </button>
@@ -597,6 +718,26 @@
           </div>
           <p class="small">Nothing yet? Look in spam, or <button type="button" class="link" id="signin-resend">send it again</button></p>
         </div>
+        <!-- Onboarding (landing.ts onboard): a new account goes on from sign-in to its name, then its topics. -->
+        <form id="signin-name" hidden>
+          <p class="steps" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></p>
+          <p class="who">Signed in as <strong id="signin-who"></strong></p>
+          <h2 id="name-title">What should we call you?</h2>
+          <p>It's how we'll say good morning.</p>
+          <input id="signin-first" aria-labelledby="name-title" autocomplete="given-name" maxlength="40" placeholder="Your first name" />
+          <button type="submit">Continue</button>
+        </form>
+        <form id="signin-topics" hidden>
+          <p class="steps" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></p>
+          <h2 id="topics-title">What would you like to read about?</h2>
+          <p>Each morning, one short topic sits beside the puzzles. Pick a few, or none for a different one each day.</p>
+          <fieldset id="signin-genres" aria-labelledby="topics-title"></fieldset>
+          <p class="count" id="topics-count" role="status"></p>
+          <div class="acts">
+            <button type="submit">Start playing</button>
+            <button type="button" class="ghost" id="topics-back">Back</button>
+          </div>
+        </form>
         <p class="note" id="signin-note" role="status"></p>
         <p class="small foot"><a href="/privacy.html">What we keep</a></p>
       </div>
@@ -606,6 +747,7 @@
         <h2 id="account-title">Settings</h2>
         <p>Signed in as <strong id="account-email"></strong></p>
         <form id="prefs" hidden>
+          <label class="name">What we call you<input id="prefs-name" autocomplete="given-name" maxlength="40" /></label>
           <h3>Topic of the day</h3>
           <fieldset><legend>Your genres (none: every genre in turn)</legend><div id="prefs-genres"></div></fieldset>
           <div class="mail"><label><input type="checkbox" id="prefs-mail" />Email it to me each morning at</label>

@@ -4,6 +4,7 @@
 // daily's summary in the page's log (progress.ts).
 import { helping, howTo } from './howto.ts';
 import { dayKey, dayName, readLog, record } from './progress.ts';
+import { archive } from './puzzlepage.ts';
 import { type Cage, type Level, LEVELS, dailySeed, generate, killer, peers } from './sudokugrid.ts';
 
 const STYLE = `
@@ -81,7 +82,7 @@ export function start(params: URLSearchParams) {
   root.id = 'sudoku';
   root.className = 'puzzle';
   root.innerHTML = `<div class="sheet">
-    <div class="bar"><a class="back" href="${location.pathname}">← Today</a><span class="clock" id="su-clock" aria-label="Time"></span></div>
+    <div class="bar"><a class="back" href="${location.pathname}">← Today</a><span class="clock" id="su-clock" aria-label="Time"></span>${daily ? archive(id).button : ''}</div>
     <div class="title">
       <h1>${id === 'killer' ? 'Killer Sudoku' : 'Sudoku'}</h1>
       <span class="meta"><span>${daily ? dayName(date) : 'A random one'}</span><select id="su-level" aria-label="Level">${LEVEL_NAMES.map((l) => `<option value="${l}"${l === level ? ' selected' : ''}>${l[0].toUpperCase()}${l.slice(1)}</option>`).join('')}</select></span>
@@ -96,6 +97,7 @@ export function start(params: URLSearchParams) {
       ${daily ? '' : '<button type="button" id="su-new">New puzzle</button>'}
     </div>
     <p class="won" id="su-won" role="status" hidden></p>
+    ${daily ? archive(id).more : ''}
     <p class="keys">1–9 fill · N notes · arrows move · Backspace clear · Z undo · Esc back to today</p>
   </div>`;
   document.body.append(root);
@@ -118,6 +120,7 @@ export function start(params: URLSearchParams) {
   const showTime = () => (clockOut.textContent = clock(seconds));
   const showWon = () => {
     won.hidden = false;
+    root.querySelector<HTMLElement>('.more')?.removeAttribute('hidden');
     won.textContent = `Solved in ${clock(seconds)}. ${!daily ? 'Another?' : day === dayKey(new Date()) ? 'A new one tomorrow.' : ''}`;
   };
 

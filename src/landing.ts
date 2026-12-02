@@ -2,9 +2,9 @@
 // today's puzzles as cards rising out of a pixel scene, the other games below, the drive behind a dialog. What this
 // browser has played (progress.ts) decides the greeting, each card's state, the streak and the week.
 // ?play goes straight to the drive (the map's travel links reload into it); ?<game> straight to that game; ?archive
-// to every past day (signed in); ?signin opens the sign-in dialog, ?signin=<token> redeems an emailed link.
+// to every past day (signed in); ?day=YYYY-MM-DD to that day's table of games (Your week); ?signin opens the sign-in dialog, ?signin=<token> redeems an emailed link.
 import { type Me, account, connected, deleteAccount, disconnect, emailLink, genres, sendTimeZone, settings, showGoogle, signOut, sync, verifyLink, watch } from './account.ts';
-import { type Entry, type Log, dayKey, dayName, kept, readLog, solvedOn, streak } from './progress.ts';
+import { type Entry, LAUNCH, type Log, dayKey, dayName, dayOf, kept, readLog, solvedOn, streak } from './progress.ts';
 import { LEVELS, type Level } from './sudokugrid.ts';
 import { GEAR, NO_CONSENT, PENDING, type Then, consent, esc, showTopic, strip, today } from './topic.ts';
 
@@ -20,13 +20,17 @@ const LOAD: Record<string, () => Promise<{ start(params: URLSearchParams): void 
   nonogram: () => import('./nonogram.ts'),
   bridges: () => import('./bridges.ts'),
   ladder: () => import('./ladder.ts'),
+  crossword: () => import('./crossword.ts'),
+  loop: () => import('./loop.ts'),
+  kakuro: () => import('./kakuro.ts'),
+  solitaire: () => import('./solitaire.ts'),
 };
 
 interface Game { id: string; title: string; line: string; tile: string; icon: string; today?: true }
 const px = (body: string) => `<svg viewBox="0 0 15 15" shape-rendering="crispEdges" aria-hidden="true">${body}</svg>`;
 const keptLevel = kept('puzzlecafe.sudoku.level');
 const level: Level = keptLevel && keptLevel in LEVELS ? (keptLevel as Level) : 'medium';
-// The pixel icons are the canvas's (O4Landing), The Mini's drawn to match.
+// The pixel icons are the canvas's (O4Landing), the crossword's drawn to match.
 const GAMES: Game[] = [
   { id: 'sudoku', title: 'Sudoku', line: `${level[0].toUpperCase()}${level.slice(1)} · ${LEVELS[level]} givens`, tile: '#dce6fb', today: true,
     icon: px('<rect x="1" y="1" width="13" height="13" fill="#fff"/><path d="M1 1h13v1H1zM1 13h13v1H1zM1 1h1v13H1zM13 1h1v13h-1zM5 1h1v13H5zM9 1h1v13H9zM1 5h13v1H1zM1 9h13v1H1z" fill="#1e1e1b"/><path d="M3 3h1v1H3zM11 11h1v1h-1z" fill="#2f62d8"/><path d="M7 7h1v1H7z" fill="#1e1e1b"/>') },
@@ -44,9 +48,21 @@ const GAMES: Game[] = [
     icon: px('<rect x="1" y="1" width="13" height="13" fill="#fff"/><path d="M1 1h13v4H1zM1 1h4v13H1zM9 5h1v9H9zM5 9h9v1H5zM13 5h1v9h-1zM5 13h9v1H5z" fill="#1e1e1b"/>') },
   { id: 'solitaire', title: 'Solitaire', line: "Today's deal", tile: '#e6efd0',
     icon: px('<rect x="2" y="4" width="7" height="9" fill="#1e1e1b"/><rect x="3" y="5" width="5" height="7" fill="#fff"/><rect x="6" y="2" width="7" height="9" fill="#1e1e1b"/><rect x="7" y="3" width="5" height="7" fill="#fff"/><path d="M9 4h1v1H9zM8 5h3v1H8zM9 6h1v1H9z" fill="#c8452f"/>') },
-  { id: 'mini', title: 'The Mini', line: 'A 5×5 crossword', tile: '#fce4ec',
+  { id: 'crossword', title: 'Crossword', line: 'A 5×5 crossword', tile: '#fce4ec', today: true,
     icon: px('<rect x="1" y="1" width="13" height="13" fill="#fff"/><path d="M1 1h13v1H1zM1 4h13v1H1zM1 7h13v1H1zM1 10h13v1H1zM1 13h13v1H1zM1 1h1v13H1zM4 1h1v13H4zM7 1h1v13H7zM10 1h1v13h-1zM13 1h1v13h-1zM2 2h2v2H2zM11 11h2v2h-2z" fill="#1e1e1b"/>') },
 ];
+
+// Each game's floating things on its card: what it is played with, bobbing round the icon (index.html, .fl).
+const FLOATS: Record<string, [cls: string, items: string[]]> = {
+  sudoku: ['f-dg', ['5', '3', '9']], killer: ['f-cage', ['12', '7', '15']], ladder: ['f-lt', ['W', 'A', 'R']],
+  crossword: ['f-cw', ['C', 'A', 'T']], bridges: ['f-isle', ['2', '3', '1']], nonogram: ['f-px', ['', '', '']],
+  loop: ['f-loop', ['', '', '']], kakuro: ['f-kk', ['16', '7', '23']], solitaire: ['f-card', ['A♥︎', 'K♠︎', '7♦︎']],
+};
+const TILE_SPOTS = [[10, 14], [80, 18], [76, 70]], MINI_SPOTS = [[52, 14], [68, 38], [80, 10]], COVER_SPOTS = [[10, 10], [70, 12], [68, 70]];
+const floats = (g: Game, spots: number[][]) => {
+  const [cls, items] = FLOATS[g.id] ?? ['', []];
+  return `<span class="floats" aria-hidden="true">${items.map((t, k) => `<i class="fl ${cls}" style="--k: ${k}; --x: ${spots[k][0]}%; --y: ${spots[k][1]}%"><b${/[♥♦]/.test(t) ? ' class="r"' : ''}>${t}</b></i>`).join('')}</span>`;
+};
 
 // Where each Open Road start goes (cities at the hour their concept art was set).
 const PLACES: Record<string, string> = {
@@ -57,40 +73,43 @@ const PLACES: Record<string, string> = {
 
 // ---------- the page
 
+const hello = (h = new Date().getHours()) => (h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 18 ? 'Good afternoon' : 'Good evening');
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const WORDS = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 type State = 'new' | 'started' | 'solved' | 'soon';
 
-function showPage(log = readLog()) {
-  const now = new Date(), day = dayKey(now), back = Object.keys(log).length > 0, name = account()?.name.split(' ')[0];
+/** What this browser has played, shown only signed in: games need an account, so signed out the table starts fresh.
+ * The log itself stays and goes up to the account at sign-in (sync). */
+const shown = (): Log => (account() ? readLog() : {});
+
+function showPage(log = shown()) {
+  const now = new Date(), day = dayKey(now), back = Object.keys(log).length > 0 || !!account(), name = account()?.name.split(' ')[0];
   const entry = (g: Game): Entry | undefined => log[day]?.[g.id];
   const state = (g: Game): State => (!(g.id in LOAD) ? 'soon' : entry(g)?.done ? 'solved' : entry(g) ? 'started' : 'new');
   const href = (g: Game) => `?${g.id}${entry(g)?.level ? `&level=${encodeURIComponent(entry(g)!.level!)}` : ''}`;
   const daily = GAMES.filter((g) => g.today);
-  const next = back ? daily.find((g) => state(g) === 'new' || state(g) === 'started') : undefined;
   home.classList.toggle('back', back);
 
   // The heading: a welcome, or the day and what is left on the table.
   if (back) {
     const ready = daily.filter((g) => state(g) !== 'soon'), left = ready.filter((g) => state(g) !== 'solved'), done = ready.length - left.length;
-    const hour = now.getHours(), hello = hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 18 ? 'Good afternoon' : 'Good evening';
     const line = !left.length ? 'All done for today. See you tomorrow.'
       : !done ? (ready.length === 1 ? `Today's ${ready[0].title.toLowerCase()} is on the table.` : `${WORDS[ready.length]} on the table today.`)
       : left.length === 1 ? `${WORDS[done]} done. The ${left[0].title.toLowerCase()} is still on the table.`
       : `${WORDS[done]} done. ${WORDS[left.length]} still on the table.`;
-    $('hero-text').innerHTML = `<span class="date">${dayName(now)}</span><h1>${hello}${name ? `, ${esc(name)}` : ''}</h1><p>${line}</p>`;
+    $('hero-text').innerHTML = `<span class="date">${dayName(now)}</span><h1>${hello(now.getHours())}${name ? `, ${esc(name)}` : ''}</h1><p>${line}</p>`;
   } else {
     $('hero-text').innerHTML = '<h1>A quiet table for <em>daily</em> puzzles</h1><p>New every morning, the same for everyone. No download.</p>';
   }
 
-  // Today's three, rising out of the scene; returning, the next one to play rises a little further.
+  // Today's cards, rising out of the scene, all level.
   const PILL: Record<State, string> = { new: 'Play', started: 'Continue', solved: 'View', soon: 'Soon' };
   $('today-cards').innerHTML = daily.map((g, i) => {
     const st = state(g), e = entry(g);
     const note = st === 'started' ? `${clock(e!.s)} so far` : st === 'solved' ? `Solved in ${clock(e!.s)}` : g.line;
     const [open, close] = st === 'soon' ? ['div', 'div'] : [`a href="${href(g)}"`, 'a'];
-    return `<${open} class="card rise ${st}${g === next ? ' next' : ''}" style="--i: ${i}; --tile: ${g.tile}">
-      <span class="tile">${g.icon}${st === 'solved' ? '<span class="badge">Solved</span>' : ''}</span>
+    return `<${open} class="card rise ${st}" style="--i: ${i}; --tile: ${g.tile}">
+      <span class="tile">${st === 'soon' ? '' : floats(g, TILE_SPOTS)}${g.icon}${st === 'solved' ? '<span class="badge">Solved</span>' : ''}</span>
       <span class="foot"><span class="words"><strong>${g.title}</strong><span class="note">${note}</span></span><span class="pill ${st}">${PILL[st]}</span></span></${close}>`;
   }).join('');
 
@@ -99,7 +118,7 @@ function showPage(log = readLog()) {
     const st = state(g), e = entry(g);
     const note = st === 'soon' ? 'Soon' : !back ? g.line : st === 'solved' ? `Solved · ${clock(e!.s)}` : st === 'started' ? `${clock(e!.s)} so far` : 'New today';
     const [open, close] = st === 'soon' ? ['div', 'div'] : [`a href="${href(g)}"`, 'a'];
-    return `<${open} class="mini rise ${st}" style="--i: ${4 + i * 0.5}; --tile: ${g.tile}">${g.icon}<strong>${g.title}</strong><span>${note}</span></${close}>`;
+    return `<${open} class="mini rise ${st}" style="--i: ${4 + i * 0.5}; --tile: ${g.tile}">${st === 'soon' ? '' : floats(g, MINI_SPOTS)}${g.icon}<strong>${g.title}</strong><span>${note}</span></${close}>`;
   }).join('');
 
   // Open Road, the star game, first after today's cards: a button on a computer; on a phone or tablet only a note, as
@@ -107,7 +126,7 @@ function showPage(log = readLog()) {
   const fine = matchMedia('(any-pointer: fine)').matches;
   const inside = `<img class="scene" src="/art/road.webp" alt="" /><span class="glass"><strong>Open Road</strong><span>${fine ? 'A quiet drive between puzzles' : 'A quiet drive between puzzles. Open this page on a computer to drive.'}</span><span class="tag">Computer only</span></span>`;
   $('road').outerHTML = fine ? `<button type="button" class="road rise" id="road" style="--i: 3">${inside}</button>` : `<div class="road" id="road">${inside}</div>`;
-  if (fine) $('road').addEventListener('click', openDrive);
+  if (fine) $('road').addEventListener('click', () => (account() ? openDrive() : signInToPlay(async () => openDrive())));
 
   $('week').hidden = !back;
   if (back) showWeek(log, now);
@@ -115,7 +134,7 @@ function showPage(log = readLog()) {
   home.classList.add('on');
 }
 
-/** The streak, and the last seven days, each a link to that day's sudoku. */
+/** The streak, and the last seven days, each a link to that day's table (showDay). */
 function showWeek(log: Log, now: Date) {
   const days = streak(log, now), month = dayKey(now).slice(0, 7);
   const solved = Object.keys(log).filter((d) => d.startsWith(month)).reduce((n, d) => n + solvedOn(log, d), 0);
@@ -123,7 +142,7 @@ function showWeek(log: Log, now: Date) {
   $('days').innerHTML = Array.from({ length: 7 }, (_, k) => {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + k), key = dayKey(d), n = solvedOn(log, key), today = k === 6;
     const name = today ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short' });
-    return `<a class="${today ? 'now' : n ? '' : 'none'}" href="?sudoku${today ? '' : `&date=${key}`}" aria-label="${dayName(d)}: ${n ? `${n} solved` : 'nothing solved'}. Play its sudoku"><i aria-hidden="true">${n || ''}</i><span aria-hidden="true">${name}</span></a>`;
+    return `<a class="${today ? 'now' : n ? '' : 'none'}" href="?day=${key}" aria-label="${dayName(d)}: ${n ? `${n} solved` : 'nothing solved'}. Pick a puzzle"><i aria-hidden="true">${n || ''}</i><span aria-hidden="true">${name}</span></a>`;
   }).join('');
   $('nav').querySelector('.streak')?.remove();
   if (days) $('nav-me').insertAdjacentHTML('beforebegin', `<span class="streak">${days}-day streak</span>`);
@@ -188,15 +207,34 @@ function showAccount(back: boolean) {
   $('keep').hidden = !!me || !back;
 }
 
+/** Shows one of the sign-in dialog's panels: signin-ask, signin-sent, or onboarding's signin-name and signin-topics. */
+function step(id: string) {
+  for (const p of ['signin-ask', 'signin-sent', 'signin-name', 'signin-topics']) $(p).hidden = p !== id;
+  $('signin-hello').hidden = id !== 'signin-name' && id !== 'signin-topics';
+  $('signin-note').textContent = '';
+}
+
 function openSignin(note = '') {
-  $('signin-ask').hidden = false;
-  $('signin-sent').hidden = true;
+  step('signin-ask');
   $('signin-note').textContent = note;
   if (!signin.open) signin.showModal();
   showGoogle($('signin-google'), (me) => signedIn(me, "Google sign-in didn't work. Try again, or use your email.")).catch(() => {
     $('signin-google').hidden = $('signin-or').hidden = true; // blocked or offline: the email alone
   });
 }
+
+/** Every game is for signed-in players: sign in (a new account through onboarding), then then(). */
+function signInToPlay(then: () => Promise<void>) {
+  afterSignin = then;
+  openSignin('Sign in to play. Your streak and times come with you, on every device.');
+}
+// Signed out, a game's link on the front page (cards, shelf, footer) opens sign-in here, then goes on into the game.
+home.addEventListener('click', (e) => {
+  const a = (e.target as Element).closest<HTMLAnchorElement>('a[href^="?"]');
+  if (!a || account() || !Object.keys(LOAD).some((id) => new URLSearchParams(a.search).has(id))) return;
+  e.preventDefault();
+  signInToPlay(async () => location.assign(a.href));
+});
 
 /** What a sign-in goes on to: on the front page, refresh; on a topic page, what the reader was doing. */
 let afterSignin = refresh;
@@ -205,15 +243,62 @@ let afterSignin = refresh;
  * answer (not storage, which can be blocked), in place. */
 async function signedIn(me: Me | null, failed: string) {
   if (!me) return openSignin(failed);
-  signin.close();
   sendTimeZone();
+  if (me.created) return onboard(me);
+  signin.close();
   await afterSignin();
 }
+
+// ---------- onboarding: a new account, signed in, goes on in the same dialog to what we call it, then its topics.
+
+const first = $('signin-first') as HTMLInputElement;
+let saving: Promise<unknown> = Promise.resolve();
+const preview = () => ($('signin-hello').textContent = `${hello()}${first.value.trim() ? `, ${first.value.trim().split(' ')[0]}` : ''}`);
+
+function onboard(me: Me) {
+  step('signin-name');
+  $('signin-who').textContent = me.email;
+  first.value = me.name.split(' ')[0]; // Google's first name to start with; the emailed link has none
+  preview();
+  // However it closes (done, ×, the backdrop), the page catches up once what was typed is saved.
+  signin.addEventListener('close', () => void saving.then(afterSignin), { once: true });
+  if (!signin.open) signin.showModal();
+  first.focus();
+}
+first.addEventListener('input', preview);
+$('signin-name').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  saving = settings({ name: first.value.trim() }); // "" is fine: then just "Good morning"
+  step('signin-topics');
+  const list = await genres();
+  if (!list.length) return signin.close(); // a backend without topics yet
+  const box = $('signin-genres');
+  if (!box.childElementCount) box.innerHTML = list.map((g) => `<label><input type="checkbox" name="genre" value="${esc(g.id)}" />${esc(g.name)}</label>`).join('');
+  box.dispatchEvent(new Event('change', { bubbles: true }));
+});
+$('signin-topics').addEventListener('change', () => {
+  const n = $('signin-topics').querySelectorAll(':checked').length;
+  $('topics-count').textContent = n ? `${n} picked` : 'None picked: a different topic each day.';
+});
+$('topics-back').addEventListener('click', () => {
+  step('signin-name');
+  first.focus();
+});
+$('signin-topics').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const go = (e as SubmitEvent).submitter as HTMLButtonElement, picked = [...$('signin-topics').querySelectorAll<HTMLInputElement>(':checked')].map((i) => i.value);
+  go.disabled = true;
+  saving = settings({ name: first.value.trim(), genres: picked }); // the name again: safe to retry if step 2's failed
+  const ok = await saving;
+  go.disabled = false;
+  if (ok) signin.close();
+  else $('signin-note').textContent = "That didn't save. Try again, or change it later in Settings.";
+});
 
 async function refresh() {
   const log = await sync(); // null: offline, or the session is gone (and with it the hint)
   home.classList.add('quiet');
-  showPage(log ?? readLog());
+  showPage(log ?? shown()); // a gone session (sync cleared the hint) shows a fresh table
 }
 
 let sentTo = '', ticker = 0;
@@ -256,6 +341,10 @@ $('signin-close').addEventListener('click', () => signin.close());
 $('keep-signin').addEventListener('click', () => openSignin());
 $('nav-me').addEventListener('click', () => (account() ? openAccount() : openSignin()));
 
+/** The settings, asked for at page load and kept from each save, so the dialog opens filled in. */
+let prefsMe: ReturnType<typeof settings> | undefined;
+const preloadPrefs = () => { prefsMe = settings(); void genres(); };
+
 /** Settings (the account dialog); with topics on the backend (7.2), the topic's genres, the morning email and
  * stickynotes too. */
 async function openAccount() {
@@ -264,8 +353,10 @@ async function openAccount() {
   $('account-confirm').hidden = true;
   $('account-note').textContent = '';
   if (!acct.open) acct.showModal();
-  const [me, list] = await Promise.all([settings(), genres()]);
+  const [me, list] = await Promise.all([(prefsMe ??= settings()), genres()]);
+  if (!me) prefsMe = undefined; // the next open asks again
   if (!me?.genres || !list.length) return; // signed out meanwhile, or a backend without topics yet
+  ($('prefs-name') as HTMLInputElement).value = me.name;
   $('prefs-genres').innerHTML = list.map((g) => `<label><input type="checkbox" name="genre" value="${esc(g.id)}"${me.genres.includes(g.id) ? ' checked' : ''} />${esc(g.name)}</label>`).join('');
   ($('prefs-mail') as HTMLInputElement).checked = me.morningEmail;
   const hour = $('prefs-hour') as HTMLSelectElement;
@@ -277,9 +368,18 @@ async function openAccount() {
 }
 $('prefs').addEventListener('change', async () => {
   const picked = [...$('prefs').querySelectorAll<HTMLInputElement>('[name=genre]:checked')].map((i) => i.value);
-  const me = await settings({ genres: picked, morningEmail: ($('prefs-mail') as HTMLInputElement).checked, emailHour: Number(($('prefs-hour') as HTMLSelectElement).value) });
+  // The time zone too: the backend refuses the morning email to an account without one (sendTimeZone's may have failed).
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const me = await settings({ name: ($('prefs-name') as HTMLInputElement).value.trim(), genres: picked, morningEmail: ($('prefs-mail') as HTMLInputElement).checked, emailHour: Number(($('prefs-hour') as HTMLSelectElement).value), timeZone });
+  prefsMe = undefined; // saved or not, the next open shows what the backend has
+  if (me) prefsMe = Promise.resolve(me);
   $('account-note').textContent = me ? 'Saved.' : "That didn't save. Try again in a minute.";
+  if (me && home.isConnected) { // the greeting, with the name just saved (not on a topic's page)
+    home.classList.add('quiet');
+    showPage();
+  }
 });
+$('prefs').addEventListener('submit', (e) => e.preventDefault()); // Enter in the name: saved by its change, no reload
 $('prefs-unlink').addEventListener('click', async () => {
   const ok = await disconnect();
   $('prefs-sticky').hidden = ok;
@@ -314,6 +414,8 @@ for (const d of [signin, acct]) d.addEventListener('click', (e) => e.target === 
 const FIRST_DAY = '2026-11-17'; // sudoku's first daily
 
 function showArchive() {
+  const game = GAMES.find((g) => g.id === params.get('game') && g.id in LOAD);
+  if (game) return showCalendar(game);
   const today = dayKey(new Date()), asked = params.get('archive') ?? '';
   const month = /^\d{4}-\d{2}$/.test(asked) && asked >= FIRST_DAY.slice(0, 7) && asked <= today.slice(0, 7) ? asked : today.slice(0, 7);
   const [y, m] = month.split('-').map(Number);
@@ -349,15 +451,91 @@ function showArchive() {
   if (account()) void sync().then((log) => log && render(log)); // someone may arrive from a bookmark
 }
 
+const STAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3.6l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z" fill="currentColor"/></svg>';
+
+/** One game's calendar (?archive=YYYY-MM&game=<id>): every day since the launch, solved, started or not played, each a
+ * way into that day's puzzle. Past days are for signed-in players; one played late fills its square, never the streak. */
+function showCalendar(g: Game) {
+  const today = dayKey(new Date()), asked = params.get('archive') ?? '', first = LAUNCH.slice(0, 7);
+  const month = /^\d{4}-\d{2}$/.test(asked) && asked >= first && asked <= today.slice(0, 7) ? asked : today.slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const prev = dayKey(new Date(y, m - 2, 1)).slice(0, 7), next = dayKey(new Date(y, m, 1)).slice(0, 7);
+  const page = document.createElement('main');
+  page.className = 'puzzle calendar';
+  page.style.setProperty('--tile', g.tile);
+  document.body.append(page);
+  const arrow = (to: string, ok: boolean, label: string, ch: string) => (ok ? `<a class="round" href="?archive=${to}&game=${g.id}" aria-label="${label}">${ch}</a>` : `<span class="round off" aria-hidden="true">${ch}</span>`);
+  const render = (log: Log) => {
+    const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7, days = new Date(y, m, 0).getDate();
+    const cell = (d: number) => {
+      const k = `${month}-${String(d).padStart(2, '0')}`;
+      if (k < LAUNCH) return '<span class="day"></span>';
+      if (k > today) return '<span class="day later" aria-hidden="true"><i></i></span>';
+      const e = log[k]?.[g.id], st = e?.done ? 'done' : e ? 'started' : '';
+      return `<a class="day ${st}${k === today ? ' now' : ''}" href="?${g.id}${k === today ? '' : `&date=${k}`}" aria-label="${dayName(dayOf(k))}: ${e?.done ? `solved in ${clock(e.s)}` : e ? 'started' : 'not played'}"><span class="sq">${st === 'done' ? STAR : ''}</span><span class="n">${d}</span></a>`;
+    };
+    page.innerHTML = `<div class="sheet">
+      <div class="bar"><a class="back" href="?${g.id}">← ${g.title}</a></div>
+      <div class="head"><span class="ico">${g.icon}</span><div><h1>${g.title} archive</h1><p>Play puzzles since ${dayName(dayOf(LAUNCH)).split(', ')[1]} ${LAUNCH.slice(0, 4)}.</p></div></div>
+      ${account() ? `<div class="months">${arrow(prev, prev >= first, 'Previous month', '‹')}<h2>${new Date(y, m - 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2>${arrow(next, next <= today.slice(0, 7), 'Next month', '›')}</div>
+      <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w) => `<b aria-hidden="true">${w}</b>`).join('')}${'<span class="day"></span>'.repeat(lead)}${Array.from({ length: days }, (_, i) => cell(i + 1)).join('')}</div>
+      <p class="key"><span class="sq done"></span>Solved <span class="sq started"></span>Started <span class="sq"></span>Not played</p>`
+        : '<p class="ask">Sign in to play any past day of any game. <a href="/?signin">Sign in</a></p>'}
+    </div>`;
+  };
+  render(readLog());
+  if (account()) void sync().then((log) => log && render(log));
+}
+
+/** A day's table (?day=YYYY-MM-DD, from Your week): every game as a cover on shelves, three to a shelf, each with that
+ * day's state; a cover opens that day's puzzle (a past day signed out asks to sign in on the way, see the routing). */
+function showDay() {
+  const today = dayKey(new Date()), asked = params.get('day') ?? '';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : today, d = dayOf(day);
+  const games = [...GAMES.filter((g) => g.today), ...GAMES.filter((g) => !g.today)].filter((g) => g.id in LOAD);
+  const page = document.createElement('main');
+  page.className = 'puzzle table';
+  document.body.append(page);
+  const render = (log: Log) => {
+    const slot = (g: Game, i: number) => {
+      const e = log[day]?.[g.id], st = e?.done ? 'solved' : e ? 'started' : 'new';
+      const note = st === 'solved' ? `Solved · ${clock(e!.s)}` : st === 'started' ? `${clock(e!.s)} so far` : day === today ? g.line : 'Not played';
+      const href = `?${g.id}${day === today ? '' : `&date=${day}`}${e?.level ? `&level=${encodeURIComponent(e.level)}` : ''}`;
+      return `<a class="slot rise ${st}" href="${href}" style="--i: ${i}; --tile: ${g.tile}">
+        <span class="cover">${floats(g, COVER_SPOTS)}${g.icon}<span class="pill ${st}" aria-hidden="true">${({ new: 'Play', started: 'Continue', solved: 'View' })[st]}</span></span>
+        <span class="plank" aria-hidden="true"></span><span class="label"><strong>${g.title}</strong><span>${note}</span></span></a>`;
+    };
+    const rows: string[] = [];
+    for (let i = 0; i < games.length; i += 3) rows.push(`<div class="row">${games.slice(i, i + 3).map((g, k) => slot(g, i + k)).join('')}</div>`);
+    const solved = games.filter((g) => log[day]?.[g.id]?.done).length;
+    const ask = day < today && !account();
+    page.innerHTML = `<div class="sheet">
+      <div class="bar"><a class="back" href="/">← Today</a><span class="meta">${solved} of ${games.length} solved</span></div>
+      <div class="lede"><span>${dayName(d)}</span><h1>${day === today ? "Today's" : `${d.toLocaleDateString('en-GB', { weekday: 'long' })}'s`} table</h1>
+        <p>${ask ? 'Pick any puzzle, then sign in to play a past day.' : 'Pick any puzzle.'}</p></div>
+      <div class="rows">${rows.join('')}</div>
+    </div>`;
+  };
+  render(shown());
+  if (account()) void sync().then((log) => log && render(log));
+}
+
 // ---------- which way in
 
-const route = params.has('play') ? 'play' : params.has('archive') ? 'archive'
+const route = params.has('play') ? 'play' : params.has('archive') ? 'archive' : params.has('day') ? 'day'
   : params.has('topic') || params.has('notes') || (params.has('stickynotes_code') && kept(PENDING)) ? 'topic'
   : Object.keys(LOAD).find((id) => params.has(id));
-if (route === 'play') {
+if ((route === 'play' || (route && route in LOAD)) && !account()) {
+  document.documentElement.classList.remove('to-drive'); // ?play hid the page behind the veil
+  showPage();
+  signInToPlay(async () => location.reload()); // then on into the game the link asked for
+} else if (route === 'play') {
   void drive(null);
 } else if (route === 'archive') {
   showArchive();
+  home.remove();
+} else if (route === 'day') {
+  showDay();
   home.remove();
 } else if (route === 'topic') {
   home.remove();
@@ -396,6 +574,7 @@ if (route === 'play') {
     }
   } else if (account()) {
     void refresh();
+    preloadPrefs();
   }
   if (params.has('settings')) { // the morning email's "change these emails"
     history.replaceState(null, '', location.pathname);
@@ -415,6 +594,7 @@ if (route === 'play') {
     history.replaceState(null, '', location.pathname);
     const ok = await connected(code, params.get('state') ?? '');
     if (account()) {
+      prefsMe = undefined; // stickynotes changed since the preload
       await openAccount();
       $('account-note').textContent = ok ? 'stickynotes is connected.' : "stickynotes didn't connect. Try again.";
     }
