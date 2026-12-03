@@ -168,7 +168,7 @@ tiles.landed = (x0, z0, x1, z1) => {
   grass.refresh(x0, z0, x1, z1);
   corn.refresh();
 };
-scene.add(grass.mesh, corn.mesh);
+scene.add(grass.mesh, corn.mesh, corn.shell, corn.edges);
 const facing = new THREE.Vector3();
 // The cities' set pieces (rivers, ghats, landmarks, light-forms; their streets and buildings stream in with the tiles):
 // each is built when the car first comes within sight of it, and let go again far behind.
@@ -639,7 +639,7 @@ warm.add(...warmPlants, ...warmBarriers, warmHouses, warmBlocks, ...warmKit);
 for (let kind = 0; kind < 6; kind++) warm.add(makeSign(kind).object);
 for (const variant of ['country', 'mountains', 'desert']) warm.add(makeProp({ kind: 'cafe', x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick: 0, variant }).object);
 warm.add(...police.warmers(), droneView.warmer());
-corn.mesh.visible = true; // its shader too (no plants in it yet); the first frame hides it again away from a field
+corn.mesh.visible = corn.shell.visible = corn.edges.visible = true; // their shaders too (nothing in them yet); the first frame hides them again away from a field
 flames.visible = true; // and the nitro's
 warm.position.copy(currPos);
 warm.traverse((o) => (o.frustumCulled = false));

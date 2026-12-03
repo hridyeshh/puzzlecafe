@@ -1,5 +1,5 @@
-// The map (M): sea, land, roads, paperboxd cafés and petrol stations, the cities, your pins and the GPS's route. Workers
-// draw it in tiles that are kept as bitmaps, so dragging and zooming only move pictures around.
+// The map (M): sea, land, roads, paperboxd cafés and petrol stations, the cities, the farms, your pins and the GPS's
+// route. Workers draw it in tiles that are kept as bitmaps, so dragging and zooming only move pictures around.
 // Around it: a panel of places on the left (the cities, the nearest of each kind of country, your pins; a drawer on a
 // narrow screen), zoom and back-to-the-car buttons, and a card for the point last clicked with what can be done there:
 // route to it, jump to it, pin it. Drag pans; the wheel, a pinch, + and - zoom; the arrows pan; 0 goes back to the car.
@@ -7,6 +7,7 @@
 // While the map is up the drive waits, unless autodrive is on: then the car's marker moves along (see main.ts).
 import type { MapJob, MapTile } from './mapworker.ts';
 import { themeOf } from './world/cities.ts';
+import { CORN_HALF } from './world/corn.ts';
 import { circuit, trackStart } from './world/tracks.ts';
 import { BIOMES, type Biome, biomeAt, findPlace, regionAt, roadNear } from './world/places.ts';
 import type { World } from './world/world.ts';
@@ -14,6 +15,7 @@ import type { World } from './world/world.ts';
 const COUNTRY: Record<Exclude<Biome, 'sea'>, string> = { coast: 'Coast', country: 'Countryside', mountains: 'Mountains', desert: 'Desert' };
 
 const ZOOMS = [3, 6, 12, 24, 48]; // metres per screen pixel; each level doubles, so a coarser tile can stand in
+const FARM_ZOOM = 12; // metres per screen pixel: the farms are named from here in
 const TILE = 256; // screen pixels a side
 const KEEP = matchMedia('(any-pointer: fine)').matches ? 120 : 40; // tiles kept, up to 1 MB each on a high-density screen; fewer on a phone
 const SEA = '#4a8ca0';
@@ -89,7 +91,7 @@ export function createMap(world: World, actions: MapActions) {
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Map');
   root.innerHTML =
-    '<canvas id="map" role="img" aria-label="The world around you: roads, cities, cafés, fuel and your pins"></canvas>' +
+    '<canvas id="map" role="img" aria-label="The world around you: roads, cities, farms, cafés, fuel and your pins"></canvas>' +
     '<aside class="side" aria-label="Places">' +
     '<header><h2>Map</h2><button type="button" class="auto" aria-pressed="false" title="Autodrive (Q)">Autodrive</button></header>' +
     '<p class="state"></p>' +
@@ -134,6 +136,7 @@ export function createMap(world: World, actions: MapActions) {
   let auto = false;
   let path: [number, number][] = []; // the GPS's route, as drawn: along the roads
   let picked: Pick | null = null;
+  let farms: MapTile['farms'] = []; // on the tiles last drawn, for clicks
   let listed = { x: NaN, z: NaN }; // where the car was when the panel's distances were last written
 
   // The panel is docked over the map's left on a wide screen, and a drawer on a narrow one.
@@ -264,6 +267,8 @@ export function createMap(world: World, actions: MapActions) {
   function pickAt(x: number, z: number): Pick {
     const pin = pins.find((p) => Math.hypot(p.x - x, p.z - z) < 14 * ZOOMS[zoom]);
     if (pin) return pinPick(pin);
+    const farm = ZOOMS[zoom] <= FARM_ZOOM && farms.find((f) => Math.hypot(f.x - x, f.z - z) < Math.max(CORN_HALF, 40 * ZOOMS[zoom]));
+    if (farm) return { x: farm.x, z: farm.z, title: farm.name, note: `Farm · ${far(farm.x, farm.z)} away`, road: roadNear(world, farm.x, farm.z) };
     const near = roadNear(world, x, z);
     const road = near && Math.hypot(near.x - x, near.z - z) < Math.max(60, 36 * ZOOMS[zoom]) ? near : null;
     const [px, pz] = road ? [road.x, road.z] : [x, z];
@@ -383,6 +388,7 @@ export function createMap(world: World, actions: MapActions) {
     const places: MapTile['places'] = [];
     const regions: MapTile['regions'] = [];
     const missing: [number, MapJob][] = [];
+    farms = [];
     for (let tx = Math.floor(-ox / px); ox + tx * px < w; tx++) {
       for (let tz = Math.floor(-oy / px); oy + tz * px < h; tz++) {
         const sx = ox + tx * px;
@@ -395,11 +401,12 @@ export function createMap(world: World, actions: MapActions) {
           g.drawImage(tile.bitmap, sx, sy);
           places.push(...tile.places);
           regions.push(...tile.regions);
+          farms.push(...tile.farms);
           continue;
         }
         standIn(tx, tz, px, sx, sy);
         if (asked.has(key)) continue;
-        const job = { seed: world.seed, key, x0: tx * px * m, z0: tz * px * m, m, px, step };
+        const job = { seed: world.seed, key, x0: tx * px * m, z0: tz * px * m, m, px, step, farms: ZOOMS[zoom] <= FARM_ZOOM };
         missing.push([Math.hypot(sx + px / 2 - mx * dpr, sy + px / 2 - my * dpr), job]);
       }
     }
@@ -422,6 +429,8 @@ export function createMap(world: World, actions: MapActions) {
       if (ZOOMS[zoom] <= 12) badge(x, y, fill, label, dpr);
       else dot(x, y, fill, dpr);
     }
+    // The farms, close in: only their names, over the road through each.
+    if (ZOOMS[zoom] <= FARM_ZOOM) for (const f of farms) write(f.name, ox + f.x / m, oy + f.z / m, `italic 600 ${13 * dpr}px ui-serif, Georgia, serif`, INK, 4 * dpr);
     // Region names when zoomed out.
     if (ZOOMS[zoom] >= 12) for (const r of regions) write(r.name, ox + r.x / m, oy + r.z / m, `600 ${16 * dpr}px ui-serif, Georgia, serif`, INK, 5 * dpr);
     // The race tracks: a badge at each, named when close enough to care.

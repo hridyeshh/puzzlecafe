@@ -1,13 +1,18 @@
 // A cornfield's corn around the camera, as the grass is (grass.ts): plants in rows on a window of cells in the field's
 // own frame (along its rows, across them) a little ahead of the camera, all in one instanced draw, solid leaves rather
-// than cut-out cards. Out past the window the ground shader paints the field's tops (streaming.ts). The plants part
-// for the car: within a few metres of it they lean away. Only drawn near a field; nothing at all elsewhere.
+// than cut-out cards. Past them the field stands grown out to its far edge from wherever it is seen, and nothing grows
+// up out of the ground as the car comes: the same plants all along its edges (its sides and both sides of the road),
+// and behind them the shell, one surface at the height of the corn's tops. Farther still, where the ground is not in
+// at full detail, the ground shader paints the tops (streaming.ts).
+// The plants part for the car: within a few metres of it they lean away. Only drawn near a field; nothing elsewhere.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraPosition, cos, float, max, mix, normalLocal, normalViewGeometry, positionLocal, sin, smoothstep, step, time, uniform, uv, vec3, vertexColor } from 'three/tsl';
+import { Fn, attribute, cameraPosition, color, cos, max, mix, normalLocal, normalViewGeometry, normalWorld, positionLocal, positionWorld, sin, smoothstep, step, time, uniform, uv, vec3, vertexColor } from 'three/tsl';
 import type { Ground } from './grass.ts';
-import { cornAt } from './streaming.ts';
+import { noise2 } from './noise.ts';
+import { cornAt, originXZ } from './streaming.ts';
 import { grassTint, wet } from './weather.ts';
 import { CORN_HALF, type Cornfield, fieldFrame, fromField } from './world/corn.ts';
+import { smoothstep as ease } from './world/fields.ts';
 import { rand } from './world/hash.ts';
 
 const ALONG = 0.5; // m between plants along a row
@@ -15,9 +20,16 @@ const ROW = 0.9; // m between rows
 const SIDE_U = 200; // cells along the rows: a 100 m window
 const SIDE_V = 112; // rows across it: 101 m
 const AHEAD = 24; // m the window's middle leads the camera by
-const FADE = [38, 50]; // m from the camera: full, then gone (the ground's painted tops carry on)
+const CUT = 50; // m from the camera: no plants past this, inside the shell
 const SALT = 1301;
 const TALL = 2.5; // m, a plant to its tassel
+const STEP = 2; // m between the shell's points
+const N = (2 * CORN_HALF) / STEP + 3; // the shell's points a side: a ring past each edge, sunk, walls the field in
+const TOP = 2.3; // m: the shell's top, the corn's, and up to 0.45 m more, so its skyline is ragged
+const HOLE = [40, 46]; // m from the camera: the shell under the ground (the plants stand there), then up in full
+const BUDGET = 4000; // shell points read from the ground a frame, so a new field costs no frame
+const EDGES = 60000; // most plants along a field's edges (past that, the rest are left out)
+const EDGE_BUDGET = 3000; // shell points a frame looked at for an edge to plant
 
 /**
  * One plant, about TALL m: a stalk (two crossed strips), six leaves arching out and drooping, alternately to either
@@ -75,14 +87,17 @@ function plantShape() {
 
 /** The car's local x, z, where the corn parts. */
 const carAt = uniform(new THREE.Vector2(1e9, 1e9));
-const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.85, vertexColors: true });
-{
+/**
+ * The plants' material: `near` for the window round the camera (out to CUT), else for the field's edges past it. Both
+ * draw the same plants where they have them, so the one hands over to the other without a seam.
+ */
+function plantMaterial(near: boolean) {
+  const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.85, vertexColors: true });
   const at = attribute('cAt', 'vec4'); // x, y, z (local), size (0: none)
   const pick = attribute('cPick', 'float'); // a random number
   const d = at.xz.sub(cameraPosition.xz).length();
-  // Farther off, fewer plants: what is left still hides the ground at a grazing angle.
-  const shown = step(pick, mix(float(1), float(0.55), smoothstep(14, 40, d)));
-  const size = at.w.mul(shown).mul(smoothstep(FADE[1], FADE[0], d));
+  // Every plant at its full height, near or far: none grows up out of the ground, or pops up, as the car comes.
+  const size = at.w.mul(near ? step(d, CUT) : step(CUT, d));
   material.positionNode = Fn(() => {
     const p = positionLocal;
     // Lit as if each plant were a rough column: a leaf facing the sun is the brighter side.
@@ -103,6 +118,28 @@ const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, ro
   material.colorNode = vertexColor()
     .mul(pick.mul(0.25).add(0.88))
     .mul(mix(vec3(1), grassTint, 0.5)) // the season, a little
+    .mul(wet.mul(-0.2).add(1));
+  return material;
+}
+const material = plantMaterial(true);
+const edgeMaterial = plantMaterial(false);
+
+/** The camera, in the shell's own coordinates (from the field's middle). */
+const holeAt = uniform(new THREE.Vector2(1e9, 1e9));
+const shellMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 });
+{
+  const p = positionLocal;
+  shellMaterial.positionNode = vec3(p.x, p.y.sub(smoothstep(HOLE[1], HOLE[0], p.xz.sub(holeAt).length()).mul(TOP + 2.5)), p.z);
+  const w = positionWorld.xz.add(originXZ);
+  const up = attribute('lift', 'float'); // m above the ground
+  // Its walls stand behind the edges' plants: dark deep in the corn, the leaves lit higher up, tassels along the top.
+  const leaves = mix(color(0x23361a), color(0x4f7a2a), smoothstep(0.2, 2.2, up));
+  const tassels = smoothstep(2, 2.45, up).mul(noise2(w.mul(1.3)).mul(0.5).add(0.5));
+  const sides = mix(vec3(1), grassTint, 0.5).mul(mix(leaves, color(0xc4ad62), tassels.mul(0.6)));
+  // Its top the green-gold the ground paints a field with farther off (streaming.ts).
+  const tops = color(0x8d9a42).mul(noise2(w.mul(0.045)).mul(0.18).add(1)).mul(grassTint);
+  shellMaterial.colorNode = mix(sides, tops, smoothstep(0.75, 0.95, normalWorld.y))
+    .mul(noise2(w.mul(0.7)).mul(0.1).add(1))
     .mul(wet.mul(-0.2).add(1));
 }
 
@@ -129,6 +166,47 @@ export function createCorn(ground: (x: number, z: number, out: Ground) => boolea
   mesh.matrixAutoUpdate = false;
   mesh.visible = false;
 
+  // The shell: a grid in the field's frame, N × N points STEP m apart round its middle, read from the ground a few
+  // thousand a frame (again after a tile comes in, for the points it holds) and drawn where a cell's four are read.
+  const H = (N - 1) / 2;
+  const spots = new Float32Array(N * N * 3); // x, z from the field's middle; y as the ground's
+  const normals = new Float32Array(N * N * 3);
+  const lift = new Float32Array(N * N); // m above the ground
+  const floor = new Float32Array(N * N); // the ground's height
+  const thick = new Float32Array(N * N); // how thick the corn is (0–1)
+  const index = new Uint32Array((N - 1) * (N - 1) * 6);
+  const ok = new Uint8Array(N * N); // which points are read
+  const body = new THREE.BufferGeometry();
+  body.setAttribute('position', new THREE.BufferAttribute(spots, 3).setUsage(THREE.DynamicDrawUsage));
+  body.setAttribute('normal', new THREE.BufferAttribute(normals, 3).setUsage(THREE.DynamicDrawUsage));
+  body.setAttribute('lift', new THREE.BufferAttribute(lift, 1).setUsage(THREE.DynamicDrawUsage));
+  body.setIndex(new THREE.BufferAttribute(index, 1).setUsage(THREE.DynamicDrawUsage));
+  body.setDrawRange(0, 3); // one empty triangle, so its shader is made before the drive with the rest
+  body.boundingSphere = new THREE.Sphere(new THREE.Vector3(), CORN_HALF * 2);
+  const shell = new THREE.Mesh(body, shellMaterial);
+  shell.name = 'corn shell';
+  shell.visible = false;
+  let cursor = N * N; // the next point to read; N * N: all read that can be
+  let grown = false; // points read since the shell was last put together
+
+  // The plants along the field's edges, past the window: planted round each shell point on one once the shell is put
+  // together, a few thousand points a frame, and sent all at once.
+  const edgeAt = new Float32Array(EDGES * 4);
+  const edgePick = new Float32Array(EDGES);
+  const edgeGeometry = new THREE.InstancedBufferGeometry();
+  for (const name of ['position', 'color', 'uv', 'normal']) edgeGeometry.setAttribute(name, shape.getAttribute(name));
+  const edgeAttrs = [new THREE.InstancedBufferAttribute(edgeAt, 4), new THREE.InstancedBufferAttribute(edgePick, 1)];
+  edgeGeometry.setAttribute('cAt', edgeAttrs[0]);
+  edgeGeometry.setAttribute('cPick', edgeAttrs[1]);
+  edgeGeometry.instanceCount = 1; // an empty plant, so its shader is made before the drive with the rest
+  const edges = new THREE.Mesh(edgeGeometry, edgeMaterial);
+  edges.name = 'corn edges';
+  edges.frustumCulled = false;
+  edges.matrixAutoUpdate = false;
+  edges.visible = false;
+  let edgeCursor = N * N; // the next shell point to look at; N * N: none to look at
+  let edgeCount = 0; // plants planted this time round
+
   const g: Ground = { y: 0, r: 0, g: 0, b: 0, nx: 0, nz: 0, cold: 0, grow: 0 };
   let field: Cornfield | null = null;
   let i0 = Number.NaN; // the window's lowest cell along the rows
@@ -137,22 +215,98 @@ export function createCorn(ground: (x: number, z: number, out: Ground) => boolea
   const modU = (a: number) => ((a % SIDE_U) + SIDE_U) % SIDE_U;
   const modV = (a: number) => ((a % SIDE_V) + SIDE_V) % SIDE_V;
 
-  /** Work out cell (i, j) into its slot. */
+  /** The field's plant cell (i, j), if a plant grows there, into slot k of `into` and `picks`; whether one does. */
+  function plant(i: number, j: number, into: Float32Array, picks: Float32Array, k: number) {
+    const u = (i + 0.3 * rand(SALT, i, j, 1)) * ALONG;
+    const v = (j + 0.12 * (rand(SALT, i, j, 2) - 0.5)) * ROW;
+    if (Math.max(Math.abs(u), Math.abs(v)) > CORN_HALF) return false;
+    const [x, z] = fromField(field!, u, v);
+    if (!ground(x, z, g) || rand(SALT, i, j, 3) >= g.grow * 1.6 - 0.3) return false; // thins out at the edges of what grows
+    into.set([x - origin.x, g.y - 0.05, z - origin.z, 0.85 + rand(SALT, i, j, 4) * 0.3], k * 4);
+    picks[k] = rand(SALT, i, j, 5);
+    return true;
+  }
+
+  /** Work out the window's cell (i, j) into its slot. */
   function fill(i: number, j: number) {
     const k = modU(i) * SIDE_V + modV(j);
     at[k * 4 + 3] = 0;
-    if (!field) return;
-    const u = (i + 0.3 * rand(SALT, i, j, 1)) * ALONG;
-    const v = (j + 0.12 * (rand(SALT, i, j, 2) - 0.5)) * ROW;
-    if (Math.max(Math.abs(u), Math.abs(v)) > CORN_HALF) return;
-    const [x, z] = fromField(field, u, v);
-    if (!ground(x, z, g) || rand(SALT, i, j, 3) >= g.grow * 1.6 - 0.3) return; // thins out at the edges of what grows
-    at.set([x - origin.x, g.y - 0.05, z - origin.z, 0.85 + rand(SALT, i, j, 4) * 0.3], k * 4);
-    pick[k] = rand(SALT, i, j, 5);
+    if (field) plant(i, j, at, pick, k);
+  }
+
+  /** If shell point k is on an edge (corn there, but the shell down), plant the cells whose spots are nearest it. */
+  function edge(k: number) {
+    if (!ok[k] || thick[k] <= 0.05 || lift[k] > 0) return;
+    const [i, j] = [Math.floor(k / N), k % N];
+    const [u, v] = [(i - H) * STEP, (j - H) * STEP];
+    for (let pi = Math.ceil((u - STEP / 2) / ALONG); pi * ALONG < u + STEP / 2; pi++) {
+      for (let pj = Math.ceil((v - STEP / 2) / ROW); pj * ROW < v + STEP / 2; pj++) {
+        if (edgeCount < EDGES && plant(pi, pj, edgeAt, edgePick, edgeCount)) edgeCount++;
+      }
+    }
+  }
+
+  /** Read the shell's point k from the ground, if the tile under it is in: where it is, and how thick the corn is there
+   * (none past the field's edge, on the road, its verge or rock). */
+  function point(k: number) {
+    const [i, j] = [Math.floor(k / N), k % N];
+    const [u, v] = [(i - H) * STEP, (j - H) * STEP];
+    const [x, z] = fromField(field!, u, v);
+    if (!ground(x, z, g)) return;
+    thick[k] = Math.max(Math.abs(u), Math.abs(v)) <= CORN_HALF ? ease(0.2, 0.7, g.grow) : 0;
+    floor[k] = g.y;
+    spots.set([x - field!.x, g.y, z - field!.z], k * 3);
+    ok[k] = 1;
+    grown = true;
+  }
+
+  /** Put the shell together from the points read: lit by the slope at each, drawn where a cell's four are read. */
+  function finish() {
+    // Up at a point with thick corn all round it, else just under the ground: so it stops a step in from where the corn
+    // does, and the edges' plants stand in front of its walls.
+    const corn = (i: number, j: number) => i >= 0 && i < N && j >= 0 && j < N && ok[i * N + j] === 1 && thick[i * N + j] > 0.5;
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        const k = i * N + j;
+        if (!ok[k]) continue;
+        let all = true;
+        for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) all &&= corn(a, b);
+        lift[k] = all ? TOP + 0.45 * rand(SALT, i, j, 6) : -1.5;
+        spots[k * 3 + 1] = floor[k] + lift[k];
+      }
+    }
+    const [s, c] = [Math.sin(field!.yaw), Math.cos(field!.yaw)];
+    const y = (i: number, j: number, k: number) => (i >= 0 && i < N && j >= 0 && j < N && ok[i * N + j] ? spots[(i * N + j) * 3 + 1] : spots[k * 3 + 1]);
+    let [lo, hi, n] = [Infinity, -Infinity, 0];
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        const k = i * N + j;
+        if (!ok[k]) continue;
+        lo = Math.min(lo, spots[k * 3 + 1]);
+        hi = Math.max(hi, spots[k * 3 + 1]);
+        // The slope along the rows and across them, turned into the world's x and z.
+        const du = (y(i + 1, j, k) - y(i - 1, j, k)) / (2 * STEP);
+        const dv = (y(i, j + 1, k) - y(i, j - 1, k)) / (2 * STEP);
+        const [nx, nz] = [-du * s - dv * c, -du * c + dv * s];
+        const l = Math.hypot(nx, 1, nz);
+        normals.set([nx / l, 1 / l, nz / l], k * 3);
+        if (i + 1 < N && j + 1 < N && ok[k + 1] && ok[k + N] && ok[k + N + 1]) {
+          index.set([k, k + N, k + 1, k + N, k + N + 1, k + 1], n); // facing up
+          n += 6;
+        }
+      }
+    }
+    body.setDrawRange(0, n);
+    for (const a of [body.index!, body.attributes.position, body.attributes.normal, body.attributes.lift]) a.needsUpdate = true;
+    body.boundingSphere!.center.set(0, (lo + hi) / 2, 0);
+    body.boundingSphere!.radius = Math.hypot(CORN_HALF * Math.SQRT2 + 2 * STEP, (hi - lo) / 2 + TOP);
+    [edgeCursor, edgeCount] = [0, 0]; // and plant its edges again
   }
 
   return {
     mesh,
+    shell,
+    edges,
     /** Which field (if any) is nearest; its corn replaces the last one's. */
     field(f: Cornfield | null) {
       if (f?.x === field?.x && f?.z === field?.z) return; // each tile it reaches into sends its own copy
@@ -161,10 +315,38 @@ export function createCorn(ground: (x: number, z: number, out: Ground) => boolea
       i0 = j0 = Number.NaN;
       at.fill(0);
       dirty = true;
+      ok.fill(0);
+      [cursor, grown] = [0, false];
+      body.setDrawRange(0, 0);
+      if (f) shell.position.set(f.x - origin.x, 0, f.z - origin.z);
+      [edgeCursor, edgeCount, edgeGeometry.instanceCount] = [N * N, 0, 0];
     },
     /** Follow the camera at local (x, z), looking along (fx, fz); the corn parts around the car at local (cx, cz). */
     update(x: number, z: number, fx: number, fz: number, cx: number, cz: number) {
       carAt.value.set(cx, cz);
+      // The shell: read some more of it, and put it together once each point that can be is read.
+      if (field && cursor < N * N) {
+        for (let reads = 0; cursor < N * N && reads < BUDGET; cursor++) {
+          if (ok[cursor]) continue;
+          reads++;
+          point(cursor);
+        }
+        if (cursor === N * N && grown) {
+          grown = false;
+          finish();
+        }
+      }
+      shell.visible = !!field && body.drawRange.count > 0;
+      // The edges: look at some more of the shell's points, and send the plants once all are looked at.
+      if (field && edgeCursor < N * N) {
+        for (const end = Math.min(N * N, edgeCursor + EDGE_BUDGET); edgeCursor < end; edgeCursor++) edge(edgeCursor);
+        if (edgeCursor === N * N) {
+          edgeGeometry.instanceCount = edgeCount;
+          for (const a of edgeAttrs) a.needsUpdate = true;
+        }
+      }
+      edges.visible = !!field && edgeGeometry.instanceCount > 0;
+      holeAt.value.set(x - shell.position.x, z - shell.position.z);
       const f = Math.hypot(fx, fz) || 1;
       const [u, v] = field ? fieldFrame(field, x + origin.x + (fx / f) * AHEAD, z + origin.z + (fz / f) * AHEAD) : [0, 0];
       // Drawn only while the window can reach into the field.
@@ -184,9 +366,10 @@ export function createCorn(ground: (x: number, z: number, out: Ground) => boolea
       for (const a of attrs) a.needsUpdate = true;
       dirty = false;
     },
-    /** The ground changed (a tile came in): grow the window again. */
+    /** The ground changed (a tile came in): grow the window again, and read what is new of the shell. */
     refresh() {
       i0 = j0 = Number.NaN;
+      cursor = 0;
     },
     /** Floating origin: the world moved back by (sx, sz). */
     shift(sx: number, sz: number) {
@@ -195,6 +378,13 @@ export function createCorn(ground: (x: number, z: number, out: Ground) => boolea
         at[k * 4 + 2] -= sz;
       }
       dirty = true;
+      shell.position.x -= sx;
+      shell.position.z -= sz;
+      for (let k = 0; k < EDGES; k++) {
+        edgeAt[k * 4] -= sx;
+        edgeAt[k * 4 + 2] -= sz;
+      }
+      edgeAttrs[0].needsUpdate = true;
     },
     /** Is world (x, z) in the corn (in the field, off its road)? */
     thick(x: number, z: number) {

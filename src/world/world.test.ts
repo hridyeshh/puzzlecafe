@@ -384,7 +384,12 @@ test('cornfields grow out in the farmland, each on a road and far from any city,
     assert.ok(!world.fields.cityAt(c.x, c.z, 1000), 'not by a city');
     assert.ok(world.area(Math.floor(c.x / CHUNK), Math.floor(c.z / CHUNK)).index.dist(c.x, c.z) < 1, 'its middle on a road');
     assert.deepEqual(world.cornfield(c.x + 50, c.z - 50, 300), c, 'the same field again');
+    const farms = world.farms(c.x - 1, c.z - 1, c.x + 1, c.z + 1);
+    assert.equal(farms.length, 1, 'named on the map once');
+    assert.match(farms[0].name, /^[A-Z][a-z]+ Farm$/);
   }
+  const named = world.farms(-40000, -40000, 40000, 40000);
+  for (const a of named) for (const b of named) if (a !== b && a.name === b.name) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 30000, `two ${a.name}s near`);
   const near = [...found].sort((a, b) => Math.hypot(a.x - start.x, a.z - start.z) - Math.hypot(b.x - start.x, b.z - start.z))[0];
   const [fx, fz] = [Math.floor(near.x / CHUNK), Math.floor(near.z / CHUNK)];
   const p = world.chunk(fx, fz).plants;

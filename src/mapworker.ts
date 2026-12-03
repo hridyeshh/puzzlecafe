@@ -1,5 +1,5 @@
 // Draws map tiles off the main thread: land and sea, then roads, on an OffscreenCanvas. The cafés and stations on a
-// tile go back as points, so the main thread can badge them at a constant size.
+// tile go back as points, so the main thread can badge them at a constant size, and its farms by name.
 import { riverAt, urban, waterAt } from './world/cities.ts';
 import { COAST_C, type Sample, smoothstep } from './world/fields.ts';
 import { regionsIn } from './world/places.ts';
@@ -16,6 +16,7 @@ export interface MapJob {
   m: number;
   px: number;
   step: number;
+  farms: boolean; // name the farms on it (close in only: finding them costs)
 }
 
 export interface MapTile {
@@ -23,6 +24,7 @@ export interface MapTile {
   bitmap: ImageBitmap;
   places: { kind: PoiKind; x: number; z: number }[];
   regions: { name: string; x: number; z: number }[]; // region names whose centre is on this tile
+  farms: { name: string; x: number; z: number }[]; // farms whose middle is on this tile
 }
 
 const DEEP = [28, 64, 92];
@@ -113,6 +115,7 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
     .filter((p) => p.kind !== 'hoarding' && p.x >= x0 && p.x < x0 + size && p.z >= z0 && p.z < z0 + size)
     .map(({ kind, x, z }) => ({ kind, x, z }));
   const regions = regionsIn(world.fields, x0, z0, x0 + size, z0 + size);
+  const farms = e.data.farms ? world.farms(x0, z0, x0 + size, z0 + size) : [];
   const bitmap = canvas.transferToImageBitmap();
-  (self as unknown as Worker).postMessage({ key, bitmap, places, regions } satisfies MapTile, [bitmap]);
+  (self as unknown as Worker).postMessage({ key, bitmap, places, regions, farms } satisfies MapTile, [bitmap]);
 };

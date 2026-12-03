@@ -552,9 +552,18 @@ by flying away from in front of me".
   fields in 80 × 80 km, the nearest 4.3 km from the spawn (`?play&at=-4335,1503,1.48` drives into one). Trees, bushes
   and rocks keep clear; the tile workers send the fields with each tile (a cold lookup cost 8–34 ms on the main thread).
 - `src/corn.ts`: the corn around the camera like the grass (one instanced draw, solid leaves, a 100 m window in the
-  field's own rows, plants 0.5 m apart in rows 0.9 m apart, 2.5 m tall, six leaves, ear and tassel; fewer and gone by
-  50 m); the ground shader paints soil between the rows near the camera and the field's tops beyond (`cornAt`). The
-  corn parts for the car and holds it back (60% throttle off the road).
+  field's own rows, plants 0.5 m apart in rows 0.9 m apart, 2.5 m tall, six leaves, ear and tassel, every one drawn
+  out to 50 m); the ground shader paints soil between the rows near the camera and the field's tops beyond (`cornAt`).
+  The corn parts for the car and holds it back (60% throttle off the road).
+- Already grown (2026-12-03, the user: plants grew up out of the ground in front of the car, which scaled them in
+  between 50 and 38 m): no plant scales or thins with distance now. Past 50 m the same plants stand along the field's
+  edges and both sides of its road (planted once per field, so the window hands over without a seam), and behind them
+  the shell, a 2 m grid at the corn's tops a step in from where the corn stops, sunk under the ground within 40–46 m of
+  the camera; both read the full-detail tiles a few thousand points a frame. Measured (3840×2160, Medium, parked in
+  the corn, scale held at 1): the near plants 0.87 ms of GPU, the shell and edges 0.15 ms.
+- Map (2026-12-03): each field is a farm, named like an old English village (`Holmby Farm`; one order of the 144 names
+  per seed over 12 × 12 cells, so a name repeats 35 km off at the nearest), the name alone in italic from 12 m a pixel
+  in, and a click on it routes or jumps there. The map says nothing of the drone.
 - `src/drone.ts` (pure, `drone.test.ts`): within 450 m of a field's middle it turns up 70 m ahead, low, flying away into
   the field; it waits up high when the car is 150 m behind, darts at 24 m/s (or 80% of the car's speed) within 40 m,
   weaves to points away from and ahead of the car; 3 s within 10 m under it catches it and it comes down in the corn;

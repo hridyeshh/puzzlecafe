@@ -1,12 +1,16 @@
 // Cornfields: here and there out in the farmland, a square of tall corn with a country road down its middle, and a
 // drone haunting each one (drone.ts). Pure, like the rest of the world: the same seed grows the same fields.
 import type { Fields } from './fields.ts';
-import { rand } from './hash.ts';
+import { mulberry32, rand } from './hash.ts';
 import type { RoadIndex } from './roads.ts';
 
 export const CORN_HALF = 200; // m from a field's middle to each of its sides
 const CELL = 3000; // m: at most one field in each square of this side
 const SNAP = 250; // m a field's spot may be from a road, which it moves onto
+// On the map each field is a farm, named like an old English village: Ashford Farm, Bramley Farm, Thornton Farm.
+const FIRST = ['Ash', 'Birch', 'Brook', 'Bram', 'Elm', 'Fair', 'Fern', 'Hart', 'Holm', 'Lark', 'Mill', 'Oak', 'Rook', 'Stan', 'Thorn', 'Wick'];
+const LAST = ['by', 'combe', 'field', 'ford', 'ley', 'stead', 'ton', 'well', 'wood'];
+const SPREAD = 12; // cells: each 12 × 12 of them names its farms with the 16 × 9 names once each, so a name repeats 36 km off
 
 /** A field: its middle (on the road) and the road's heading there, which its rows run along. */
 export interface Cornfield {
@@ -36,6 +40,14 @@ export const inField = (f: Cornfield, x: number, z: number, margin = 0) => {
 /** The fields of a world; `roads(x, z)` is the road index around a point. */
 export function makeCornfields(seed: number, f: Fields, roads: (x: number, z: number) => RoadIndex) {
   const cells = new Map<number, Cornfield | null>();
+  // The farm names in an order of the seed's own, laid over the cells SPREAD × SPREAD at a time.
+  const names = [...Array(FIRST.length * LAST.length).keys()].map((n) => `${FIRST[n % FIRST.length]}${LAST[Math.floor(n / FIRST.length)]} Farm`);
+  const shuffle = mulberry32(seed + 1204);
+  for (let k = names.length - 1; k > 0; k--) {
+    const m = Math.floor(shuffle() * (k + 1));
+    [names[k], names[m]] = [names[m], names[k]];
+  }
+  const wrap = (n: number) => ((n % SPREAD) + SPREAD) % SPREAD;
   /** The field of grid cell (i, j), if it has one: on farmland (inland, not mountains or desert), well away from a
    * city or a track, on a road. */
   function of(i: number, j: number): Cornfield | null {
@@ -66,6 +78,13 @@ export function makeCornfields(seed: number, f: Fields, roads: (x: number, z: nu
   }
   return {
     inBox,
+    /** The fields whose middles are in box [x0, x1) × [z0, z1), named as farms, for the map. A name stays with its
+     * grid cell (a field never leaves its cell), so moving a road a little never renames a farm. */
+    farmsIn(x0: number, z0: number, x1: number, z1: number) {
+      return inBox(x0, z0, x1, z1)
+        .filter((c) => c.x >= x0 && c.x < x1 && c.z >= z0 && c.z < z1)
+        .map((c) => ({ name: names[wrap(Math.floor(c.x / CELL)) * SPREAD + wrap(Math.floor(c.z / CELL))], x: c.x, z: c.z }));
+    },
     /** The field whose middle is nearest (x, z), within `r` m; else null. */
     near(x: number, z: number, r: number): Cornfield | null {
       let best: Cornfield | null = null;

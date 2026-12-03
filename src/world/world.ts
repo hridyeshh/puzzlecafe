@@ -146,6 +146,8 @@ export function makeWorld(seed: number) {
     cornIn: (cx: number, cz: number) => corn.inBox(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK),
     /** The cornfield whose middle is nearest world (x, z), within `r` m; else null. */
     cornfield: (x: number, z: number, r: number) => corn.near(x, z, r),
+    /** The farms (the cornfields, by name) whose middles are in box [x0, x1) × [z0, z1), for the map. */
+    farms: (x0: number, z0: number, x1: number, z1: number) => corn.farmsIn(x0, z0, x1, z1),
     /** Chunk (cx, cz) sampled at `res` cells a side for distant tiles; roads carve it only when `roads` is set. */
     grid: (cx: number, cz: number, res: number, roads: boolean) => sampleGrid(fields, roads ? area(cx, cz) : null, cx, cz, res),
   };
