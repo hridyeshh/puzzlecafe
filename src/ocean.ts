@@ -80,6 +80,12 @@ export function createOcean(environment?: THREE.Node) {
   material.colorNode = tint.add(foam.mul(0.6));
   material.opacityNode = max(smoothstep(0, 1.6, depth).mul(0.92), foam);
 
+  // None in the cutting where a road goes down to a tunnel: a box, its middle and direction, half its length and width.
+  const cut = uniform(new THREE.Vector4(0, 0, 1, 0));
+  const reach = uniform(new THREE.Vector2(0, 0));
+  const gone = positionWorld.xz.sub(cut.xy);
+  material.maskNode = gone.dot(cut.zw).abs().greaterThan(reach.x).or(gone.x.mul(cut.w).sub(gone.y.mul(cut.z)).abs().greaterThan(reach.y));
+
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE, SEGMENTS, SEGMENTS).rotateX(-Math.PI / 2), material);
   mesh.frustumCulled = false;
   // Right after the clouds, before all other see-through things: its look at the depth behind it ends the render pass, and
@@ -89,6 +95,11 @@ export function createOcean(environment?: THREE.Node) {
     mesh,
     /** How far off (m) the nearest of it is, for the mirror to choose by. */
     away: 0,
+    /** Leave the sea out of a box round local (x, z), along unit (dx, dz); no box: none is left out. */
+    leave(box: { x: number; z: number; dx: number; dz: number; long: number; wide: number } | null) {
+      reach.value.set(box?.long ?? 0, box?.wide ?? 0);
+      if (box) cut.value.set(box.x, box.z, box.dx, box.dz);
+    },
     /** Centre the plane under the camera (local x, z), on the grid of its own cells. */
     follow(x: number, z: number, origin: { x: number; z: number }) {
       const wx = Math.round((x + origin.x) / CELL) * CELL;

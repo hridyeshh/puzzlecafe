@@ -99,6 +99,8 @@ export function createWeather(scene: THREE.Scene, start: string | null, season: 
   scene.add(fallers);
 
   return {
+    /** Under a roof: no rain or snow falls round the camera. */
+    roofed: false,
     get kind() {
       return kind;
     },
@@ -146,7 +148,7 @@ export function createWeather(scene: THREE.Scene, start: string | null, season: 
       snow.value += (target.snow - snow.value) * k;
       mist.value += (target.mist - mist.value) * k;
       snowCover.value = Math.min(1, Math.max(0, snowCover.value + dt * (snow.value > 0.5 ? 0.02 : -0.006)));
-      fallers.visible = wet.value > 0.01 || snow.value > 0.01;
+      fallers.visible = !this.roofed && (wet.value > 0.01 || snow.value > 0.01);
     },
   };
 }

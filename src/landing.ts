@@ -6,6 +6,7 @@
 import { type Me, account, connected, deleteAccount, disconnect, emailLink, genres, sendTimeZone, settings, showGoogle, signOut, sync, verifyLink, watch } from './account.ts';
 import { type Entry, LAUNCH, type Log, dayKey, dayName, dayOf, kept, readLog, solvedOn, streak } from './progress.ts';
 import { LEVELS, type Level } from './sudokugrid.ts';
+import { A, stamps, todaysKind } from './travel.ts';
 import { GEAR, NO_CONSENT, PENDING, type Then, consent, esc, showTopic, strip, today } from './topic.ts';
 
 const params = new URLSearchParams(location.search);
@@ -66,9 +67,10 @@ const floats = (g: Game, spots: number[][]) => {
 
 // Where each Open Road start goes (cities at the hour their concept art was set).
 const PLACES: Record<string, string> = {
-  'Where I left off': 'continue', Coast: '', Countryside: 'place=country', Mountains: 'place=mountains', Desert: 'place=desert',
+  'Today’s drive': 'place=today', 'Where I left off': 'continue', Coast: '', Countryside: 'place=country', Mountains: 'place=mountains', Desert: 'place=desert',
   Prakashi: 'place=prakashi&t=19.5', Indrapuri: 'place=indrapuri&t=8', Saptadweep: 'place=saptadweep&t=20', Gulabgarh: 'place=gulabgarh&t=17',
-  Sutanuti: 'place=sutanuti&t=18.2', Udyanapuri: 'place=udyanapuri&t=19.6', Himmarg: 'place=himmarg&t=15',
+  Sutanuti: 'place=sutanuti&t=18.2', Udyanapuri: 'place=udyanapuri&t=19.6', Himmarg: 'place=himmarg&t=15', Airport: 'place=airport&t=17',
+  Motidweep: 'place=motidweep&t=10', Agnidweep: 'place=agnidweep&t=17.5', Stambha: 'place=stambha&t=16.5', 'Undersea tunnel': 'place=tunnel&t=11', Skyway: 'place=skyway-udyanapuri&t=18.6',
 };
 
 // ---------- the page
@@ -124,7 +126,9 @@ function showPage(log = shown()) {
   // Open Road, the star game, first after today's cards: a button on a computer; on a phone or tablet only a note, as
   // the drive is for computers.
   const fine = matchMedia('(any-pointer: fine)').matches;
-  const inside = `<img class="scene" src="/art/road.webp" alt="" /><span class="glass"><strong>Open Road</strong><span>${fine ? 'A quiet drive between puzzles' : 'A quiet drive between puzzles. Open this page on a computer to drive.'}</span><span class="tag">Computer only</span></span>`;
+  const got = account() ? stamps() : [];
+  const driveLine = got.some((s) => s.kind === 'today' && s.day === day) ? `Today’s drive is done · ${got.length} in your travel log` : `Today’s drive ends at ${A[todaysKind(day)]}`;
+  const inside = `<img class="scene" src="/art/road.webp" alt="" /><span class="glass"><strong>Open Road</strong><span>${fine ? driveLine : 'A quiet drive between puzzles. Open this page on a computer to drive.'}</span><span class="tag">Computer only</span></span>`;
   $('road').outerHTML = fine ? `<button type="button" class="road rise" id="road" style="--i: 3">${inside}</button>` : `<div class="road" id="road">${inside}</div>`;
   if (fine) $('road').addEventListener('click', () => (account() ? openDrive() : signInToPlay(async () => openDrive())));
 
@@ -151,14 +155,15 @@ function showWeek(log: Log, now: Date) {
 // ---------- Open Road
 
 function openDrive() {
-  const options = [
-    { name: 'Start in', values: [...(kept('puzzlecafe.save') ? ['Where I left off'] : []), ...Object.keys(PLACES).slice(1)] },
+  const done = stamps().some((s) => s.kind === 'today' && s.day === dayKey(new Date())); // then where you left off comes first
+  const options: { name: string; values: string[]; key?: string; pick?: number }[] = [
+    { name: 'Start in', values: Object.keys(PLACES).filter((p) => p !== 'Where I left off' || kept('puzzlecafe.save')), pick: done ? 1 : 0 },
     { name: 'Chase mode', values: ['Off', 'Easy', 'Normal', 'Hard'], key: 'puzzlecafe.chase' },
     { name: 'Graphics', values: ['Auto', 'Low', 'Medium', 'High'], key: 'puzzlecafe.q' },
   ];
   $('drive-options').innerHTML = options.map((o) => {
     const keptValue = o.key ? kept(o.key) : null;
-    const pick = Math.max(0, o.values.findIndex((v) => v.toLowerCase() === keptValue));
+    const pick = o.pick ?? Math.max(0, o.values.findIndex((v) => v.toLowerCase() === keptValue));
     return `<fieldset><legend>${o.name}</legend>${o.values.map((v, j) => `<label><input type="radio" name="${o.name}" value="${v}"${j === pick ? ' checked' : ''} />${v}</label>`).join('')}</fieldset>`;
   }).join('');
   dialog.showModal();

@@ -32,7 +32,7 @@ export interface Flow {
   rim: number; // the height the valley's floor lies at
   ice: number; // 0–1: glacier
   top: number; // and its surface
-  silt: number; // 0–1: how much rubble lies on it
+  silt: number; // 0–1: how much rubble lies on it; on dry land, a volcano's cinders
 }
 export const newFlow = (): Flow => ({ bank: DRY, level: 0, soft: 0, half: 0, lax: 0, broad: DRY, rim: 0, ice: 0, top: 0, silt: 0 });
 

@@ -48,6 +48,7 @@ test('roads cross water over it, and nothing is built in it', () => {
       for (const p of area.pois) assert.ok(f.water(p.x, p.z) > 0, `${p.kind} in the water at ${p.x}, ${p.z}`);
       if ((cx + cz) % 3) continue; // an area reaches past its chunk
       for (const r of area.roads) {
+        if (r.tube) continue; // a tunnel under the sea
         for (let k = 0; k < r.x.length; k += 2) {
           f.rivers.at(r.x[k], r.z[k], flow);
           if (flow.bank > 0 || flow.ice > 0) continue;

@@ -5,6 +5,9 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { createAudio } from './audio.ts';
 import { createAutodrive } from './autodrive.ts';
+import { createDeep } from './deep.ts';
+import { calls, createBirds } from './birds.ts';
+import { createBirdView } from './birdview.ts';
 import { type CarName, GARAGE, PAINTS, createCarModel, createFlames, loadCar, turnWheels } from './car.ts';
 import { LEVELS, type Level, createChase } from './chase.ts';
 import { createDaylight, night, smog, smogDay, smogNight } from './daylight.ts';
@@ -21,6 +24,10 @@ import { createPoliceView } from './police.ts';
 import { createStory } from './story.ts';
 import { createTouch } from './touch.ts';
 import { createTrackView } from './track.ts';
+import { createAirportView } from './airportview.ts';
+import { found, todaysDrive } from './today.ts';
+import { type Kind, stamp } from './travel.ts';
+import { dayKey } from './progress.ts';
 import { createCar, createWorld, keyedSteer, type Intent } from './physics.ts';
 import { type CityModels, blockMesh, createCityView, disposeBlocks, disposeProps, loadCityModels, propMeshes, setCityLook } from './city.ts';
 import { disposeHouses, houseMesh } from './houses.ts';
@@ -28,20 +35,33 @@ import { createCorn } from './corn.ts';
 import { createDrone } from './drone.ts';
 import { createDroneView } from './droneview.ts';
 import { createCover } from './cover.ts';
-import { createGrass } from './grass.ts';
+import { createGrass, newGround } from './grass.ts';
 import { loadGround } from './groundmaps.ts';
 import { floraSamples, foliageReady, takePictures } from './plants.ts';
+import { type Strip, createPlanes } from './planes.ts';
+import { createPlaneView, loadJet } from './planeview.ts';
+import { createBalloons } from './balloons.ts';
+import { createBalloonView } from './balloonview.ts';
+import { createTrain } from './train.ts';
+import { createRailView } from './railview.ts';
+import { createFairView, fairSample } from './fairview.ts';
+import type { Fair } from './world/villages.ts';
 import { ISLAND_X, loadModels, makeProp, makeSign } from './props.ts';
 import { barrierSamples, createStreaming, paving, spraySample, townAt } from './streaming.ts';
 import { CHUNK } from './world/chunk.ts';
+import { railAt } from './world/railway.ts';
+import { RUNWAY, airportAt, airportFrame, airportStart, planeRound } from './world/airport.ts';
 import type { Cornfield } from './world/corn.ts';
 import { type City, sunk, themeOf } from './world/cities.ts';
 import { laneOf } from './world/roads.ts';
-import { createWeather, damp, wet } from './weather.ts';
+import { cover as cloud, createWeather, damp, mist, snow, wet, winter } from './weather.ts';
+import { newSample } from './world/fields.ts';
 import { newFlow } from './world/rivers.ts';
-import { BIOMES, type Biome, SIGHTS, type Sight, biomeAt, cityStart, findPlace, findSight, regionAt } from './world/places.ts';
-import { progress, route } from './world/route.ts';
-import { type Track, createLaps } from './world/tracks.ts';
+import { BIOMES, type Biome, SIGHTS, type Sight, biomeAt, cityStart, findPlace, findSight, isleStart, regionAt, skywayStart } from './world/places.ts';
+import { ISLES, type Isle, ROOFED, TUBE } from './world/isles.ts';
+import { SIGHT as ISLE_SIGHT, along, createIsleView, cuttings } from './isleview.ts';
+import { directions, progress } from './world/route.ts';
+import { type Site, type Track, createLaps } from './world/tracks.ts';
 import { makeWorld } from './world/world.ts';
 
 const params = new URLSearchParams(location.search);
@@ -62,7 +82,7 @@ const pickedTier = (asked ?? (settled === 'low' || settled === 'medium' ? settle
 const tier: Tier = pickedTier in PRESETS ? pickedTier : touch ? 'low' : 'medium';
 const quality = PRESETS[tier];
 // Continue your drive (?continue): where, when and in what the last one left off.
-let saved: { x?: number; z?: number; yaw?: number; t?: number; season?: string; car?: string; fuel?: number } = {};
+let saved: { x?: number; z?: number; h?: number; yaw?: number; t?: number; season?: string; car?: string; fuel?: number } = {};
 try {
   if (params.has('continue')) saved = JSON.parse(kept('puzzlecafe.save') || '{}') ?? {};
 } catch {
@@ -111,6 +131,7 @@ const ocean = createOcean(daylight.seaEnvironment);
 // ?weather=clear|cloudy|fog|rain|snow; ?season=spring|summer|autumn|winter (the panel steps both).
 const weather = createWeather(scene, params.get('weather'), params.get('season') ?? saved.season ?? null);
 scene.add(ocean.mesh);
+const undersea = createDeep(scene);
 // Render through a pipeline: lights bloom, sun and headlights show in the air (shafts.ts); then, after tone mapping, a
 // grade by place, hour and weather (grade.ts) and a soft vignette.
 const pipeline = new THREE.RenderPipeline(renderer);
@@ -175,7 +196,7 @@ const echo =
 
 // ---------- terrain tiles, streamed around the car
 
-const models = Promise.all([loadModels(), loadGround(tier === 'low' ? 512 : 1024), foliageReady.catch(() => undefined)]); // before any tile makes a prop, and the ground's and plants' textures
+const models = Promise.all([loadModels(), loadJet(), loadGround(tier === 'low' ? 512 : 1024), foliageReady.catch(() => undefined)]); // before any tile makes a prop, and the ground's and plants' textures
 const physics = await createWorld();
 const tiles = createStreaming(scene, physics, origin, SEED, quality.far);
 // Dense grass around the camera (one draw), standing on the full-detail tiles; redone where a tile comes in.
@@ -241,33 +262,72 @@ function lookAround(x: number, z: number, compile: boolean) {
   return showCity(c, compile);
 }
 
-// The race tracks' trackside (kerbs, barriers, stands, pits, paddock): made within 500 m of a track's ring, let go 900 m out.
-const trackViews = new Map<Track, ReturnType<typeof createTrackView>>();
+// The race tracks' trackside (kerbs, barriers, stands, pits, paddock): made within 500 m of a track's ring, let go 900 m
+// out. The airport the same way, but from farther off: its tower and planes stand up over the land.
+const airport = world.fields.airport;
+const trackViews = new Map<Site, ReturnType<typeof createTrackView>>();
 async function trackside(x: number, z: number, compile: boolean) {
-  for (const t of world.fields.tracks) {
+  for (const t of [...world.fields.tracks, ...(airport ? [airport] : [])]) {
     const d = Math.hypot(x - t.x, z - t.z) - t.ring;
     const view = trackViews.get(t);
-    if (!view && d < 500) {
-      const made = createTrackView(physics, t, origin);
+    const far = t === airport ? 1200 : 500;
+    if (!view && d < far) {
+      const made = t === airport ? createAirportView(physics, airport, origin) : createTrackView(physics, t as Track, origin);
       trackViews.set(t, made);
       if (compile) await renderer.compileAsync(made.group, camera, scene).catch(() => undefined); // its shaders, before it is seen
       scene.add(made.group);
-    } else if (view && d > 900) {
+    } else if (view && d > far + 400) {
       view.dispose();
       trackViews.delete(t);
     }
   }
 }
 
+// The islands' bridges, tunnels and sea stacks, the same way.
+const { isles } = world.fields;
+const isleViews = new Map<Isle, ReturnType<typeof createIsleView>>();
+const cuts = cuttings(isles.links); // where the sea is left out
+async function seaside(x: number, z: number, compile: boolean) {
+  for (const i of isles.list) {
+    const d = Math.hypot(x - i.x, z - i.z);
+    const view = isleViews.get(i);
+    if (!view && d < ISLE_SIGHT) {
+      const made = createIsleView(physics, i, world, origin);
+      isleViews.set(i, made);
+      if (compile) {
+        made.group.traverse((o) => (o.frustumCulled = false)); // all of its shaders, before any of it is seen
+        await renderer.compileAsync(made.group, camera, scene).catch(() => undefined);
+        made.group.traverse((o) => (o.frustumCulled = true));
+      }
+      scene.add(made.group);
+    } else if (view && d > ISLE_SIGHT + 800) {
+      view.dispose();
+      isleViews.delete(i);
+    }
+  }
+}
+
 // Start in the right lane of the coast road; at ?at=x,z,yaw; or on the nearest road in ?place=coast|country|rainforest|
-// mountains|desert, or by the nearest ?place=river|lake|waterfall|glacier, to ?from=x,z (the spawn if not given). The origin moves there.
+// mountains|desert, where ?place=today's drive starts, on ?place=airport's runway, on the bridge to an island (?place=motidweep|agnidweep|stambha), in its tunnel (?place=tunnel&isle=…), on a city's skyway (?place=skyway or skyway-saptadweep) or by the nearest ?place=river|lake|waterfall|glacier, to ?from=x,z (the spawn if not given). The origin moves there.
 const at = params.get('at')?.split(',').map(Number);
 const place = params.get('place') as Biome | null;
 const from = params.get('from')?.split(',').map(Number);
 const spawn = world.spawn();
+// Today's drive (today.ts), on the world everyone shares: ?place=today starts it, the map routes to its end. The day is the
+// one the page was opened on, however late the drive ends.
+const day = dayKey(new Date());
+const today = SEED === 1 ? todaysDrive(world, day) : null;
 const start =
   at?.length === 3 && at.every(Number.isFinite)
     ? { x: at[0], z: at[1], yaw: at[2] }
+    : (place as string) === 'today'
+      ? (today?.start ?? spawn)
+    : (place as string) === 'airport'
+      ? (airport ? airportStart(airport) : spawn)
+    : place && (ISLES.some((i) => i.id === place) || (place as string) === 'tunnel')
+      ? ((place as string) === 'tunnel' ? isleStart(world, params.get('isle') ?? 'motidweep', 'tunnel') : isleStart(world, place)) ?? spawn
+    : place?.startsWith('skyway')
+      ? (skywayStart(world, place.slice(7)) ?? spawn)
     : place && ((place as string) === 'city' || world.fields.cities.some((c) => c.kind === place))
       ? (cityStart(world, place) ?? spawn)
       : (SIGHTS as string[]).includes(place!)
@@ -275,13 +335,14 @@ const start =
       : place && (BIOMES as string[]).includes(place) && place !== 'sea'
         ? (findPlace(world, place, from?.[0] ?? spawn.x, from?.[1] ?? spawn.z) ?? spawn)
         : Number.isFinite(saved.x) && Number.isFinite(saved.z)
-      ? { x: saved.x!, z: saved.z!, yaw: saved.yaw ?? 0 }
+      ? { x: saved.x!, z: saved.z!, yaw: saved.yaw ?? 0, h: world.standAt(saved.x!, saved.z!, saved.h) }
       : spawn;
 origin.x = Math.floor(start.x / CHUNK) * CHUNK;
 origin.z = Math.floor(start.z / CHUNK) * CHUNK;
 await models;
 await lookAround(start.x, start.z, false);
 await trackside(start.x, start.z, false);
+await seaside(start.x, start.z, false);
 while (!tiles.ready(start.x, start.z)) {
   tiles.update(start.x, start.z, start, 50);
   await new Promise((resolve) => setTimeout(resolve, 16));
@@ -366,6 +427,7 @@ const TANK = 45_000; // m a full tank lasts at a steady cruise
 let fuel = Math.min(1, Math.max(0, Number(params.get('fuel') ?? saved.fuel ?? 1)));
 let zen = params.has('zen') || touch; // Z: endless fuel (phones start in it: there is no key to refuel with)
 let nitro = 1; // Shift: the boost tank, 0–1
+let stuck = 0; // s autodrive has stood still, against something or off the road; at 4 it is put back on the road
 let upsideDown = 0; // s the car has lain on its roof or side, stopped; at 3 it rights itself
 const up = new THREE.Vector3();
 let spent = false; // it ran dry: no boost until Shift is let go (held, it would fire every other frame as the tank refilled a hair)
@@ -377,6 +439,63 @@ const police = createPoliceView(scene, chase, renderer, camera);
 // The cornfields' drone: near one, it turns up ahead and lures you into the corn after it.
 const drone = createDrone((x, z) => world.standAt(x, z)); // over a bridge, not through it
 const droneView = createDroneView(scene);
+// Birds on the road and the water ahead and over the shore, and planes over it all (the audio has the birds not seen).
+const flow = newFlow();
+const lie = newSample();
+const bed = newGround();
+/** The land's height from the tiles already in, or without the roads' cuttings: a few µs either way (heightAt may build a chunk). */
+const lay = (x: number, z: number) => {
+  if (tiles.ground(x, z, bed)) return bed.y;
+  const s = world.fields.sample(x, z, lie);
+  return s.smooth + s.detail + s.peak;
+};
+const birds = createBirds({
+  height: lay,
+  road: (x, z) => world.area(Math.floor(x / CHUNK), Math.floor(z / CHUNK)).index.closest(x, z),
+  water(x, z) {
+    const w = world.fields.rivers.at(x, z, flow);
+    return w.bank < -3 && !w.ice ? w.level : null;
+  },
+  shore: (x, z) => world.fields.continent(x, z),
+});
+const birdView = createBirdView(scene, birds);
+const strip: Strip | null = airport && {
+  path: planeRound().map(([u, v]) => airportAt(airport, u, v)),
+  yaw: airport.yaw,
+  level: airport.level,
+  on(x, z) {
+    const [u, v] = airportFrame(airport, x, z);
+    return Math.abs(v - RUNWAY.v) < RUNWAY.half + 6 && u > RUNWAY.from - 60 && u < RUNWAY.to;
+  },
+};
+const planes = createPlanes({
+  height: lay,
+  shut: (x, z) => !!world.fields.cityAt(x, z, 400) || world.fields.alpine(x, z) > 0.4,
+  strip: (x, z) => (airport && Math.hypot(x - airport.x, z - airport.z) < airport.ring + 1500 ? strip : null),
+});
+const planeView = createPlaneView(scene, planes, daylight.light);
+// Met by chance: balloons over the desert at dawn, a train to race, a village's fair at night.
+const balloons = createBalloons({ height: lay, arid: (x, z) => world.fields.arid(x, z) });
+const balloonView = createBalloonView(scene, balloons);
+const train = world.railway && createTrain(world.railway, world.rails!);
+const railView = train && createRailView(scene, physics, world, train);
+const fairViews = new Map<string, { fair: Fair; view: ReturnType<typeof createFairView> }>();
+/** Make the fairs near world (x, z), and let go of those left behind. */
+async function fairground(x: number, z: number) {
+  for (const fair of tiles.fairs()) {
+    const key = `${fair.x},${fair.z}`;
+    if (Math.hypot(fair.x - x, fair.z - z) > 1000 || fairViews.has(key)) continue;
+    const view = createFairView(physics, fair, world.heightAt, origin);
+    fairViews.set(key, { fair, view });
+    await renderer.compileAsync(view.group, camera, scene).catch(() => undefined); // its shaders, before it is seen
+    scene.add(view.group);
+  }
+  for (const [key, { fair, view }] of fairViews) {
+    if (Math.hypot(fair.x - x, fair.z - z) < 1400) continue;
+    view.dispose();
+    fairViews.delete(key);
+  }
+}
 const picked = params.get('chase') ?? kept('puzzlecafe.chase');
 if (picked && picked in LEVELS) chase.set(picked as Level);
 const garage = createGarage(renderer, swapCar);
@@ -387,23 +506,25 @@ const map = createMap(world, {
   },
   routeTo: setRoute,
   toggleAuto: () => (auto = !auto),
-});
+}, today);
 const story = createStory(world, hud.place);
 const pad = touch ? createTouch(() => (auto = false)) : null;
-// The GPS: a destination picked on the map (its Route button), the grid nodes to pass on the way there, and the metres
+// The GPS: a destination picked on the map (its Route button), the points of the roads there, and the metres
 // left. Autodrive follows it; the arrow by the clock points along it. Kept across travelling and visits.
 let gps: { path: [number, number][]; left: number } | null = null;
 function setRoute(to: { x: number; z: number } | null) {
   kept('puzzlecafe.gps', to ? `${to.x.toFixed(1)},${to.z.toFixed(1)}` : '');
-  gps = to ? { path: route(world.fields, currPos.x + origin.x, currPos.z + origin.z, to.x, to.z), left: Infinity } : null;
+  gps = to ? { path: directions(world, currPos.x + origin.x, currPos.z + origin.z, to.x, to.z, carYaw()), left: Infinity } : null;
   map.route(gps?.path ?? []);
   if (!gps) hud.gps(null);
   else if (gps.path.length === 1 && Math.hypot(to!.x - currPos.x - origin.x, to!.z - currPos.z - origin.z) > 3000) hud.place('No road leads there: follow the arrow, or travel by the map');
 }
 {
-  const to = (kept('puzzlecafe.gps') ?? '').split(',').map(Number);
+  const to = (place as string) === 'today' && today ? [today.to.x, today.to.z] : (kept('puzzlecafe.gps') ?? '').split(',').map(Number);
   if (to.length === 2 && to.every(Number.isFinite)) setRoute({ x: to[0], z: to[1] });
 }
+const STRAYED = 400; // m from the route's next point (220 m ahead on it): then the GPS finds the way from here afresh
+let driven = 0; // m since the page opened
 let turnKey = 0; // [ and ]: the way autodrive takes at the next junction, for 20 s
 let turnUntil = 0;
 const autodrive = createAutodrive(world);
@@ -518,7 +639,7 @@ function put(x: number, y: number, z: number, yaw: number) {
 /** Put the car back on its wheels where it is, keeping its heading. */
 function resetCar() {
   const p = car.body.translation();
-  put(p.x, world.standAt(p.x + origin.x, p.z + origin.z) + 1.5, p.z, carYaw());
+  put(p.x, world.standAt(p.x + origin.x, p.z + origin.z, p.y) + 1.5, p.z, carYaw());
 }
 
 const wade = newFlow();
@@ -527,7 +648,7 @@ let under = 0; // s the car has been under a river's water
 function rescue() {
   const wx = currPos.x + origin.x;
   const wz = currPos.z + origin.z;
-  const p = world.area(Math.floor(wx / CHUNK), Math.floor(wz / CHUNK)).index.closest(wx, wz);
+  const p = world.roadBy(wx, wz, currPos.y);
   if (!p) return;
   put(p.x - p.tz * laneOf(p) - origin.x, p.h + SET_DOWN, p.z + p.tx * laneOf(p) - origin.z, Math.atan2(p.tx, p.tz));
   snapshot();
@@ -626,7 +747,7 @@ function debugOverlay() {
   const totals = { frames: 0, over25: 0, over50: 0 };
   const perf = { js: 0 }; // ms a frame of this thread's work, smoothed (it includes waiting on the GPU when that is behind)
   let before = { ...laps };
-  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, drone, corn, garage, tiles, slow, totals, perf, pipeline, glow, fidelity, echo, mirror } }); // for devtools and soak tests
+  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, drone, birds, planes, audio, balloons, train, fairViews, corn, garage, tiles, slow, totals, perf, pipeline, glow, fidelity, echo, mirror } }); // for devtools and soak tests
   return (now: number, dt: number) => {
     const ms = dt * 1000;
     totals.frames++;
@@ -671,7 +792,9 @@ const warmKit = propMeshes(new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 4, 4,
 warm.add(...warmPlants.meshes, ...warmBarriers, spraySample(), warmHouses, warmBlocks, ...warmKit);
 for (let kind = 0; kind < 6; kind++) warm.add(makeSign(kind).object);
 for (const variant of ['country', 'mountains', 'desert']) warm.add(makeProp({ kind: 'cafe', x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick: 0, variant }).object);
-warm.add(...police.warmers(), droneView.warmer());
+warm.add(...police.warmers(), droneView.warmer(), ...planeView.warmers(), fairSample());
+birdView.mesh.visible = true; // its shader too (no bird in it yet)
+for (const o of [...balloonView.meshes, ...(railView?.warm() ?? [])]) o.visible = true; // and the balloons' and the train's
 corn.mesh.visible = corn.shell.visible = corn.edges.visible = true; // their shaders too (nothing in them yet); the first frame hides them again away from a field
 flames.visible = true; // and the nitro's
 warm.position.copy(currPos);
@@ -679,6 +802,7 @@ warm.traverse((o) => (o.frustumCulled = false));
 scene.add(warm);
 for (const v of views.values()) v.warm(true);
 for (const v of trackViews.values()) v.group.traverse((o) => (o.frustumCulled = false));
+undersea.warm(true);
 // Pose everything as the first frame will see it: the car, the camera, the sky and the sea around them.
 carModel.position.copy(currPos);
 carModel.quaternion.copy(currQuat);
@@ -691,6 +815,7 @@ physics.step(); // the first step builds the collision tree for every collider l
 scene.remove(warm);
 for (const v of views.values()) v.warm(false);
 for (const v of trackViews.values()) v.group.traverse((o) => (o.frustumCulled = true));
+undersea.warm(false);
 flames.visible = false;
 warmPlants.dispose();
 for (const b of warmBarriers) b.geometry.dispose();
@@ -774,7 +899,7 @@ renderer.setAnimationLoop((time) => {
   waiting = false;
   let intent = readIntent(dt);
   const turn = pad?.turn || (now < turnUntil ? turnKey : 0);
-  if (auto) intent = { ...(autodrive.drive(currPos.x + origin.x, currPos.z + origin.z, carYaw(), car.speed(), turn ? null : (gps?.path[0] ?? null), cruise, turn) ?? intent), boost: intent.boost };
+  if (auto) intent = { ...(autodrive.drive(currPos.x + origin.x, currPos.z + origin.z, carYaw(), car.speed(), turn ? null : (gps?.path[0] ?? null), cruise, turn, currPos.y) ?? intent), boost: intent.boost };
   if (!zen && fuel <= 0 && car.speed() > 5.5) intent = { ...intent, throttle: 0 }; // empty: limp at 20 km/h
   if (chase.phase === 'busted') intent = { steer: 0, throttle: 0, brake: 0 }; // held where they stopped you
   // Thin air: up high the engine loses power, up to a third of it (Himmarg's road, the passes).
@@ -803,7 +928,7 @@ renderer.setAnimationLoop((time) => {
     acc -= DT;
     lapClock += DT;
     const [wx, wz] = [currPos.x + origin.x, currPos.z + origin.z];
-    lapTrack = world.fields.trackAt(wx, wz, 0);
+    lapTrack = world.fields.tracks.find((t) => Math.hypot(wx - t.x, wz - t.z) < t.ring) ?? null;
     const { lap: running, done } = lapTimer.step(lapTrack, prevPos.x + origin.x, prevPos.z + origin.z, wx, wz, lapClock);
     lapNow = running;
     if (done !== null && lapTrack) {
@@ -813,7 +938,7 @@ renderer.setAnimationLoop((time) => {
     }
   }
   hud.laps(lapNow, bestOf(lapTrack));
-  if (currPos.y < -2 || (city && sunk(city, currPos.x + origin.x, currPos.z + origin.z, currPos.y))) rescue();
+  if ((currPos.y < -2 && isles.on(currPos.x + origin.x, currPos.z + origin.z)?.l.kind !== 'tunnel') || (city && sunk(city, currPos.x + origin.x, currPos.z + origin.z, currPos.y))) rescue();
   const river = world.fields.rivers.at(currPos.x + origin.x, currPos.z + origin.z, wade);
   under = river.bank < 0 && currPos.y < river.level - 0.15 ? under + dt : 0;
   if (under > 1.6) rescue(); // gone under in a river or a lake
@@ -822,11 +947,17 @@ renderer.setAnimationLoop((time) => {
 
   // Fuel burns with distance (more on the throttle); hold F beside a pump to fill up.
   const v = car.speed();
+  driven += Math.abs(v) * dt;
   const flew = drone.step(dt, cornfield, currPos.x + origin.x, currPos.z + origin.z, carYaw(), v);
   if (flew) hud.place(flew === 'seen' ? 'A drone, low over the corn: catch it' : 'You caught the drone');
   if (!zen) fuel = Math.max(0, fuel - ((Math.abs(v) * dt) / TANK) * (0.5 + 0.5 * intent.throttle));
   // On its roof or side and stopped: say how to right it, and after 3 s right it anyway (not everyone remembers R).
   up.set(0, 1, 0).applyQuaternion(currQuat);
+  stuck = auto && Math.abs(v) < 0.5 && chase.phase !== 'busted' ? stuck + dt : 0;
+  if (stuck > 4) {
+    rescue();
+    stuck = 0;
+  }
   upsideDown = up.y < 0.3 && Math.abs(v) < 2 ? upsideDown + dt : 0;
   if (upsideDown > 3) {
     resetCar();
@@ -872,24 +1003,43 @@ renderer.setAnimationLoop((time) => {
     const [wx, wz] = [currPos.x + origin.x, currPos.z + origin.z];
     void lookAround(wx, wz, true);
     void trackside(wx, wz, true);
+    void seaside(wx, wz, true);
+    void fairground(wx, wz);
     inCity = world.fields.cityAt(wx, wz, 0);
     cornfield = tiles.cornfield(wx, wz);
     corn.field(cornfield);
     if (!map.open) story.update(inCity, wx, wz); // its subtitles would be under the map
     wild = inCity ? 0 : world.fields.jungle(wx, wz);
-    audio.ambience(night.value * (inCity || here === 'sea' ? 0 : 1) * (1 - wet.value), inCity ? 1 : 0, wild * (1 - 0.5 * wet.value));
+    const nearSea = 1 - Math.min(1, Math.max(0, (coast - 0.02) / 0.4));
+    audio.ambience(
+      night.value * (inCity || here === 'sea' ? 0 : 1) * (1 - wet.value),
+      inCity ? 1 : 0,
+      wild * (1 - 0.5 * wet.value),
+      calls({ hour: hours, biome: here, town: inCity ? 1 : 0, woods: world.fields.woods(wx, wz), sea: nearSea, wild, rain: Math.max(wet.value, snow.value), winter: winter.value }),
+    );
     if (gps) {
       Object.assign(gps, progress(gps.path, wx, wz));
+      const [next, then] = gps.path;
+      const known = then && Math.hypot(then[0] - next[0], then[1] - next[1]) < 30; // point by point along a road (a city's streets are not)
+      if (known && Math.hypot(next[0] - wx, next[1] - wz) > STRAYED && ticks % 5 === 0 && !world.fields.cityAt(wx, wz, 600)) gps.path = directions(world, wx, wz, ...gps.path.at(-1)!, carYaw());
       if (gps.left < 60) {
         setRoute(null);
         hud.place('You have arrived');
       } else if (map.open) map.route(gps.path);
     }
     // Continue your drive: where and when this one is, every five seconds.
-    if (++ticks % 5 === 0 && chase.phase !== 'busted') kept('puzzlecafe.save', JSON.stringify({ x: wx, z: wz, yaw: carYaw(), t: hours, season: weather.season, car: carName, fuel }));
+    if (++ticks % 5 === 0 && chase.phase !== 'busted') kept('puzzlecafe.save', JSON.stringify({ x: wx, z: wz, h: Math.round(currPos.y), yaw: carYaw(), t: hours, season: weather.season, car: carName, fuel }));
     if (r.id !== region) {
       region = r.id;
       if (r.name) hud.place(r.name);
+    }
+    // The travel log: what the car has come upon, once it has driven a kilometre (jumping to a place is not finding it).
+    if (SEED === 1 && driven > 1000) {
+      for (const f of found(world, wx, wz, v, currPos.y)) if (stamp({ ...f, day })) hud.place(`New in your travel log: ${f.name}`);
+      if (today && Math.hypot(wx - today.to.x, wz - today.to.z) < 90 && stamp({ kind: 'today', name: today.name, day, x: today.to.x, z: today.to.z })) {
+        if (gps && Math.hypot(gps.path.at(-1)![0] - today.to.x, gps.path.at(-1)![1] - today.to.z) < 1) setRoute(null);
+        hud.place(`Today's drive, done: ${today.name}`);
+      }
     }
     if (weather.season !== season) {
       if (season) hud.place(weather.season[0].toUpperCase() + weather.season.slice(1));
@@ -911,7 +1061,7 @@ renderer.setAnimationLoop((time) => {
   camera.fov += ((boosting ? 66 : 60) - camera.fov) * (1 - Math.exp(-4 * dt)); // wider costs the GPU: 66° shows ~1.25× the scene
   camera.updateProjectionMatrix();
   updateCamera(dt);
-  if (echo && !map.open && near > 250 && heli > 500 && (drone.d.phase === 'off' || drone.d.gap > 250) && echo.fits()) {
+  if (echo && !map.open && near > 250 && heli > 500 && (drone.d.phase === 'off' || drone.d.gap > 250) && birds.near > 60 && planes.near > 900 && chance > 250 && echo.fits()) {
     // Nothing near by moves but the car: this frame is the last one, moved. The time it saves goes to the tiles coming in,
     // which the frame drawn next then need not wait for.
     lap('camera');
@@ -927,8 +1077,13 @@ renderer.setAnimationLoop((time) => {
   const since = dt + echoed; // the last frame drawn
   for (const v of views.values()) v.update(camera, since);
   for (const v of trackViews.values()) v.update();
+  const eye = { x: camera.position.x + origin.x, z: camera.position.z + origin.z };
+  const tube = isles.on(eye.x, eye.z);
+  for (const [i, v] of isleViews) v.update(since, tube?.isle === i && tube.l.kind === 'tunnel' ? eye : null);
+  dive(since);
   // The city's smog: thickest inside its ring, thinning out over 2.5 km beyond it.
   smog.value = city ? cityHaze * (1 - THREE.MathUtils.smoothstep(Math.hypot(camera.position.x + origin.x - city.x, camera.position.z + origin.z - city.z), city.ring, city.ring + 2500)) : 0;
+  fly(since);
   lap('camera');
   hours = (hours + (since / 120) * daylight.pace) % 24;
   daylight.update(hours, camera.position, carModel.position);
@@ -939,6 +1094,7 @@ renderer.setAnimationLoop((time) => {
   regrade(since, inCity ? 'city' : here, 1 - THREE.MathUtils.smoothstep(daylight.light.position.y - daylight.light.target.position.y, 10, 80));
   ocean.follow(camera.position.x, camera.position.z, origin);
   ocean.away = Math.max(8, coast * 2500);
+  ocean.mesh.visible = !undersea.on;
   lap('light');
   if (!echoed) tiles.update(carModel.position.x + origin.x, carModel.position.z + origin.z, { x: camera.position.x + origin.x, z: camera.position.z + origin.z });
   echoed = 0;
@@ -949,7 +1105,7 @@ renderer.setAnimationLoop((time) => {
   lap('tiles');
 
   if (!map.open) {
-    mirror.draw(since, wet.value > 0.25 ? carModel.position.y - 0.77 : null);
+    mirror.draw(since, wet.value > 0.25 && !undersea.on ? carModel.position.y - 0.77 : null);
     if (echo) echo.draw(() => pipeline.render(), carModel); // the map covers the whole screen
     else pipeline.render();
     fidelity.frame(interval * 1000, performance.now() - now, idle);
@@ -957,6 +1113,76 @@ renderer.setAnimationLoop((time) => {
   lap('render');
   debug?.(now, interval);
 });
+
+/** Under the sea or not: the water's light, what swims in it, and the sea left out of the nearest tunnel's open cutting. */
+function dive(dt: number) {
+  const [x, z] = [camera.position.x + origin.x, camera.position.z + origin.z];
+  const t = isles.on(x, z);
+  const under = !!t && t.l.kind === 'tunnel' && t.h < ROOFED - 1.9 && camera.position.y < t.h + TUBE.high + 1; // 20 m in from the portal's mouth
+  weather.roofed = under;
+  undersea.update(dt, camera, under, under ? (s) => along(t.l, t.s + s, origin) : null);
+  const cut = cuts.reduce<(typeof cuts)[number] | null>((a, b) => (a && Math.hypot(a.x - x, a.z - z) < Math.hypot(b.x - x, b.z - z) ? a : b), null);
+  ocean.leave(cut && { ...cut, x: cut.x - origin.x, z: cut.z - origin.z });
+}
+
+/** m from the car to the nearest of what is met by chance: the train, a balloon, a fair that is open. */
+let chance = Infinity;
+const known = new WeakSet<object>(); // the flocks of balloons and the fairs already looked up in the travel log
+/** Put what was met by chance in the travel log; false if it is there already, or `what` (a flock, a fair) was looked up before. */
+function met(kind: Kind, name: string, x: number, z: number, what: object = {}) {
+  if (SEED !== 1 || driven <= 1000 || known.has(what)) return false;
+  known.add(what);
+  return stamp({ kind, name, day, x, z });
+}
+/** The birds, the planes and the rest that moves on its own, `dt` s on, and what they sound like from the car. */
+function fly(dt: number) {
+  const [x, z, yaw, v] = [carModel.position.x + origin.x, carModel.position.z + origin.z, carYaw(), car.speed()];
+  /** Which side of the car world point (px, pz) is on: −1 its left, 1 its right. */
+  const side = (px: number, pz: number) => ((pz - z) * Math.sin(yaw) - (px - x) * Math.cos(yaw)) / (Math.hypot(px - x, pz - z) || 1);
+  const rose = birds.step(dt, { x, y: carModel.position.y, z, yaw, speed: v }, here, hours > 5.2 && hours < 18.8 && wet.value < 0.5 && snow.value < 0.5);
+  if (rose) {
+    const [pan, level] = [side(rose.x, rose.z) * 0.7, Math.min(1, 40 / Math.hypot(rose.x - x, rose.z - z))];
+    audio.flutter(pan, 0.5 * level);
+    if (rose.kind === 'parakeet') audio.call('parakeets', pan, 0.5 * level);
+  }
+  birdView.update(origin);
+  const was = planes.near;
+  planes.step(dt, x, carModel.position.y, z, yaw, v);
+  const p = planes.low;
+  const closing = p && Number.isFinite(was) ? (was - planes.near) / Math.max(dt, 1e-3) : 0; // m/s
+  audio.jet(p ? (p.round?.phase === 'taxi' ? 0.3 : 1) * Math.min(1, 150 / planes.near) ** 1.4 : 0, 340 / (340 - Math.max(-120, Math.min(120, closing))), p ? side(p.x, p.z) * 0.8 : 0);
+  planeView.update(dt, camera.position, origin);
+
+  const place = () => regionAt(world.fields, x, z).name;
+  balloons.step(dt, x, z, yaw, hours, cloud.value < 0.6 && wet.value < 0.1 && mist.value < 0.3);
+  balloonView.update(origin);
+  if (balloons.near < 650 && met('balloons', `Balloons over ${place()}`, x, z, balloons.up)) hud.place('New in your travel log: balloons at dawn');
+  if (train) {
+    const news = train.step(dt, x, z, yaw, v);
+    railView!.update(x, z, origin);
+    const t = train.on;
+    const nose = t && railAt(world.railway!, Math.max(0, Math.min(world.railway!.length, t.at)));
+    audio.train(dt, t ? Math.min(1, 45 / train.near) ** 1.2 : 0, t?.v ?? 0, nose ? side(nose.x, nose.z) * 0.6 : 0);
+    if (news) {
+      const m = Math.round(Math.abs(news.ahead));
+      if (news.what === 'start' || news.what === 'won' || news.what === 'lost') audio.horn(news.what === 'start' ? 1 : 0.6, nose ? side(nose.x, nose.z) * 0.6 : 0);
+      if (news.what === 'start') hud.place('Race the train · 3 km to the chequered signal');
+      else if (news.what === 'half') hud.place(news.ahead > 0 ? `Halfway · you lead by ${m} m` : `Halfway · the train leads by ${m} m`);
+      else if (news.what === 'lost') hud.place(`The train wins by ${m} m`);
+      else if (news.what === 'won') hud.place(met('train', `Beat the train in ${place()}`, x, z) ? `You beat the train by ${m} m · new in your travel log` : `You beat the train by ${m} m`);
+    }
+  }
+  const open = night.value > 0.45;
+  let fair = Infinity;
+  for (const f of fairViews.values()) {
+    f.view.update(dt, open);
+    const away = Math.hypot(f.fair.x - x, f.fair.z - z);
+    fair = Math.min(fair, away);
+    if (open && away < 75 && met('fair', `${place()} fair`, f.fair.x, f.fair.z, f)) hud.place(`New in your travel log: ${place()} fair`);
+  }
+  audio.organ(open ? Math.min(1, 45 / Math.max(45, fair)) ** 1.6 * (fair < 700 ? 1 : 0) : 0);
+  chance = Math.min(balloons.near, train?.near ?? Infinity, open ? fair : Infinity);
+}
 
 /** m:ss */
 function clock(seconds: number) {

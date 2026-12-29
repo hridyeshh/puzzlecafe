@@ -1,4 +1,4 @@
-# Models for the web: each GLB in art-src/cars/, art-src/prakashi/, art-src/arcade/ and art-src/bikes/ (Tripo, in Figma Weave),
+# Models for the web: each GLB in art-src/cars/, art-src/prakashi/, art-src/arcade/, art-src/bikes/ and art-src/planes/ (Tripo, in Figma Weave),
 # art-src/cafes/ and art-src/props/ (TRELLIS.2),
 # made from the reference shot beside it, is copied to public/<the same folder>/ with its textures cut down (base
 # colour 2048 px, metal/roughness and normals 1024 px, all JPEG). A car's reference shot becomes its garage thumbnail;
@@ -68,7 +68,7 @@ def process(src: Path, dst: Path):
     print(f'{dst.name}: {len(data) / 1e6:.1f} MB → {total / 1e6:.1f} MB')
 
 
-for kind in sys.argv[1:] or ('cars', 'cafes', 'props', 'prakashi'):  # or just the folders named
+for kind in sys.argv[1:] or ('cars', 'cafes', 'props', 'prakashi', 'planes'):  # or just the folders named
     out = HERE.parent.parent / 'public' / kind
     out.mkdir(parents=True, exist_ok=True)
     for src in sorted((HERE.parent / kind).glob('*.glb')):

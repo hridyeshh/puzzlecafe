@@ -60,6 +60,7 @@ export interface Area {
   junctions: Junction[];
   pois: Poi[];
   index: RoadIndex;
+  spans: RoadIndex | null; // the decks among them that a car meets with the tiles (roads.ts, `span`)
 }
 
 /** A chunk sampled on a grid with a one-sample border, x-major: index (xi + 1)·(res + 3) + zi + 1. */
@@ -338,7 +339,7 @@ function signs(f: Fields, roads: Road[], area: Area, owns: (x: number, z: number
   // Bends: where the road turns more than ~17° within ±24 m, at the sharpest point, for both directions.
   const apexes: [number, number][] = [];
   for (const r of roads) {
-    if (r.track) continue; // a track's corners have kerbs (track.ts)
+    if (r.track || r.deck || r.tube) continue; // a track's corners have kerbs (track.ts); nothing stands beside a deck
     const turn = (k: number) => {
       const ax = r.x[k] - r.x[k - 3];
       const az = r.z[k] - r.z[k - 3];
@@ -422,7 +423,9 @@ function barriers(f: Fields, roads: Road[], junctions: Junction[], pois: Poi[], 
   const rail = faces(ox, oz);
   const decks = { vertices: [] as number[], index: [] as number[] };
   for (const r of roads) {
-    const over = bridges(f, r, owns, wall, decks, ox, oz);
+    if (r.tube) continue; // between its own walls (isleview.ts)
+    if (r.span) spans(r, owns, decks, ox, oz);
+    const over = bridges(f, r, roads, owns, wall, decks, ox, oz);
     // n points inland on the coast road, so its sea side is -1.
     for (const side of r.coast ? [-1] : [-1, 1]) {
       const kept: (boolean | undefined)[] = [];
@@ -434,7 +437,7 @@ function barriers(f: Fields, roads: Road[], junctions: Junction[], pois: Poi[], 
         return (kept[k] =
           !over?.[k] &&
           r.h[k] - f.smooth(x + r.nx[k] * out, z + r.nz[k] * out) >= (r.coast ? 2 : 3) &&
-          !junctions.some((j) => Math.hypot(j.x - x, j.z - z) < j.half + 12) &&
+          !junctions.some((j) => Math.hypot(j.x - x, j.z - z) < j.half + 12 && Math.abs(j.h - r.h[k]) < 4) &&
           !pois.some((p) => p.kind !== 'hoarding' && Math.hypot(p.x - x, p.z - z) < 50));
       };
       // Road point j, d metres out on this side, at height y.
@@ -501,25 +504,52 @@ function barriers(f: Fields, roads: Road[], junctions: Junction[], pois: Poi[], 
   return { wall: wall.mesh(), rail: rail.mesh(), decks: { vertices: Float32Array.from(decks.vertices), index: Uint32Array.from(decks.index) } };
 }
 
+/** The surface of a deck on stilts, for the collider: the segments of r this chunk `owns`. */
+function spans(r: Road, owns: (x: number, z: number) => boolean, decks: { vertices: number[]; index: number[] }, ox: number, oz: number) {
+  const out = r.half + SIDE;
+  for (let k = 0; k + 1 < r.x.length; k++) {
+    if (!owns((r.x[k] + r.x[k + 1]) / 2, (r.z[k] + r.z[k + 1]) / 2)) continue;
+    const v = decks.vertices.length / 3;
+    for (const j of [k, k + 1]) for (const d of [-out, out]) decks.vertices.push(r.x[j] + r.nx[j] * d - ox, r.h[j], r.z[j] + r.nz[j] * d - oz);
+    decks.index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+  }
+}
+
 const ARCH = 17; // m an arch of a bridge spans, about
 const CROWN = 1; // m of stone over the top of an arch
 const SIDE = 0.55; // m from the asphalt to a bridge's outer face
 const PIER = 1.7; // m thick
+const ABUT = 5; // m a bridge reaches onto the land at each end: past where the ground's 2 m grid slopes down to the bed
 const flowAt = newFlow();
 
 /**
  * Stone bridges where road r stands clear of a river's bed: a row of arches on piers, with a parapet either side. Adds the
- * faces this chunk `owns` to `wall`, and the road's surface to `decks`. Which of r's points are on a bridge; null: none.
+ * faces this chunk `owns` to `wall`, and the road's surface to `decks`. The parapets open where another of `roads` meets
+ * it. Which of r's points are on a bridge; null: none.
  */
-function bridges(f: Fields, r: Road, owns: (x: number, z: number) => boolean, wall: ReturnType<typeof faces>, decks: { vertices: number[]; index: number[] }, ox: number, oz: number): boolean[] | null {
-  if (r.city || r.track) return null;
+function bridges(f: Fields, r: Road, roads: Road[], owns: (x: number, z: number) => boolean, wall: ReturnType<typeof faces>, decks: { vertices: number[]; index: number[] }, ox: number, oz: number): boolean[] | null {
+  if (r.city || r.track || r.deck) return null;
   const n = r.x.length;
-  const bed = r.x.map((x, k) => {
-    f.rivers.at(x, r.z[k], flowAt);
+  // The lowest bed across the road: a river that crosses at a slant takes the ground from one lane before the other.
+  const bedUnder = (x: number, z: number) => {
+    f.rivers.at(x, z, flowAt);
     return flowAt.soft || flowAt.bank >= NEAR ? Infinity : bedAt(flowAt, flowAt.bank);
+  };
+  const bed = r.x.map((x, k) => {
+    const b = bedUnder(x, r.z[k]);
+    if (b === Infinity && flowAt.bank > NEAR + r.half + 1) return b;
+    const e = r.half + 1;
+    return Math.min(b, bedUnder(x + r.nx[k] * e, r.z[k] + r.nz[k] * e), bedUnder(x - r.nx[k] * e, r.z[k] - r.nz[k] * e));
   });
-  if (!bed.some((b, k) => b < r.h[k] - 0.3)) return null;
-  const over = bed.map((b, k) => b < r.h[k] - 0.3);
+  const wet = bed.map((b, k) => b < r.h[k] - 0.3);
+  if (!wet.includes(true)) return null;
+  const over = wet.map((w, k) => {
+    if (w) return true;
+    for (const way of [-1, 1]) {
+      for (let j = k + way; j >= 0 && j < n && Math.hypot(r.x[j] - r.x[k], r.z[j] - r.z[k]) < ABUT; j += way) if (wet[j]) return true;
+    }
+    return false;
+  });
   for (let a = 0; a < n; a++) {
     if (!over[a]) continue;
     let b = a;
@@ -548,6 +578,8 @@ function bridges(f: Fields, r: Road, owns: (x: number, z: number) => boolean, wa
         decks.vertices.push(p[0] - ox, p[1], p[2] - oz);
       }
       decks.index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      // Where its parapets stand: all along, but for the lanes of another road that meets it here.
+      const runs = [-1, 1].map((side) => parapet(r, k, side * (r.half + 0.4), roads));
       // The arch's underside, m below the road, at s m along the bridge.
       const roof = (s: number) => {
         const u = (((s / span) % 1) + 1) % 1;
@@ -562,16 +594,21 @@ function bridges(f: Fields, r: Road, owns: (x: number, z: number) => boolean, wa
         const [a0, a1] = [s0 + (s1 - s0) * t0, s0 + (s1 - s0) * t1];
         const [y0, y1] = [roof(a0), roof(a1)];
         for (const side of [-1, 1]) {
-          wall.quad([at(k, t0, out * side, -y0), at(k, t1, out * side, -y1), at(k, t1, out * side, WALL_HIGH), at(k, t0, out * side, WALL_HIGH)], [a0, a1, a1, a0], [-y0, -y1, WALL_HIGH, WALL_HIGH]);
+          wall.quad([at(k, t0, out * side, -y0), at(k, t1, out * side, -y1), at(k, t1, out * side, 0), at(k, t0, out * side, 0)], [a0, a1, a1, a0], [-y0, -y1, 0, 0]);
         }
         wall.quad([at(k, t0, -out, -y0), at(k, t0, out, -y0), at(k, t1, out, -y1), at(k, t1, -out, -y1)], [0, 2 * out, 2 * out, 0], [a0, a0, a1, a1]);
       }
       const inner = r.half + 0.1;
       for (const side of [-1, 1]) {
-        wall.quad([at(k, 0, inner * side, -0.1), at(k, 1, inner * side, -0.1), at(k, 1, inner * side, WALL_HIGH), at(k, 0, inner * side, WALL_HIGH)], [s0, s1, s1, s0], [0, 0, 1, 1]);
-        wall.quad([at(k, 0, inner * side, WALL_HIGH), at(k, 1, inner * side, WALL_HIGH), at(k, 1, out * side, WALL_HIGH), at(k, 0, out * side, WALL_HIGH)], [s0, s1, s1, s0], [1, 1, 1.45, 1.45]);
-        const mid = at(k, 0.5, (inner + 0.3) * side, 0);
-        wall.boxes.push(mid[0] - ox, mid[1] + WALL_HIGH / 2, mid[2] - oz, Math.atan2(r.x[k + 1] - r.x[k], r.z[k + 1] - r.z[k]), (s1 - s0) / 2, WALL_HIGH / 2);
+        for (const [t0, t1] of runs[side < 0 ? 0 : 1]) {
+          const [a0, a1] = [s0 + (s1 - s0) * t0, s0 + (s1 - s0) * t1];
+          wall.quad([at(k, t0, out * side, 0), at(k, t1, out * side, 0), at(k, t1, out * side, WALL_HIGH), at(k, t0, out * side, WALL_HIGH)], [a0, a1, a1, a0], [0, 0, WALL_HIGH, WALL_HIGH]);
+          wall.quad([at(k, t0, inner * side, -0.1), at(k, t1, inner * side, -0.1), at(k, t1, inner * side, WALL_HIGH), at(k, t0, inner * side, WALL_HIGH)], [a0, a1, a1, a0], [0, 0, 1, 1]);
+          wall.quad([at(k, t0, inner * side, WALL_HIGH), at(k, t1, inner * side, WALL_HIGH), at(k, t1, out * side, WALL_HIGH), at(k, t0, out * side, WALL_HIGH)], [a0, a1, a1, a0], [1, 1, 1.45, 1.45]);
+          for (const t of [t0, t1]) if (t > 0 && t < 1) wall.quad([at(k, t, inner * side, -0.1), at(k, t, out * side, -0.1), at(k, t, out * side, WALL_HIGH), at(k, t, inner * side, WALL_HIGH)], [0, 0.45, 0.45, 0], [0, 0, 1, 1]);
+          const mid = at(k, (t0 + t1) / 2, (inner + 0.3) * side, 0);
+          wall.boxes.push(mid[0] - ox, mid[1] + WALL_HIGH / 2, mid[2] - oz, Math.atan2(r.x[k + 1] - r.x[k], r.z[k + 1] - r.z[k]), (a1 - a0) / 2, WALL_HIGH / 2);
+        }
       }
       // Piers, where one arch meets the next, down into the bed.
       for (let p = Math.ceil(s0 / span); p * span < s1 && p < arches; p++) {
@@ -590,6 +627,34 @@ function bridges(f: Fields, r: Road, owns: (x: number, z: number) => boolean, wa
     a = b;
   }
   return over;
+}
+
+/** The stretches (0–1 of segment k of r) of a line `d` m across it that are not on the asphalt of another of `roads`. */
+function parapet(r: Road, k: number, d: number, roads: Road[]): [number, number][] {
+  const p = (t: number) => [r.x[k] + (r.x[k + 1] - r.x[k]) * t + (r.nx[k] + (r.nx[k + 1] - r.nx[k]) * t) * d, r.z[k] + (r.z[k + 1] - r.z[k]) * t + (r.nz[k] + (r.nz[k + 1] - r.nz[k]) * t) * d];
+  const len = Math.hypot(r.x[k + 1] - r.x[k], r.z[k + 1] - r.z[k]);
+  const [mx, mz] = p(0.5);
+  const near: [Road, number][] = [];
+  for (const q of roads) {
+    if (q === r || q.deck) continue;
+    for (let j = 0; j + 1 < q.x.length; j++) if (Math.hypot(q.x[j] - mx, q.z[j] - mz) < len + q.half + 14) near.push([q, j]);
+  }
+  if (!near.length) return [[0, 1]];
+  const steps = Math.max(1, Math.ceil(len / 0.5));
+  const out: [number, number][] = [];
+  for (let i = 0; i < steps; i++) {
+    const [x, z] = p((i + 0.5) / steps);
+    const met = near.some(([q, j]) => {
+      const [ex, ez] = [q.x[j + 1] - q.x[j], q.z[j + 1] - q.z[j]];
+      const t = Math.min(1, Math.max(0, ((x - q.x[j]) * ex + (z - q.z[j]) * ez) / (ex * ex + ez * ez || 1)));
+      return Math.hypot(q.x[j] + ex * t - x, q.z[j] + ez * t - z) < q.half;
+    });
+    if (met) continue;
+    const last = out[out.length - 1];
+    if (last && Math.abs(last[1] - i / steps) < 1e-9) last[1] = (i + 1) / steps;
+    else out.push([i / steps, (i + 1) / steps]);
+  }
+  return out;
 }
 
 function slice(r: Road, a: number, b: number): Road {
@@ -613,9 +678,9 @@ function roadMesh(
   const mark: number[] = [];
   const half: number[] = [];
   const idx: number[] = [];
-  const fade = (x: number, z: number) => {
+  const fade = (x: number, z: number, h: number) => {
     let d = Infinity;
-    for (const j of near) d = Math.min(d, Math.hypot(j.x - x, j.z - z) - disc(j));
+    for (const j of near) if (Math.abs(j.h - h) < 4) d = Math.min(d, Math.hypot(j.x - x, j.z - z) - disc(j)); // not one a deck passes over
     return smoothstep(2, 10, d);
   };
   for (const r of roads) {
@@ -627,12 +692,12 @@ function roadMesh(
     const up = r.nz[0] * (r.x[1] - r.x[0]) - r.nx[0] * (r.z[1] - r.z[0]) > 0; // winding that faces up
     const first = pos.length / 3;
     for (let k = 0; k < n; k++) {
-      const m = fade(r.x[k], r.z[k]);
+      const m = fade(r.x[k], r.z[k], r.h[k]);
       for (const side of [-1, 1]) {
         pos.push(r.x[k] + r.nx[k] * r.half * side - ox, r.h[k] + LIFT, r.z[k] + r.nz[k] * r.half * side - oz);
         uv.push(along[n - 1] > 0 ? (along[k] / along[n - 1]) * periods : 0, side * r.half);
         mark.push(r.track ? m + 2 : m); // 2 and up: painted as a race track (edge lines only)
-        half.push(r.track || r.city || r.deck ? 0 : r.half);
+        half.push(r.track || r.city || r.deck || r.tube ? 0 : r.half);
       }
       if (k === 0) continue;
       const a = first + (k - 1) * 2;
@@ -680,6 +745,7 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
   const town0 = f.cityAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, 900 + CHUNK); // the city this chunk is in or near
   const green = town0 ? themeOf(town0).green : 0; // a green city grows trees among its buildings
   const track0 = f.trackAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, CHUNK); // a race track's site keeps its run-off, stands and paddock open
+  const palms = f.isles.at((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, CHUNK)?.palms ?? 0;
   const out: number[] = [];
   const x0 = cx * CHUNK;
   const z0 = cz * CHUNK;
@@ -723,11 +789,11 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
     const inCity = !!c && Math.hypot(x - c.x, z - c.z) < c.ring + 20;
     const onTrack = !!track0 && Math.hypot(x - track0.x, z - track0.z) < track0.ring + 10;
     return (
-      at.h >= 2.5 &&
+      at.h >= (palms ? 1.8 : 2.5) &&
       shore[k] > 3 &&
       ice[k] === 0 &&
       (!onTrack || at.road > 60) &&
-      at.c >= 0.03 &&
+      at.c >= (palms ? 0.018 : 0.03) &&
       (!inCity || (at.h > c.level - 0.5 && hash(f.seed, Math.round(x * 4), Math.round(z * 4), 7) / 4294967296 > (town[k] / 0.5) * (1 - green))) &&
       !pois.some((p) => Math.hypot(x - p.x, z - p.z) < (p.pad > 0 ? p.pad + 8 : 22)) &&
       !blocked(x, z)
@@ -759,7 +825,7 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
       const city = !!town && Math.hypot(x - town.x, z - town.z) < town.ring + 900;
       const floodplain = !!town && Math.hypot(x - town.x, z - town.z) < town.ring && riverAt(town, x, z, bank).across < town.half;
       const leafy = green > 0 && Math.hypot(x - town!.x, z - town!.z) < town!.ring ? (0.08 + 0.22 * Math.min(1, at.t / 0.3)) * green : 0; // street trees where it is built up, fewer in its open land
-      const tree = floodplain ? 0 : (leafy + 0.012 + wood + 0.05 * coastal) * (1 - smoothstep(0.1, 0.4, d)) * (1 - smoothstep(0.5, 0.75, slope)) * (0.12 + 0.88 * smoothstep(8, 55, at.shore)); // rivers and lakes lie open
+      const tree = floodplain ? 0 : (leafy + 0.012 + wood + (0.05 + 0.13 * palms) * coastal) * (1 - smoothstep(0.1, 0.4, d)) * (1 - smoothstep(0.5, 0.75, slope)) * (0.12 + 0.88 * smoothstep(8, 55, at.shore)); // rivers and lakes lie open
       const bush = (0.05 + 0.22 * coastal + 0.1 * wood) * (1 - 0.5 * d);
       const rocks = 0.012 + 0.02 * d + a * (0.02 + 0.1 * smoothstep(0.35, 0.7, slope) + 0.05 * smoothstep(330, 450, h)); // more under crags and above the trees
       const roll = r(3);
@@ -776,6 +842,7 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
       }
       // Steep ground: bare rock, but maquis clings to the sea cliffs.
       else if (slope > 0.7) kind = roll < 0.06 + 0.1 * a ? ROCK : roll < 0.06 + 0.28 * coastal * (1 - smoothstep(0.9, 1.6, slope)) ? BUSH : -1;
+      else if (roll < tree && r(12) < palms) kind = PALM;
       else if (roll < tree && coastal > 0.5) kind = pick < 0.3 ? CYPRESS : pick < 0.85 ? OLIVE : PINE;
       else if (roll < tree) kind = a > 0.4 || (h > 55 && !city && f.stand(x + 700, z) > pick) || pick < (city ? 0.08 : 0.2) ? PINE : TREE;
       else if (roll < tree + bush) kind = BUSH;

@@ -42,7 +42,7 @@ function crossing(f: Fields, axis: number, line: number, lo: number, hi: number)
   return (lo + hi) / 2;
 }
 
-/** POIs anchored inside [x0, x1) × [z0, z1). `junctions` and `index` must cover 60 m beyond it. */
+/** POIs anchored inside [x0, x1) × [z0, z1), but none where the ground within r m is `taken`. `junctions` and `index` must cover 60 m beyond it. */
 export function placePois(
   f: Fields,
   roads: Road[],
@@ -52,6 +52,7 @@ export function placePois(
   z0: number,
   x1: number,
   z1: number,
+  taken: (x: number, z: number, r: number) => boolean = () => false,
 ): Poi[] {
   const out: Poi[] = [];
   const seen = new Set<number>();
@@ -70,6 +71,7 @@ export function placePois(
     // asphalt (the front half reaches to its own road). Under 32 m, so the bucketed query is exact (a full scan made
     // big maps slow).
     if (f.water(x, z) < Math.max(PAD[kind], 8) + 14) return; // nor in a river
+    if (taken(x, z, Math.max(PAD[kind], 6) + 6)) return; // nor under the railway
     if (index.near(x, z, near).d < SETBACK[kind] - 1.5) return;
     for (const a of [-1, -0.5, 0, 0.5, 1]) {
       const [c, s] = [Math.cos((a * Math.PI) / 2), Math.sin((a * Math.PI) / 2)];
@@ -85,7 +87,7 @@ export function placePois(
   };
 
   for (const r of roads) {
-    if (r.city || r.track) continue; // cities and tracks place their own
+    if (r.city || r.track || r.deck || r.tube) continue; // cities and tracks place their own; nothing stands on a bridge or in a tunnel
     if (r.coast) {
       // Where the coast road crosses the lines x = m·LINE and z = m·LINE.
       for (let k = 0; k + 1 < r.x.length; k++) {

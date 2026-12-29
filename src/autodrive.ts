@@ -21,22 +21,23 @@ interface Cursor {
 export function createAutodrive(world: World, grip = GRIP) {
   const choices = new Map<string, number>(); // junction → way taken, so the choice holds while passing it
 
-  /** Ways on from (x, z) heading (dx, dz): road starts and ends there, or the middle of a road it meets. */
-  function ways(roads: Road[], from: Road, x: number, z: number, dx: number, dz: number): Cursor[] {
+  /** Ways on from (x, z), `h` m up, heading (dx, dz): road starts and ends there, or the middle of a road it meets. */
+  function ways(roads: Road[], from: Road, x: number, z: number, h: number, dx: number, dz: number, sharpest: number): Cursor[] {
     const out: { c: Cursor; angle: number }[] = [];
     const offer = (c: Cursor, tx: number, tz: number) => {
       const l = Math.hypot(tx, tz) || 1;
-      if ((tx * dx + tz * dz) / l < -0.2) return; // no U-turns
+      if ((tx * dx + tz * dz) / l < sharpest) return; // no U-turns
       out.push({ c, angle: Math.atan2(dx * tz - dz * tx, dx * tx + dz * tz) });
     };
     for (const r of roads) {
       if (r === from) continue;
       const n = r.x.length;
-      if (Math.hypot(r.x[0] - x, r.z[0] - z) < LINK) offer({ r, k: 0, sign: 1 }, r.x[1] - r.x[0], r.z[1] - r.z[0]);
-      else if (Math.hypot(r.x[n - 1] - x, r.z[n - 1] - z) < LINK) offer({ r, k: n - 2, sign: -1 }, r.x[n - 2] - r.x[n - 1], r.z[n - 2] - r.z[n - 1]);
+      const level = (k: number) => Math.abs(r.h[k] - h) < 4; // not a road passing over or under
+      if (level(0) && Math.hypot(r.x[0] - x, r.z[0] - z) < LINK) offer({ r, k: 0, sign: 1 }, r.x[1] - r.x[0], r.z[1] - r.z[0]);
+      else if (level(n - 1) && Math.hypot(r.x[n - 1] - x, r.z[n - 1] - z) < LINK) offer({ r, k: n - 2, sign: -1 }, r.x[n - 2] - r.x[n - 1], r.z[n - 2] - r.z[n - 1]);
       else {
         for (let k = 0; k + 1 < n; k++) {
-          if (segDist(r, k, x, z) > LINK) continue;
+          if (!level(k) || segDist(r, k, x, z) > LINK) continue;
           offer({ r, k, sign: 1 }, r.x[k + 1] - r.x[k], r.z[k + 1] - r.z[k]);
           offer({ r, k, sign: -1 }, r.x[k] - r.x[k + 1], r.z[k] - r.z[k + 1]);
           break;
@@ -60,7 +61,7 @@ export function createAutodrive(world: World, grip = GRIP) {
         const end = c.sign > 0 ? 0 : n - 1;
         if (segDist(from, k, r.x[end], r.z[end]) > LINK) continue;
         const [tx, tz] = dir(r, c.k, c.sign);
-        if (tx * dx + tz * dz < -0.2) continue;
+        if (tx * dx + tz * dz < (toward ? -0.8 : -0.2)) continue; // a route may turn back on itself (as in ways)
         if (toward) {
           if (pointing(toward, r.x[end], r.z[end], tx, tz) > pointing(toward, r.x[end], r.z[end], dx, dz)) return c;
           continue;
@@ -82,9 +83,9 @@ export function createAutodrive(world: World, grip = GRIP) {
     /**
      * Pedals and steering for a car at world (x, z) heading `yaw` at `v` m/s, or null with no road nearby. At junctions
      * it takes the way that points most nearly at world point `toward`, if given, or the leftmost (`turn` -1) or
-     * rightmost (1) way; it cruises at up to `cruise` m/s.
+     * rightmost (1) way; it cruises at up to `cruise` m/s. `y`: how high the car is, where roads pass over each other.
      */
-    drive(x: number, z: number, yaw: number, v: number, toward: Target = null, cruise = CRUISE, turn = 0): Intent | null {
+    drive(x: number, z: number, yaw: number, v: number, toward: Target = null, cruise = CRUISE, turn = 0, y?: number): Intent | null {
       const roads = world.area(Math.floor(x / CHUNK), Math.floor(z / CHUNK)).roads;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
@@ -96,7 +97,7 @@ export function createAutodrive(world: World, grip = GRIP) {
           const dx = r.x[k + 1] - r.x[k];
           const dz = r.z[k + 1] - r.z[k];
           const align = (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1);
-          const score = segDist(r, k, x, z) + (1 - Math.abs(align)) * 12;
+          const score = segDist(r, k, x, z) + (1 - Math.abs(align)) * 12 + (y === undefined ? 0 : Math.max(0, Math.abs(r.h[k] - y) - 3));
           if (score < best) {
             best = score;
             cur = { r, k, sign: align >= 0 ? 1 : -1 };
@@ -138,7 +139,7 @@ export function createAutodrive(world: World, grip = GRIP) {
         } else if (sign > 0 ? vi + 1 < r.x.length : vi - 1 >= 0) next = { r, k: sign > 0 ? vi : vi - 1, sign };
         else if (r.loop) next = { r, k: sign > 0 ? 0 : r.x.length - 2, sign }; // a closed loop's end is its start
         else {
-          const options = ways(roads, r, px, pz, dx, dz);
+          const options = ways(roads, r, px, pz, r.h[vi], dx, dz, toward ? -0.8 : -0.2); // a route may turn back on itself, by up to 143°
           if (options.length > 0 && toward) {
             const score = (c: Cursor) => pointing(toward, px, pz, ...dir(c.r, c.k, c.sign));
             next = options.reduce((a, b) => (score(b) > score(a) ? b : a));
@@ -175,6 +176,7 @@ export function createAutodrive(world: World, grip = GRIP) {
       const bendiness = turned / Math.max(walked, 1);
       let target = Math.min(cur.r.pass ? Math.min(PASS, cruise) : cruise, Math.sqrt(grip / Math.max(bendiness, 1e-4)));
       if (sharp) target = Math.min(target, 9);
+      target = Math.min(target, Math.max(4, Math.sqrt((grip * ahead) / Math.max(2 * Math.abs(side), 1e-4)))); // and the bend it is still steering, once that is behind it on the road
       const dv = target - v;
       return { steer, throttle: dv > 0 ? Math.min(1, dv / 4) : 0, brake: dv < -1.5 ? Math.min(1, -dv / 6) : 0 };
     },

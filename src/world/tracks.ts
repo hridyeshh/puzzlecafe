@@ -409,14 +409,17 @@ const ss = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Land levelled inside a ring road: a track's, or the airport's (airport.ts). */
+export type Site = Pick<Track, 'x' | 'z' | 'level' | 'ring'>;
+
 /** 0–1: how far track t has levelled the land at (x, z): all of it within the ring, none FADE m beyond. */
-export const trackFade = (t: Track, x: number, z: number) => 1 - ss(t.ring + 40, t.ring + FADE, Math.hypot(x - t.x, z - t.z));
+export const trackFade = (t: Site, x: number, z: number) => 1 - ss(t.ring + 40, t.ring + FADE, Math.hypot(x - t.x, z - t.z));
 
 /** The ground at (x, z), given the land's height `h` there: the track's level within the ring, back to the land beyond. */
-export const trackGround = (t: Track, x: number, z: number, h: number) => h + (t.level - h) * trackFade(t, x, z);
+export const trackGround = (t: Site, x: number, z: number, h: number) => h + (t.level - h) * trackFade(t, x, z);
 
 /** + outside the ring, - inside, in units of continentalness: roads treat the inside as they do the sea. */
-export const trackGap = (t: Track, x: number, z: number) => (Math.hypot(x - t.x, z - t.z) - t.ring) * 1e-4;
+export const trackGap = (t: Site, x: number, z: number) => (Math.hypot(x - t.x, z - t.z) - t.ring) * 1e-4;
 
 /** As far out as a track changes the land. */
 export const TRACK_REACH = FADE + 50;

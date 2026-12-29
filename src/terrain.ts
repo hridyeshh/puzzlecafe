@@ -14,6 +14,7 @@ export const GRAVEL = [0.215, 0.185, 0.15];
 const MEADOW = [0.1, 0.18, 0.055]; // mountain grass
 const SNOW = [0.8, 0.83, 0.88];
 const DESERT = [0.6, 0.44, 0.27];
+const BASALT = [0.045, 0.04, 0.042];
 export const RED_ROCK = [0.48, 0.26, 0.16];
 const JUNGLE = [0.05, 0.125, 0.03]; // a rainforest's floor
 const FIRN = [0.7, 0.8, 0.88]; // a glacier's ice, and the rubble it carries
@@ -93,6 +94,7 @@ export function terrainMesh({ heights, cont, roadDist, under, alpine, arid, town
       toward(DRY, smoothstep(50, 130, h) * (1 - a));
       toward(MEADOW, a);
       toward(DESERT, d);
+      toward(BASALT, silt[at] * d); // no glacier is in a desert
       toward(JUNGLE, jungle[at]);
       const beach = (1 - smoothstep(1.5, 4, h)) * (1 - smoothstep(0.03, 0.06, cont[at]));
       const verge = (1 - smoothstep(ROAD_HALF + 0.2, ROAD_HALF + 2.4, roadDist[at])) * (1 - under[at]); // none under a bridge

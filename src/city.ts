@@ -42,14 +42,17 @@ import {
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { night, skyLight } from './daylight.ts';
+import { Faces } from './deckwork.ts';
 import { mirrorable, reflecting, ripples, water as reflective } from './mirror.ts';
 import { noise2 } from './noise.ts';
 import { RAPIER, addFixed } from './physics.ts';
 import { piece } from './plants.ts';
 import { loadModel } from './props.ts';
 import { AERIAL, BUNTING, type Blocks, CABLE, CANOPY, CROWN, DHABA, DISH, DOME, FLAGS, GARDEN, KINDS, LAMP, LAUNDRY, MANDIR, MANDIR_FOOT, MAST, PAD, PALACE, POLE, POOL, SCREEN, SIGN, STUPA, TANK, TOMB, WATER_TOWER, WINDCATCHER } from './world/blocks.ts';
-import { BLOCK, type City, DAM, GHAT, type Water, cityGround, plan, themeOf, urban, waters } from './world/cities.ts';
+import { BLOCK, type City, DAM, GHAT, type Water, cityGround, plan, themeOf, urban, viaduct, waters } from './world/cities.ts';
 import { mulberry32 } from './world/hash.ts';
+import { skyway } from './world/skyway.ts';
+import { addSkyway } from './skywayview.ts';
 
 const SINK = 4; // m the walls reach below the ground, where a coarse tile's ground dips under a building's front
 const FLOOR = 3.2; // m, as in world/blocks.ts
@@ -538,43 +541,7 @@ export function disposeProps(mesh: THREE.Mesh) {
 
 // ---------- the set pieces, built once in the city's own frame (its middle at the origin, so float32 holds them)
 
-const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
-
-/** Triangles with normals and uv, built up face by face. */
-class Faces {
-  pos: number[] = [];
-  nor: number[] = [];
-  uvs: number[] = [];
-  /** A flat quad a, b, c, d, counter-clockwise seen from its front; uv per corner. */
-  quad(a: number[], b: number[], c: number[], d: number[], uv = [[0, 0], [0, 0], [0, 0], [0, 0]]) {
-    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-    const l = Math.hypot(n[0], n[1], n[2]) || 1;
-    const corners = [a, b, c, d];
-    for (const i of [0, 1, 2, 0, 2, 3]) {
-      this.pos.push(...corners[i]);
-      this.nor.push(n[0] / l, n[1] / l, n[2] / l);
-      this.uvs.push(...uv[i]);
-    }
-  }
-  /** A square beam from a to b, w thick: its four sides. */
-  beam(a: THREE.Vector3, b: THREE.Vector3, w: number) {
-    const d = b.clone().sub(a).normalize();
-    const u = new THREE.Vector3().crossVectors(d, Math.abs(d.y) > 0.95 ? X : Y).normalize().multiplyScalar(w / 2);
-    const v = new THREE.Vector3().crossVectors(d, u).normalize().multiplyScalar(w / 2);
-    const at = (p: THREE.Vector3, s: number, t: number) => p.clone().addScaledVector(u, s).addScaledVector(v, t).toArray();
-    for (const [s0, t0, s1, t1] of [[1, 1, 1, -1], [1, -1, -1, -1], [-1, -1, -1, 1], [-1, 1, 1, 1]]) this.quad(at(b, s0, t0), at(b, s1, t1), at(a, s1, t1), at(a, s0, t0));
-  }
-  geometry() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
-    return g;
-  }
-}
 
 /** Position and normal only, as plain triangles, so parts made different ways merge. */
 function plain(g: THREE.BufferGeometry) {
@@ -1232,6 +1199,9 @@ export function createCityView(physics: RAPIER.World, c: City, buildings: Blocks
     if (old) add(flags.geometry(), banner, false); // Prakashi's banners
   }
 
+  const sky = skyway(c);
+  if (sky) addSkyway(c, sky, add, solid);
+
   // Floating lamps: thousands of little flames drifting on the river, more near the ghats they were set down from, each
   // with its reflection: a streak on the water reaching toward the eye.
   const right = uniform(new THREE.Vector3(1, 0, 0));
@@ -1592,9 +1562,8 @@ export function createCityView(physics: RAPIER.World, c: City, buildings: Blocks
 
   // A railway on stilts along a wide avenue near the middle, over the road: frames astride it every 30 m carry the
   // deck, and a train runs up and down it. (Saptadweep's trains on viaducts; Udyanapuri's metro.)
-  if (c.kind === 'saptadweep' || c.kind === 'udyanapuri') {
-    const { oc, rho0 } = plan(c);
-    const rho = rho0 + 2 * Math.round((oc - rho0) / BLOCK / 2) * BLOCK; // the even avenues are the wide ones
+  if (viaduct(c) >= 0) {
+    const rho = plan(c).rho0 + viaduct(c) * BLOCK;
     const built = (a: number) => {
       const [x, , z] = P(a, rho, 0);
       return Math.hypot(x, z) < c.ring - 200 && urban(c, x + c.x, z + c.z) > 0.25;

@@ -126,8 +126,9 @@ Later, optionally: parking near a venue shows a small card with a link. Never po
 - 3D: Figma Weave image-to-3D (Tripo H3.1, through the Figma MCP's `weave_run_model`: 53 credits standard, 68
   detailed); a clean studio shot of the object made in the art bible goes in, a GLB comes out (see 2.6). Each
   Weave account gets two free model runs from the agent and then needs a paid plan, whatever credits it still holds
-  (the second account's 14 are stuck behind that). Free route: Microsoft's TRELLIS.2 Space on Hugging Face, driven
-  with `gradio_client`; its ZeroGPU quota needs an HF token (`HF_TOKEN` in `.env`). Else CC0 packs (Quaternius,
+  (the second account's 14 are stuck behind that). Free route until 2026-12: Microsoft's TRELLIS.2 Space on Hugging
+  Face, driven with `gradio_client` and `HF_TOKEN`; it now books 360 s of GPU, more than a free HF account may (PRO only).
+  Running the model by hand in Weave's own editor is not held to the two agent runs. Else CC0 packs (Quaternius,
   Kenney) and procedural buildings.
 - The attached Adobe MCP is Experience Cloud only (orgs, sandboxes, data views); it has no image tools.
 
@@ -1438,6 +1439,8 @@ these as a part of map not in a circle or a square".
   valleys are cut into the smooth height roads sit on (so roads dip into them at road grades), lakes have bays and some
   rivers rise in a tarn. Roads cross on arched stone bridges with parapets (`chunk.ts`, their decks are colliders) and lakes
   on causeways. By the coast a river comes down with the land: it passes under the coast road and falls over the cliff.
+  Mended 2026-12-30: a side road's lane met a parapet at a junction on a bridge, and on slanted crossings the ground fell
+  away under one lane; every bridge near the start now carries a car both ways.
   Within 8 km of the start: 48 bridges, no junction or building in the water. A car under water for 1.6 s is put back on
   the road. Shores have pebbles, mud and beds of reeds.
 - [x] 9.2 Glaciers. Done 2026-12-29: the same valleys high in the ranges, ice 17–30 m thick with crevasses, a broken blue
@@ -1455,34 +1458,80 @@ these as a part of map not in a circle or a square".
 Roads after the rivers (within 8 km, steps steeper than 12%): coast 0 → 3, passes 0 → 0, highways 1070 → 1477 of 20,064,
 country roads 2069 → 2531 of 32,647; the steepest (42%) was there before. Checks: `src/world/rivers.test.ts`.
 
-### Phase 10: reasons to drive (order agreed 2026-12-29; nothing built yet)
+### Phase 10: reasons to drive (order agreed 2026-12-29; all built 2026-12-30, awaiting review)
 Scenery alone does not make people drive, so this adds life to the world and somewhere to go. In this order:
-- [ ] 10.1 Birds by place and hour. Sounds: a dawn chorus in the woods, gulls on the coast, koels and peacocks in the
-  countryside, owls at night, and recordings in place of the rainforest's whistles (`audio.ts`, `ambience`). Seen: gulls
-  wheeling over the coast; flocks on a lake or the road that lift off as the car comes.
-- [ ] 10.2 Planes overhead: trails by day, blinking lights at night, now and then a low landing across the road. A
-  stand-in model until the user picks one in Figma.
-- [ ] 10.3 Today's drive: one destination a day for everyone, beside the daily puzzles; arriving earns a stamp in a travel
-  log, and so do waterfalls, passes, cities and cafés found on the way.
-- [ ] 10.4 One airport outside Indrapuri, (32911, -2428) on seed 1 and 33 km from the spawn, its runway open to the car.
-- [ ] 10.5 Rare surprises: balloons over the desert at dawn, a train to race, a village fair at night.
+- [x] 10.1 Birds by place and hour. Heard: 15 CC0 recordings (`public/sounds`, sources in `art-src/sounds/README.md`), a
+  dawn chorus in the woods, gulls by the sea, koels and peacocks on the farmland, owls at night, and in the rainforest
+  instead of the whistles; `calls` in `birds.ts` says how often each calls where. Seen: gulls wheeling over the shore,
+  egrets on lakes and rivers, flocks on the road (pigeons, crows, doves, parakeets by country) that lift off as the car
+  comes. Not yet listened to: the clips were chosen by spectrogram.
+- [x] 10.2 Planes overhead: one or two high up with a trail by day and blinking lights by night; now and then one low
+  across the road, wheels down. Its model is the classic 1960s jet the user picked of three (Figma "puzzlecafe —
+  plane"), made 2026-12-30 with Tripo H3.1 in Weave (68 credits; `art-src/planes`, 58k triangles, 1.1 MB packed), 40 m
+  long. `loadJet` evens up its wings: the model's −x one is swept less.
+- [x] 10.3 Today's drive: one destination a day for everyone, beside the daily puzzles, 5 to 11 km from its start by road;
+  arriving earns a stamp in a travel log (on the map), and so do waterfalls, passes, cities and cafés found on the way.
+- [x] 10.4 One airport, 3.5 km outside Indrapuri at (33369, -5908) on seed 1, its runway open to the car. Planes land on
+  it, taxi round and take off again; they go round if the car is on the runway and wait for it on the taxiway. A start
+  (`?place=airport`), a row on the map and a stamp of its own. Its buildings are simple shapes.
+- [x] 10.5 Rare surprises, each a stamp: balloons over the desert from about 5 to 9; a train that comes up from behind on
+  the viaduct beside one highway and races the car for 3 km; a fair beside some villages, lit and turning at night.
 
-Notes for 10.1 and 10.2, from reading the code (a proposed design, untested):
-- Split as the drone is: pure `birds.ts` and `planes.ts` with tests, `birdview.ts` and `planeview.ts` to draw them, all
-  birds in one instanced draw. Add both views to the warm-up in `main.ts`.
-- The echo holds whatever moves by itself still for a frame. As with the drone (`gap > 250` in `main.ts`), draw in full
-  while a flock lifts off close by or a plane passes low; high planes move too slowly to matter.
-- High planes: the camera's far plane is 5 km and the fog is total at the tiles' edge, so draw them on a dome inside the
-  clouds' (3000 m), `fog: false`, scaled to the angle they would fill, ordered after the stars and before the clouds. The
-  chase camera sees only about 22° above the horizon: put them low and ahead, not overhead. A low landing 80–100 m up
-  has to cross some 250–300 m in front of the car to be in view.
-- Costs on the main thread (node, M4 Air): `rivers.at` 8 µs a point cold, `fields.sample` 24 µs, `heightAt` 3 ms for each
-  chunk not yet cached. Look for water with `rivers.at` and plan a glide path with `fields.sample`, never `heightAt`.
-- Recordings: CC0 only, each source noted in `art-src/sounds/README.md`. Wikimedia Commons, iNaturalist, Freesound and
-  xeno-canto all answer from here. This Mac has no ffmpeg; `afconvert` makes AAC.
+Notes on 10.1 and 10.2:
+- Split as the drone is: `birds.ts` and `planes.ts` are pure and tested (`birds.test.ts`), `birdview.ts` and
+  `planeview.ts` draw them, all birds in one instanced draw. Birds and planes together cost about 0.1 ms of a 13 ms
+  frame, which is within the noise (M4 Air, Medium, 2026-12-30).
+- Birds are drawn at twice their size: at its own a pigeon 30 m off is nine pixels, lost against the hillside.
+- The echo holds whatever moves by itself still for a frame, so frames are drawn in full while a flock is in the air
+  within 60 m or the landing plane is within 900 m.
+- High planes lie on a dome inside the clouds' (the camera sees 5 km), low and ahead: the chase camera sees only about 22°
+  above the horizon. The landing one crosses 200 m in front of the car, 64–89 m over the road.
+- A landing needs clear land on a 3° slope, so it is common over desert and rainforest, rarer in the country and by the
+  coast, and never happens in the mountains or over a city.
+- Recordings: CC0 only. Not Freesound: its robots.txt bans automated search. This Mac has no ffmpeg; `afconvert` makes AAC.
+
+Notes on 10.3 to 10.5:
+- `today.ts` works the drive out from the day alone, on seed 1 only. The travel log (`travel.ts`) is kept in the browser,
+  not the account. Stamps count only after 1 km driven, so jumping to a place does not earn one.
+- The GPS (`directions` in `route.ts`) now leads along the roads' own points from the car's road to the destination's, and
+  inside a race track or the airport by its own roads. Older bugs mended on the way: autodrive refused turns a little
+  sharper than 90° and sped up in the middle of a bend; it now also gets itself unstuck. The title messages' style
+  (`#place`), lost in 8e20f4d, is back: they had been drawn off the bottom of the screen since.
+- A race track and the airport are both a `Site`: a levelled disc with a ring road that inland roads end on (`siteRoads`).
+- The railway (`railway.ts`) takes the longest unbroken highway within 12 grid lines of the middle: 39 km at x = −5.7 km on
+  seed 1, no steeper than 4.5%, over every road it meets. Cafés and hoardings on its side of that road are gone.
+- Placing a village takes up to 66 ms, so fairs come with the tiles from the workers. The viaduct, a fair and the airport
+  each measured within 0.2 ms of an 8 ms frame (M4 Air, 2026-12-30).
+- The train, its horn and the fair's organ are synthesised in `audio.ts`. Not yet listened to.
+
+### Phase 11: islands, sea tunnels and skyways (built 2026-12-30, awaiting review)
+The user, 2026-12-30: "We should add islands, underwater tunner drives flyovers that are so futuristic that they are
+reaching around the skyscrapers. and like taking inspiration from different wonders, beaches, roads, highways of our earth."
+- [x] 11.1 Three islands off the coast (`world/isles.ts`), each with a ring road, a bridge and a tunnel, so each is a round
+  trip: Motidweep (Maldives and Bora Bora: palms, a lagoon, huts on stilts; a long causeway after the Overseas Highway),
+  Agnidweep (Hawaii and Stromboli: rainforest round a black cone with a lava lake; a leaping bridge after Norway's Atlantic
+  Road) and Stambha (the Algarve and the Twelve Apostles: sea stacks and arches; a red suspension bridge after the Golden Gate).
+- [x] 11.2 Tunnels on the seabed, 17 m down and 1.4 to 1.9 km long, glass-roofed (after the Faroes' and Norway's): reef,
+  kelp, shoals, a whale, light rippling from above (`deep.ts`).
+- [x] 11.3 Skyways in Saptadweep and Udyanapuri (`world/skyway.ts`): off an avenue, two turns up round a twisting glass
+  tower, 58 m over the streets, through the middle of a building (after Osaka's Gate Tower), and down round another tower
+  (after Chongqing's and Shanghai's spirals).
+- [x] 11.4 On the map (names, dashed tunnels, a list to route or jump to), in the travel log (island, tunnel, skyway), among
+  the front page's starts, and in the GPS, which finds its way over the sea and round a ring road.
+  `?place=motidweep|agnidweep|stambha|tunnel|skyway`.
+
+Notes:
+- A road in the air is `span`, one on the seabed `tube` (`roads.ts`). Where roads lie over each other, what looks for the road
+  under a car is given the car's height (`standAt`, `roadBy`, `closest`, autodrive).
+- `isles.test.ts` drives a car over every bridge, tunnel and skyway both ways, between the walls and piers as drawn.
+- The GPS and autodrive learnt the coast road, which is not on the grid.
+- The islands cost about 1 ms of GPU or less from the shore (M4 Air, Medium, 720p; noisy). The reef, glass and ribs are
+  drawn only from in the tunnel.
+- Placed by seed. Seed 1, the shared world, has all six links; on some other seeds an island gets no road.
+- Everything is shaped in code; no models. The bridges, towers and huts could each be replaced by a picked one.
 
 ### Not planned
-Photo mode, tunnels, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
+Photo mode, tunnels through mountains, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
 decision (the chase mode's police are the one exception, and only when it is on).
 
 ## Next steps

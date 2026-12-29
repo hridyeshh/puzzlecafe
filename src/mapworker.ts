@@ -112,10 +112,35 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
     g.lineWidth = width * dpr;
     g.beginPath();
     for (const r of roads) {
+      if (r.tube) continue;
       if ((r.loop ? 3 : r.coast ? 2 : r.half > ROAD_HALF ? 1 : 0) !== tier) continue;
       r.x.forEach((x, k) => (k ? g.lineTo : g.moveTo).call(g, (x - x0) / m, (r.z[k] - z0) / m));
     }
     g.stroke();
+  }
+
+  // The tunnels under the sea, dashed.
+  g.strokeStyle = '#bff3f0';
+  g.lineWidth = 2.6 * dpr;
+  g.setLineDash([5 * dpr, 4.5 * dpr]);
+  g.beginPath();
+  for (const r of roads) if (r.tube) r.x.forEach((x, k) => (k ? g.lineTo : g.moveTo).call(g, (x - x0) / m, (r.z[k] - z0) / m));
+  g.stroke();
+  g.setLineDash([]);
+
+  // The railway: a dark line, broken by white.
+  const rail = world.railway;
+  if (rail) {
+    const at = world.rails!.inBox(x0 - PAD, z0 - PAD, x0 + size + PAD, z0 + size + PAD).sort((a, b) => a - b);
+    for (const [colour, width, dash] of [['#4a4640', 2.6, []], ['#f7f2e6', 1.2, [5 * dpr, 5 * dpr]]] as const) {
+      g.strokeStyle = colour;
+      g.lineWidth = width * dpr;
+      g.setLineDash([...dash]);
+      g.beginPath();
+      at.forEach((k, n) => (n && at[n - 1] === k - 1 ? g.lineTo : g.moveTo).call(g, (rail.x[k] - x0) / m, (rail.z[k] - z0) / m));
+      g.stroke();
+    }
+    g.setLineDash([]);
   }
 
   // Each café and station belongs to the one tile it stands in.

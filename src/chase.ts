@@ -199,7 +199,7 @@ export function createChase(physics: RAPIER.World, world: World, origin: { x: nu
       // Along the roads, taking the way toward the player at each junction, on nitro while far behind; an oncoming car
       // slows to turn round.
       const cruise = oncoming ? 12 : CRUISE;
-      intent = roads.drive(t.x + origin.x, t.z + origin.z, yaw, v, [gx + origin.x, gz + origin.z], cruise) ?? { steer: steerAt(t.x, t.z, yaw, v, gx, gz), ...pedals(v, 25) };
+      intent = roads.drive(t.x + origin.x, t.z + origin.z, yaw, v, [gx + origin.x, gz + origin.z], cruise, 0, t.y) ?? { steer: steerAt(t.x, t.z, yaw, v, gx, gz), ...pedals(v, 25) };
       intent.boost = !oncoming && d > BEHIND ? 1 : 0;
     }
     // Stuck against something: back out, turning the other way.

@@ -5,7 +5,8 @@ import { FRONT } from './cities.ts';
 import type { Fields } from './fields.ts';
 import { hash, rand } from './hash.ts';
 import { newFlow } from './rivers.ts';
-import { laneOf } from './roads.ts';
+import { LANE, laneOf } from './roads.ts';
+import { skyway } from './skyway.ts';
 import type { World } from './world.ts';
 
 export type Biome = 'sea' | 'coast' | 'country' | 'rainforest' | 'mountains' | 'desert';
@@ -34,10 +35,18 @@ function centre(seed: number, i: number, j: number): [number, number] {
   return [(i + 0.2 + rand(seed, i, j, 41) * 0.6) * CELL, (j + 0.2 + rand(seed, i, j, 42) * 0.6) * CELL];
 }
 
+const LINKS = { causeway: 'Causeway', leap: 'Leaping Bridge', red: 'Red Bridge', tunnel: 'Undersea Tunnel' };
+
 /** The region (x, z) is in: the nearest centre's, named for the kind of country at it (or at x, z if that is sea). */
 export function regionAt(f: Fields, x: number, z: number): { id: string; name: string; biome: Biome; x: number; z: number } {
   const c = f.cityAt(x, z, 50);
   if (c) return { id: `city ${c.kind}`, name: c.name, biome: 'country', x: c.x, z: c.z };
+  const p = f.airport;
+  if (p && Math.hypot(x - p.x, z - p.z) < p.ring + 50) return { id: 'airport', name: p.name, biome: 'country', x: p.x, z: p.z };
+  const link = f.isles.on(x, z);
+  if (link) return { id: `isle ${link.isle.id} ${link.l.kind}`, name: `${link.isle.name} ${LINKS[link.l.kind]}`, biome: 'coast', x: link.isle.x, z: link.isle.z };
+  const isle = f.isles.at(x, z, 250);
+  if (isle) return { id: `isle ${isle.id}`, name: isle.name, biome: 'coast', x: isle.x, z: isle.z };
   const ci = Math.floor(x / CELL);
   const cj = Math.floor(z / CELL);
   let best: [number, number, number, number] = [0, 0, 0, 0];
@@ -66,14 +75,14 @@ export function regionsIn(f: Fields, x0: number, z0: number, x1: number, z1: num
       const [px, pz] = centre(f.seed, i, j);
       if (px < x0 || px >= x1 || pz < z0 || pz >= z1) continue;
       const r = regionAt(f, px, pz);
-      if (r.name && !r.id.startsWith('city')) out.push({ name: r.name, x: px, z: pz }); // the map names cities itself
+      if (r.name && !r.id.startsWith('city') && !r.id.startsWith('isle')) out.push({ name: r.name, x: px, z: pz }); // the map names cities itself
     }
   }
   return out;
 }
 
-/** The right lane of the road nearest (x, z) within two chunks, facing along it; `keep` picks which road points count. */
-export function roadNear(world: World, x: number, z: number, keep = (_x: number, _z: number) => true): { x: number; z: number; yaw: number } | null {
+/** The right lane of the road nearest (x, z) within two chunks, facing along it (`toward` a point, if given); `keep` picks which road points count. */
+export function roadNear(world: World, x: number, z: number, keep = (_x: number, _z: number) => true, toward?: [number, number]): { x: number; z: number; yaw: number } | null {
   const cx = Math.floor(x / CHUNK);
   const cz = Math.floor(z / CHUNK);
   let best: { x: number; z: number; yaw: number } | null = null;
@@ -84,8 +93,9 @@ export function roadNear(world: World, x: number, z: number, keep = (_x: number,
         for (let k = 1; k + 1 < r.x.length; k += 4) {
           const d = Math.hypot(r.x[k] - x, r.z[k] - z);
           if (d >= bestD || !keep(r.x[k], r.z[k])) continue;
-          const dx = r.x[k + 1] - r.x[k - 1];
-          const dz = r.z[k + 1] - r.z[k - 1];
+          let dx = r.x[k + 1] - r.x[k - 1];
+          let dz = r.z[k + 1] - r.z[k - 1];
+          if (toward && dx * (toward[0] - r.x[k]) + dz * (toward[1] - r.z[k]) < 0) [dx, dz] = [-dx, -dz];
           const l = Math.hypot(dx, dz) || 1;
           bestD = d;
           best = { x: r.x[k] - (dz / l) * laneOf(r), z: r.z[k] + (dx / l) * laneOf(r), yaw: Math.atan2(dx, dz) }; // right of (dx, dz) is (-dz, dx)
@@ -155,6 +165,30 @@ export function findSight(world: World, sight: Sight, x: number, z: number): { x
       if (!best) continue;
       return sight === 'river' ? best : { ...best, yaw: Math.atan2(sx - best.x, sz - best.z) }; // drawn up to look at it
     }
+  }
+  return null;
+}
+
+/** Where travelling to island `id` starts: on its bridge (or its tunnel's way in, with `by` 'tunnel'), heading for it. Null if this world has not got it. */
+export function isleStart(world: World, id: string, by: 'bridge' | 'tunnel' = 'bridge'): { x: number; z: number; yaw: number; h: number } | null {
+  const isle = world.fields.isles.list.find((i) => i.id === id && i.links.length);
+  if (!isle) return null;
+  const l = isle.links.find((o) => (o.kind === 'tunnel') === (by === 'tunnel')) ?? isle.links[0];
+  const k = 5; // 40 m on: past the junction with the coast road
+  const s = l.s[k + 1] - l.s[k];
+  const [dx, dz] = [(l.x[k + 1] - l.x[k]) / s, (l.z[k + 1] - l.z[k]) / s];
+  return { x: l.x[k] - dz * LANE, z: l.z[k] + dx * LANE, yaw: Math.atan2(dx, dz), h: l.h[k] };
+}
+
+/** Where travelling to the skyway of city `kind` starts (of any that has one, if it is not given): on its way up, clear of the street. */
+export function skywayStart(world: World, kind = ''): { x: number; z: number; yaw: number; h: number } | null {
+  for (const c of world.fields.cities) {
+    const s = (!kind || c.kind === kind) && skyway(c);
+    if (!s) continue;
+    const k = 6;
+    const l = Math.hypot(s.x[k + 1] - s.x[k], s.z[k + 1] - s.z[k]);
+    const [dx, dz] = [(s.x[k + 1] - s.x[k]) / l, (s.z[k + 1] - s.z[k]) / l];
+    return { x: s.x[k] - dz * LANE, z: s.z[k] + dx * LANE, yaw: Math.atan2(dx, dz), h: c.level + s.h[k] };
   }
   return null;
 }

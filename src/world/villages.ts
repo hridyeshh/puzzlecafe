@@ -21,7 +21,17 @@ export interface Village {
   z: number;
   r: number; // m from the middle to beyond its last house
   houses: House[];
+  fair: Fair | null;
 }
+
+/** The ground beside a village where its fair stands (fairview.ts), open at night; its front faces the road. */
+export interface Fair {
+  x: number;
+  z: number;
+  yaw: number;
+}
+export const FAIR = 24; // m from its middle to its edge
+const FAIRS = 0.7; // of the villages have one
 
 const CELL = 2200; // m: at most one village in each cell
 const CHANCE = 0.55;
@@ -88,7 +98,28 @@ export function makeVillages(f: Fields, area: (cx: number, cz: number) => Area, 
       const floors = 1 + (r(7) < 0.25 + 0.5 * middle ? 1 : 0) + (r(8) < 0.25 * middle ? 1 : 0);
       houses.push({ x, z, yaw, w, d, h: floors * 3 + 0.3, tint: r(9) });
     }
-    return houses.length >= 6 ? { x: vx, z: vz, r: spread + 8, houses } : null;
+    return houses.length >= 6 ? { x: vx, z: vz, r: spread + 8, houses, fair: rand(seed, i, j, 90) < FAIRS ? ground(vx, vz, spread, houses, rand(seed, i, j, 91)) : null } : null;
+  }
+
+  /** The most level ground beside a road near the village at (vx, vz), clear of its houses; null if none is level enough. */
+  function ground(vx: number, vz: number, spread: number, houses: House[], turn: number): Fair | null {
+    let best: Fair | null = null;
+    let steepest = 4.5; // m its edge may stand over or under its middle
+    for (let k = 0; k < 48; k++) {
+      const a = (turn + k / 16) * Math.PI * 2;
+      const out = spread + FAIR + 12 + 45 * Math.floor(k / 16);
+      const [x, z] = [vx + Math.cos(a) * out, vz + Math.sin(a) * out];
+      const road = areaAt(x, z).index.closest(x, z);
+      const d = roadDist(x, z);
+      if (!road || d < FAIR + 9 || d > FAIR + 60 || f.water(x, z) < FAIR + 20 || f.continent(x, z) < 0.05) continue;
+      if (f.cityAt(x, z, 100) || f.trackAt(x, z, 100) || areaAt(x, z).pois.some((p) => Math.hypot(p.x - x, p.z - z) < p.pad + FAIR + 8)) continue;
+      if (houses.some((h) => Math.hypot(h.x - x, h.z - z) < FAIR + Math.hypot(h.w, h.d) / 2 + 3)) continue;
+      const h = heightAt(x, z);
+      let steep = 0;
+      for (let s = 0; s < 8; s++) steep = Math.max(steep, Math.abs(heightAt(x + Math.cos(s * 0.785) * FAIR, z + Math.sin(s * 0.785) * FAIR) - h));
+      if (steep < steepest) [steepest, best] = [steep, { x, z, yaw: Math.atan2(road.x - x, road.z - z) }];
+    }
+    return best;
   }
 
   const cells = new Map<string, Village | null>();
@@ -106,6 +137,18 @@ export function makeVillages(f: Fields, area: (cx: number, cz: number) => Area, 
 
   return {
     at,
+    /** The fairs whose middles are in [x0, x1) × [z0, z1). */
+    fairs(x0: number, z0: number, x1: number, z1: number): Fair[] {
+      const out: Fair[] = [];
+      const far = REACH + 60;
+      for (let i = Math.floor((x0 - far) / CELL); i <= Math.floor((x1 + far) / CELL); i++) {
+        for (let j = Math.floor((z0 - far) / CELL); j <= Math.floor((z1 + far) / CELL); j++) {
+          const g = at(i, j)?.fair;
+          if (g && g.x >= x0 && g.x < x1 && g.z >= z0 && g.z < z1) out.push(g);
+        }
+      }
+      return out;
+    },
     /** Houses whose middles are in [x0, x1) × [z0, z1). */
     houses(x0: number, z0: number, x1: number, z1: number): House[] {
       const out: House[] = [];

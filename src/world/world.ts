@@ -5,7 +5,8 @@ import { type Area, CHUNK, type Grid, buildChunk, farAt, latticeDist, sampleGrid
 import { CORN_HALF, makeCornfields } from './corn.ts';
 import { COAST_C, type Sample, makeFields, newSample } from './fields.ts';
 import { placePois } from './pois.ts';
-import { makeVillages } from './villages.ts';
+import { makeRailway, railIndex } from './railway.ts';
+import { FAIR, makeVillages } from './villages.ts';
 import { LANE, type Near, ROAD_HALF, RoadIndex, makeRoads, traceCoast } from './roads.ts';
 
 const MARGIN = 200; // m of roads and junctions loaded around a chunk
@@ -18,6 +19,10 @@ export function makeWorld(seed: number) {
   const roads = makeRoads(fields);
   const areas = new Map<string, Area>();
 
+  const railway = makeRailway(fields, roads.between);
+  const rails = railway && railIndex(railway);
+  const underRail = (x: number, z: number, r: number) => !!rails?.near(x, z, r);
+
   /** Roads, junctions and POIs around chunk (cx, cz). */
   function area(cx: number, cz: number): Area {
     const key = `${cx},${cz}`;
@@ -28,7 +33,9 @@ export function makeWorld(seed: number) {
     const found = roads.area(x0 - MARGIN, z0 - MARGIN, x0 + CHUNK + MARGIN, z0 + CHUNK + MARGIN);
     const index = new RoadIndex(found.roads);
     const box = [x0 - POI_MARGIN, z0 - POI_MARGIN, x0 + CHUNK + POI_MARGIN, z0 + CHUNK + POI_MARGIN] as const;
-    const made = { ...found, index, pois: placePois(fields, found.roads, found.junctions, index, ...box) };
+    const decks = found.roads.filter((r) => r.span);
+    const spans = decks.length ? new RoadIndex(decks, true) : null;
+    const made = { ...found, index, spans, pois: placePois(fields, found.roads, found.junctions, index, ...box, underRail) };
     if (areas.size >= 256) areas.delete(areas.keys().next().value!);
     areas.set(key, made);
     return made;
@@ -44,17 +51,47 @@ export function makeWorld(seed: number) {
     return shape(fields.sample(x, z, sample), a.index.near(x, z, near), far, pads, x, z);
   }
 
-  /** What a car stands on at x, z: a road's surface on it (on a bridge that is not the ground), else the ground. */
-  function standAt(x: number, z: number): number {
-    const { d, h } = area(Math.floor(x / CHUNK), Math.floor(z / CHUNK)).index.near(x, z, near);
-    return d < ROAD_HALF ? h : heightAt(x, z);
+  /** What a car about `y` m up stands on at x, z: a road's surface on it (on a bridge that is not the ground), else the ground. */
+  function standAt(x: number, z: number, y?: number): number {
+    const { index, spans } = area(Math.floor(x / CHUNK), Math.floor(z / CHUNK));
+    const { d, h } = index.near(x, z, near);
+    const ground = d < ROAD_HALF ? h : heightAt(x, z);
+    if (!spans || (d < ROAD_HALF && y === undefined)) return ground;
+    const p = spans.closest(x, z, y)!;
+    return Math.hypot(p.x - x, p.z - z) < p.half + 0.6 && (y === undefined || Math.abs(p.h - y) < Math.abs(ground - y)) ? p.h : ground;
+  }
+
+  /** The road nearest a car `y` m up at x, z, on the ground or on a deck; from the open sea the search goes out to 3 km. */
+  function roadBy(x: number, z: number, y: number) {
+    const [cx, cz] = [Math.floor(x / CHUNK), Math.floor(z / CHUNK)];
+    for (let ring = 0; ring <= 12; ring++) {
+      const found = [];
+      for (let i = -ring; i <= ring; i++) {
+        for (let j = -ring; j <= ring; j++) {
+          if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+          const { index, spans } = area(cx + i, cz + j);
+          found.push(index.closest(x, z, y), spans?.closest(x, z, y));
+        }
+      }
+      const far = (p: { x: number; z: number; h: number }) => Math.hypot(p.x - x, p.z - z) + Math.abs(p.h - y);
+      const some = found.filter((p) => !!p);
+      if (some.length) return some.reduce((a, b) => (far(b) < far(a) ? b : a));
+    }
+    return null;
   }
 
   const villages = makeVillages(fields, area, heightAt);
   const corn = makeCornfields(seed, fields, (x, z) => area(Math.floor(x / CHUNK), Math.floor(z / CHUNK)).index);
-  /** Cornfields reaching into chunk (cx, cz) and 20 m around, as footprints nothing else grows on. */
-  const fields0 = (cx: number, cz: number) =>
-    corn.inBox(cx * CHUNK - 20, cz * CHUNK - 20, (cx + 1) * CHUNK + 20, (cz + 1) * CHUNK + 20).map((c) => ({ x: c.x, z: c.z, w: 2 * CORN_HALF, d: 2 * CORN_HALF }));
+  /** The railway's points and the fairs' grounds in and about a box, as footprints. */
+  const cleared = (x0: number, z0: number, x1: number, z1: number) => [
+    ...(rails?.inBox(x0, z0, x1, z1) ?? []).map((k) => ({ x: railway!.x[k], z: railway!.z[k], w: 8, d: 8 })),
+    ...villages.fairs(x0 - FAIR, z0 - FAIR, x1 + FAIR, z1 + FAIR).map((g) => ({ x: g.x, z: g.z, w: FAIR * Math.SQRT2, d: FAIR * Math.SQRT2 })),
+  ];
+  /** Cornfields reaching into chunk (cx, cz) and 20 m around, the railway and the fairs, as footprints nothing else grows on. */
+  const fields0 = (cx: number, cz: number) => [
+    ...cleared(cx * CHUNK - 20, cz * CHUNK - 20, (cx + 1) * CHUNK + 20, (cz + 1) * CHUNK + 20),
+    ...corn.inBox(cx * CHUNK - 20, cz * CHUNK - 20, (cx + 1) * CHUNK + 20, (cz + 1) * CHUNK + 20).map((c) => ({ x: c.x, z: c.z, w: 2 * CORN_HALF, d: 2 * CORN_HALF })),
+  ];
   // Each city's buildings, spires and towers, made the first time a tile near it asks.
   const built0 = new Map<City, Blocks>(
     fields.cities.map((c, n) => [c, makeBlocks(seed + n * 7919, c, () => roads.grid(c.x - c.ring - APPROACH, c.z - c.ring - APPROACH, c.x + c.ring + APPROACH, c.z + c.ring + APPROACH).roads)]),
@@ -126,7 +163,7 @@ export function makeWorld(seed: number) {
   function mapData(x0: number, z0: number, x1: number, z1: number, step: number) {
     const inland = roads.grid(x0, z0, x1, z1);
     const all = traceCoast(fields, x0, z0, x1, z1, step).concat(inland.roads);
-    return { roads: all, pois: placePois(fields, all, inland.junctions, new RoadIndex(all), x0, z0, x1, z1) };
+    return { roads: all, pois: placePois(fields, all, inland.junctions, new RoadIndex(all), x0, z0, x1, z1, underRail) };
   }
 
   return {
@@ -135,9 +172,12 @@ export function makeWorld(seed: number) {
     area,
     heightAt,
     standAt,
+    roadBy,
     spawn,
     mapData,
     villages,
+    railway, // and where it is near a point
+    rails,
     houses,
     buildings,
     /** The road between two neighbouring grid nodes, as points (see roads.ts). */

@@ -3,8 +3,11 @@
 import { BLOCK, type City, DAM, GHAT, plan, riverAt, themeOf, urban } from './cities.ts';
 import { COAST_C, type Fields, smoothstep } from './fields.ts';
 import { hash } from './hash.ts';
+import type { Isle } from './isles.ts';
 import { GRID } from './nodes.ts';
-import { type Track, accessLane, circuit } from './tracks.ts';
+import { type Airport, airportAt, airportRoads } from './airport.ts';
+import { skyway } from './skyway.ts';
+import { type Site, type Track, accessLane, circuit } from './tracks.ts';
 
 export const ROAD_HALF = 4; // m: two 3.5 m lanes and their edge lines (the coast road), the width distances assume
 export const HIGHWAY_HALF = 6.2; // m: the same lanes with 2.5 m shoulders
@@ -22,6 +25,8 @@ export interface Road {
   pass: boolean; // climbs over a mountain pass in hairpins
   city?: true; // a city's street: no countryside cafés, stations or hoardings on it
   deck?: true; // raised on stilts: the land is not carved to it (RoadIndex leaves it out unless asked)
+  span?: true; // a deck whose surface comes with the tiles (the islands' bridges, the cities' skyways), not with its city
+  tube?: true; // a tunnel's road, along the seabed
   track?: true; // a race track's road (its circuit, perimeter or access lane): no cafés, stations or hoardings on it
   loop?: true; // closed: its last point repeats its first (a track's circuit)
   id: number; // hash of the grid edge piece; 0 on the coast road
@@ -383,10 +388,10 @@ export function makeRoads(f: Fields) {
       }
     }
     /** The roads and junctions of a city or a track ringed at (x, z), made once by `make`, that touch the area. */
-    const take = <K extends Ring>(c: K, made: Map<K, Made>, make: (c: K) => Made) => {
+    const take = <K extends Ring, T extends object = K>(c: K, made: Map<T, Made>, make: (c: K) => Made, key = c as unknown as T) => {
       if (!(c.x + c.ring + 10 >= x0 && c.x - c.ring - 10 < x1 && c.z + c.ring + 10 >= z0 && c.z - c.ring - 10 < z1)) return;
-      let m = made.get(c);
-      if (!m) made.set(c, (m = make(c)));
+      let m = made.get(key);
+      if (!m) made.set(key, (m = make(c)));
       m.roads.forEach((r, k) => {
         const [bx0, bz0, bx1, bz1] = m.boxes[k];
         if (bx1 >= x0 && bx0 < x1 && bz1 >= z0 && bz0 < z1) roads.push(r);
@@ -395,12 +400,16 @@ export function makeRoads(f: Fields) {
     };
     for (const c of f.cities) take(c, streets, (c) => cityStreets(f, c, ringTees(c)));
     for (const t of f.tracks) take(t, circuits, (t) => trackRoads(f, t, ringTees(t)));
+    if (f.airport) take(f.airport, runways, (a) => runwayRoads(f, a, ringTees(a)));
+    for (const i of f.isles.list) take({ x: i.x, z: i.z, ring: i.r + LINKS, isle: i }, crossings, ({ isle }) => linkRoads(f, isle), i);
     return { roads, junctions };
   }
 
   // Each city's streets and each track's roads, made once, the first time an area near it is asked for.
   const streets = new Map<City, Made>();
   const circuits = new Map<Track, Made>();
+  const runways = new Map<Airport, Made>();
+  const crossings = new Map<Isle, Made>();
   /** Where inland roads end on the ring road of city or track c. */
   function ringTees(c: Ring): Junction[] {
     const out: Junction[] = [];
@@ -432,22 +441,77 @@ export function makeRoads(f: Fields) {
   return { area, grid, nodeAt, land, exists, between };
 }
 
+const LINKS = 3000; // m from an island's shore within which its bridge and its tunnel end
+
+/** An island's bridge and tunnel, each one road from a T-junction on the mainland's coast road to one on its own. */
+function linkRoads(f: Fields, i: Isle): Made {
+  const out: Made = { roads: [], boxes: [], junctions: [] };
+  i.links.forEach((l, n) => {
+    const r: Road = { ...newRoad(false, hash(f.seed, 80, Math.round(i.x), n), ROAD_HALF), x: l.x, z: l.z, h: l.h };
+    if (l.kind === 'tunnel') r.tube = true;
+    else r.deck = r.span = true;
+    const last = l.x.length - 1;
+    l.x.forEach((_, k) => {
+      const [a, b] = [Math.max(0, k - 1), Math.min(last, k + 1)];
+      const d = Math.hypot(l.x[b] - l.x[a], l.z[b] - l.z[a]) || 1;
+      r.nx.push(-(l.z[b] - l.z[a]) / d);
+      r.nz.push((l.x[b] - l.x[a]) / d);
+    });
+    out.roads.push(r);
+    out.boxes.push([...l.box]);
+    for (const k of [0, last]) out.junctions.push({ x: l.x[k], z: l.z[k], h: l.h[k], half: ROAD_HALF });
+  });
+  return out;
+}
+
 /** A city or a track: a middle and the radius of the ring road round it. */
 type Ring = { x: number; z: number; ring: number };
 type Made = { roads: Road[]; boxes: number[][]; junctions: Junction[] };
 const onRing = (c: Ring | Ring[], x: number, z: number): boolean => (Array.isArray(c) ? c.some((o) => onRing(o, x, z)) : Math.abs(Math.hypot(x - c.x, z - c.z) - c.ring) < 2);
 
+type Piece = (pts: [number, number][], half: number, id: number, closed?: boolean) => void;
+
+/** Points every ~MS m along the straight from (x0, z0) to (x1, z1). */
+function straight([x0, z0]: [number, number], [x1, z1]: [number, number]): [number, number][] {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / MS));
+  return Array.from({ length: steps + 1 }, (_, s) => [x0 + ((x1 - x0) * s) / steps, z0 + ((z1 - z0) * s) / steps]);
+}
+
+/** A track's roads: the circuit, closed (its first point repeated at its end), and the access lane, straight in from the ring to the circuit at the pits: the only way on. */
+const trackRoads = (f: Fields, t: Track, tees: Junction[]) =>
+  siteRoads(f, t, tees, 78, (piece, junctions) => {
+    const c = circuit(t);
+    piece(c.x.map((x, k): [number, number] => [x, c.z[k]]), TRACK_HALF, 0, true);
+    const [ring, [px, pz]] = accessLane(t);
+    piece(straight(ring, [px, pz]), LOCAL_HALF, 1);
+    junctions.push({ x: px, z: pz, h: t.level, half: TRACK_HALF });
+    return Math.atan2(pz - t.z, px - t.x);
+  });
+
+/** The airport's: its runway, taxiways and apron, and the lane in from the ring. */
+const runwayRoads = (f: Fields, a: Airport, tees: Junction[]) =>
+  siteRoads(f, a, tees, 79, (piece, junctions) => {
+    const all = airportRoads();
+    all.forEach((r, k) => {
+      const [from, to] = [airportAt(a, ...r.from), airportAt(a, ...r.to)];
+      piece(straight(from, to), r.half, 1000 + k);
+      for (const [x, z] of k ? [from, to] : [to]) junctions.push({ x, z, h: a.level, half: r.half }); // its end on the ring is the ring's
+    });
+    const [x, z] = airportAt(a, ...all[0].from);
+    return Math.atan2(z - a.z, x - a.x);
+  });
+
 /**
- * A track's roads, flat at its level: the circuit, closed (its first point repeated at its end); the perimeter road on
- * its ring, in arcs between everything that meets it (the inland roads' T-junctions, `tees`, and the access lane); and
- * the access lane, straight in from the ring to the circuit at the pits: the only way on.
+ * The roads of a site (a track, the airport), flat at its level: those `within`, which says at what angle its lane leaves
+ * the ring, and the perimeter road on the ring, in arcs between everything that meets it (that lane and the inland
+ * roads' T-junctions, `tees`).
  */
-function trackRoads(f: Fields, t: Track, tees: Junction[]): Made {
+function siteRoads(f: Fields, t: Site, tees: Junction[], salt: number, within: (piece: Piece, junctions: Junction[]) => number): Made {
   const roads: Road[] = [];
   const boxes: number[][] = [];
   const junctions: Junction[] = [];
-  const piece = (pts: [number, number][], half: number, id: number, closed = false) => {
-    const r: Road = { coast: false, pass: false, track: true, id: hash(f.seed, 78, id), half, x: [], z: [], h: [], nx: [], nz: [] };
+  const piece: Piece = (pts, half, id, closed = false) => {
+    const r: Road = { coast: false, pass: false, track: true, id: hash(f.seed, salt, id), half, x: [], z: [], h: [], nx: [], nz: [] };
     const n = pts.length;
     pts.forEach(([x, z], k) => {
       const [ax, az] = pts[closed ? (k + n - 1) % n : Math.max(0, k - 1)];
@@ -463,14 +527,7 @@ function trackRoads(f: Fields, t: Track, tees: Junction[]): Made {
     roads.push(r);
     boxes.push([Math.min(...r.x), Math.min(...r.z), Math.max(...r.x), Math.max(...r.z)]);
   };
-  const c = circuit(t);
-  piece(c.x.map((x, k): [number, number] => [x, c.z[k]]), TRACK_HALF, 0, true);
-  // The lane: from the ring, straight in to the pits.
-  const [[rx, rz], [px, pz]] = accessLane(t);
-  const a = Math.atan2(pz - t.z, px - t.x);
-  const steps = Math.max(1, Math.ceil(Math.hypot(px - rx, pz - rz) / MS));
-  piece(Array.from({ length: steps + 1 }, (_, s): [number, number] => [rx + ((px - rx) * s) / steps, rz + ((pz - rz) * s) / steps]), LOCAL_HALF, 1);
-  junctions.push({ x: px, z: pz, h: t.level, half: TRACK_HALF });
+  const a = within(piece, junctions);
   // The perimeter, in arcs between the lane and the tees.
   const meets = [a, ...tees.map((j) => Math.atan2(j.z - t.z, j.x - t.x))].sort((p, q) => p - q);
   const around = (u: number): [number, number] => [t.x + Math.cos(u) * t.ring, t.z + Math.sin(u) * t.ring];
@@ -537,6 +594,18 @@ function cityStreets(f: Fields, c: City, tees: Junction[]) {
   /** Do lane l and avenue v cross? (With no river: not within 20 m of the lane's ends, where all three would tangle.) */
   const meets = (l: (typeof lanes)[number], v: (typeof avenues)[number]) =>
     c.river ? Math.abs(l.a) < v.psi && l.end > v.rho + 1 : Math.abs(l.a) < v.psi - 0.004 && v.rho > l.start + 20 && v.rho < l.end - 20;
+  // The skyway, from one avenue to another, each cut where it meets it.
+  const sky = skyway(c);
+  if (sky) {
+    piece(sky.x.map((x, k): [number, number] => [x, sky.z[k]]), ROAD_HALF, 810000);
+    const r = roads[roads.length - 1];
+    r.deck = r.span = true;
+    r.h = sky.h.map((h) => c.level + h);
+    for (const [m, a] of sky.cuts) {
+      (avenues[m].cuts ??= []).push(a);
+      joint(...P(a, avenues[m].rho), ROAD_HALF);
+    }
+  }
   const ringAt: [number, number][] = tees.map((t) => [Math.atan2(t.z - c.z, t.x - c.x), HIGHWAY_HALF]); // angle about the middle, half width
   // The riverside expressway on stilts: over the water along the ghats, DECK m above the city, from near one barrage to
   // near the other; at each end it swings inland over the ghats and comes down onto the riverfront avenue, between two
@@ -573,7 +642,7 @@ function cityStreets(f: Fields, c: City, tees: Junction[]) {
     r.deck = true;
     r.h = heights;
     for (const sign of [-1, 1]) joint(...P(sign * aJ, rho0), ROAD_HALF);
-    avenues[0].cuts = [-aJ, aJ];
+    (avenues[0].cuts ??= []).push(-aJ, aJ);
   }
 
   // Out in the open land of the outskirts the avenues give out, and only the lanes run on to the ring.
@@ -663,13 +732,13 @@ export class RoadIndex {
     return out;
   }
 
-  /** The nearest road point anywhere in the index, with the road's direction and half width; null if there are no roads. */
-  closest(x: number, z: number): { x: number; z: number; h: number; tx: number; tz: number; half: number } | null {
+  /** The nearest road point anywhere in the index (to `y` m up, if given), with the road's direction and half width; null if there are no roads. */
+  closest(x: number, z: number, y?: number): { x: number; z: number; h: number; tx: number; tz: number; half: number } | null {
     const out = { d: Infinity, h: 0 };
     let at = -1;
     for (let i = 0; i < this.seg.length; i += 7) {
       const d = out.d;
-      this.test(i, x, z, out);
+      this.test(i, x, z, out, y);
       if (out.d < d) at = i;
     }
     if (at < 0) return null;
@@ -689,7 +758,7 @@ export class RoadIndex {
     return out.d;
   }
 
-  private test(i: number, x: number, z: number, out: Near) {
+  private test(i: number, x: number, z: number, out: Near, y?: number) {
     const s = this.seg;
     const ax = s[i];
     const az = s[i + 1];
@@ -697,7 +766,8 @@ export class RoadIndex {
     const dz = s[i + 3] - az;
     const l2 = dx * dx + dz * dz;
     const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
-    const d = Math.hypot(ax + dx * t - x, az + dz * t - z) - s[i + 6];
+    let d = Math.hypot(ax + dx * t - x, az + dz * t - z) - s[i + 6];
+    if (y !== undefined) d += Math.abs(s[i + 4] + (s[i + 5] - s[i + 4]) * t - y);
     if (d < out.d) {
       out.d = d;
       out.h = s[i + 4] + (s[i + 5] - s[i + 4]) * t;

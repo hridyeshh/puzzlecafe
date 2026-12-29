@@ -25,6 +25,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
+import { deep, throughWater } from './deep.ts';
 import { cloudCoarse, cloudWhole, noiseSharp } from './noise.ts';
 import { mirrorable } from './mirror.ts';
 import { cover, damp, mist, wet } from './weather.ts';
@@ -44,6 +45,7 @@ export let skyLight: THREE.Node;
 const NOON = new THREE.Color(0xfff4e6);
 const WARM = new THREE.Color(0xffa860);
 const MOON = new THREE.Color(0x9fb6ff);
+const BLUE = new THREE.Color(0x8fe0ee);
 const DOME = 0x16294a; // the night dome's colour at the horizon
 // The day sky as seen in C3, (146, 186, 224) at the horizon to (64, 132, 226) overhead, as scene colours at exposure 1.
 const SKY = [[0.156, 0.4012, 1.1299], [0.0497, 0.3673, 1.8824], [0.0042, 0.2905, 1.8564], [0.0318, 0.1831, 0.9829]];
@@ -142,7 +144,8 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
   }
   // The upper half only: there are no clouds below the horizon, and the (transparent) sea would not hide their shading.
   const clouds = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 12, 0, Math.PI * 2, 0, Math.PI / 2), cloudMaterial);
-  dome.renderOrder = stars.renderOrder = clouds.renderOrder = -1; // first among the transparent things, behind the sea
+  dome.renderOrder = stars.renderOrder = -1; // first among the transparent things, behind the sea
+  clouds.renderOrder = -0.8; // over the planes' trails (planeview.ts)
 
   // Fog is the sky just above the horizon behind whatever it covers, so far hills fade into the sky: by day the painted
   // horizon itself (greyed under cloud as the sky is), so they meet the sky behind them, else the environment's. On the
@@ -170,7 +173,7 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
       const e = max(own.r, max(own.g, own.b)).mul(clear);
       return e.div(e.add(0.35)).add(1);
     })();
-    scene.fogNode = vec4(mix(tint, output.rgb, clear), alpha);
+    scene.fogNode = vec4(mix(mix(tint, output.rgb, clear), throughWater(output.rgb as THREE.Node<'vec3'>), deep), alpha);
   }
 
   const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b4b36, 0.25);
@@ -223,6 +226,10 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
       hemi.intensity = 0.25 * day + 0.12 * night.value + 0.25 * twilight.value + 0.3 * day * cover.value; // blue hour, and grey days, are lit by the sky
       haze.value = 0.00045 * low * day + 0.0012 * mist.value + 0.0004 * wet.value + 0.0007 * damp.value;
       scene.environmentIntensity = 0.25 * day + 0.08;
+      // Under the sea the sun comes down soft and blue, and the tunnels are lit.
+      light.intensity *= 1 - 0.55 * deep.value;
+      light.color.lerp(BLUE, 0.7 * deep.value);
+      hemi.intensity += (0.8 - hemi.intensity) * deep.value;
       // A high sun makes the sky far brighter, so exposure comes down as it climbs.
       renderer.toneMappingExposure = exposure.value = 0.9 - 0.4 * ss(sunDir.y, 0.15, 0.85) + night.value * 0.5;
 

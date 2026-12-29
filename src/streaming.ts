@@ -17,6 +17,7 @@ import { grassTint, snowCover, wet, winter } from './weather.ts';
 import { FOOT, posts } from './world/blocks.ts';
 import { CHUNK, RES, type RoadMesh, STEP } from './world/chunk.ts';
 import { CORN_HALF, type Cornfield } from './world/corn.ts';
+import type { Fair } from './world/villages.ts';
 import { smoothstep as ease } from './world/fields.ts';
 import { FALLS } from './world/rivers.ts';
 import { ROAD_HALF, TRACK_HALF } from './world/roads.ts';
@@ -44,6 +45,7 @@ interface Loaded {
   surface: TileMesh | null; // the full-detail ground, for the grass; null once let go
   pads: { x: number; z: number; r: number }[]; // cafés', stations' and bookstores' pads (world x, z, radius)
   corn: Cornfield[]; // the cornfields reaching into it
+  fairs: Fair[];
 }
 
 type Float = THREE.Node<'float'>;
@@ -581,7 +583,7 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
     scene.add(group);
     const stations = t.pois.filter((s) => s.kind === 'station').map(({ x: sx, z: sz, yaw }) => ({ x: sx, z: sz, yaw }));
     const pads = t.pois.filter((p) => p.pad > 0).map((p) => ({ x: p.x, z: p.z, r: p.pad }));
-    const made = { cx: t.cx, cz: t.cz, lod: t.lod, group, body, owned, homes, town, kit, stations, casters, surface: t.lod === 0 ? t.mesh : null, pads, corn: t.corn, falls };
+    const made = { cx: t.cx, cz: t.cz, lod: t.lod, group, body, owned, homes, town, kit, stations, casters, surface: t.lod === 0 ? t.mesh : null, pads, corn: t.corn, fairs: t.fairs, falls };
     shade(made);
     return made;
   }
@@ -727,6 +729,8 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       }
     },
     stations: () => [...loaded.values()].flatMap((t) => t.stations),
+    /** The village fairs in the loaded tiles. */
+    fairs: () => [...loaded.values()].flatMap((t) => t.fairs),
     /** The cornfield nearest world (x, z) among those the loaded tiles reach into (the workers found them). */
     cornfield(x: number, z: number): Cornfield | null {
       let best: Cornfield | null = null;

@@ -42,6 +42,7 @@ test('the car spawns on the coast road, and no road runs into the sea', () => {
   assert.ok(world.area(cx, cz).roads.some((r) => r.coast), 'no coast road at the spawn');
   for (const [ax, az] of around(2)) {
     for (const r of world.area(ax, az).roads) {
+      if (r.span || r.tube) continue; // the islands' bridges and tunnels
       for (let k = 0; k < r.x.length; k++) {
         assert.ok(world.fields.continent(r.x[k], r.z[k]) > COAST_C - 1e-3, `road in the sea at ${r.x[k]}, ${r.z[k]}`);
       }
@@ -149,11 +150,12 @@ test('Prakashi: one place every time, level, with its river; country roads end o
   assert.ok(inRiver(c, ...P(0.1, c.arc)) && !inRiver(c, ...P(c.span + 0.02, c.arc)), 'the river runs past its barrages');
 
   const { roads } = world.mapData(c.x - c.ring - 600, c.z - c.ring - 600, c.x + c.ring + 600, c.z + c.ring + 600, 16);
-  const streets = roads.filter((r) => r.city);
+  const streets = roads.filter((r) => r.city && !r.span); // the skyway has its own tests (isles.test.ts)
   let ends = 0;
   for (const r of roads) {
     for (let k = 0; k < r.x.length; k++) {
       const d = Math.hypot(r.x[k] - c.x, r.z[k] - c.z);
+      if (r.span) continue;
       if (!r.city) assert.ok(d > c.ring - 1, `a country road inside the ring at ${r.x[k]}, ${r.z[k]}`);
       else if (r.deck) assert.ok(r.h[k] >= c.level - 1e-6 && (!inRiver(c, r.x[k], r.z[k]) || r.h[k] > c.water + 10), `the expressway low over the river at ${r.x[k]}, ${r.z[k]}`);
       else {
@@ -236,7 +238,7 @@ test('every themed city: placed on its kind of land, apart from the others, leve
     assert.equal(biomeAt(world.fields, c.x, c.z), t.land === 'country' ? biomeAt(world.fields, c.x, c.z) : t.land, `${c.name} is not in the ${t.land}`);
     assert.ok(Math.abs(world.heightAt(c.x + 0.6 * c.ring * Math.cos(c.beta), c.z + 0.6 * c.ring * Math.sin(c.beta)) - c.level) < 0.5, `${c.name} is not level`);
     const { roads } = world.mapData(c.x - c.ring - 600, c.z - c.ring - 600, c.x + c.ring + 600, c.z + c.ring + 600, 16);
-    const streets = roads.filter((r) => r.city);
+    const streets = roads.filter((r) => r.city && !r.span);
     const ends = roads.filter((r) => !r.city && [0, r.x.length - 1].some((k) => Math.abs(Math.hypot(r.x[k] - c.x, r.z[k] - c.z) - c.ring) < 2)).length;
     assert.ok(streets.length > 100 && ends > 0, `${c.name}: ${streets.length} streets, ${ends} country roads on the ring`);
     assert.equal(!!streets.find((r) => r.deck), t.river && t.deck, `${c.name}: expressway`);

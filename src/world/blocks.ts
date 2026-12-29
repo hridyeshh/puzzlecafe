@@ -7,6 +7,7 @@
 import { CHUNK } from './chunk.ts';
 import { type City, themeOf, urban, waters, within as inWater } from './cities.ts';
 import { rand } from './hash.ts';
+import { BODY, GATE, skyway } from './skyway.ts';
 import { HIGHWAY_HALF, type Near, ROAD_HALF, type Road, RoadIndex } from './roads.ts';
 
 /**
@@ -158,6 +159,8 @@ export function makeBlocks(seed: number, c: City, roadsNear: () => Road[]) {
     const near: Near = { d: 0, h: 0 };
     // m from the asphalt's edge to (x, z)
     const clear = (x: number, z: number) => index.near(x, z, near).d - ROAD_HALF;
+    const below = new RoadIndex(streets().filter((r) => !r.span), true); // without the skyway: things may stand under it
+    const street = (x: number, z: number) => below.near(x, z, near).d - ROAD_HALF;
     const inside = (x: number, z: number, foot: number) => Math.hypot(x - c.x, z - c.z) < c.ring - HIGHWAY_HALF - WALK - foot;
     // Nothing is built in or right beside the city's canals, lakes and well.
     const pools = waters(c);
@@ -196,7 +199,14 @@ export function makeBlocks(seed: number, c: City, roadsNear: () => Road[]) {
       // Built up no nearer than a little past that street's edge: the row along it goes, the row across it stays.
       if (r > 15) landmarks.push({ kind, x: best[0], z: best[1], r, free: room + 6, yaw: Math.atan2(c.ox - best[0], c.oz - best[1]) });
     }
-    const taken = (x: number, z: number, foot: number) => landmarks.some((l) => Math.hypot(l.x - x, l.z - z) < l.free + foot);
+    // The city's skyway: its towers and its gate stand clear of everything, and nothing under it reaches up to it.
+    const sky0 = skyway(c);
+    const taken = (x: number, z: number, foot: number) =>
+      landmarks.some((l) => Math.hypot(l.x - x, l.z - z) < l.free + foot) ||
+      !!sky0?.towers.some((t) => Math.hypot(t.x - x, t.z - z) < BODY + 6 + foot) ||
+      (!!sky0?.gate && Math.hypot(sky0.gate.x - x, sky0.gate.z - z) < Math.hypot(GATE.across, GATE.along) + 1 + foot);
+    /** Would something `h` m tall at (x, z) reach the skyway? */
+    const reaches = (x: number, z: number, foot: number, h: number) => !!sky0?.x.some((sx, k) => h > sky0.h[k] - 3 && Math.hypot(sx - x, sky0.z[k] - z) < foot + ROAD_HALF + 3);
 
     // A walled city: the wall follows a circle about the middle, as arcs (from and to, radians) between the streets it
     // opens for (and whatever else stands in its way); nothing is built against it.
@@ -308,11 +318,11 @@ export function makeBlocks(seed: number, c: City, roadsNear: () => Road[]) {
       const [x, z] = [c.x + Math.cos(t) * out + Math.cos(c.beta) * 250, c.z + Math.sin(t) * out + Math.sin(c.beta) * 250];
       const [w, d] = [16 + r(3) * 10, 16 + r(4) * 10];
       const foot = Math.hypot(w, d) / 2;
-      if (urban(c, x, z) < 0.85 || !inside(x, z, foot) || clear(x, z) < WALK + foot || sky.some((o) => Math.hypot(o.x - x, o.z - z) < o.foot + foot + 24)) continue;
+      const floors = 14 + Math.floor(r(6) * r(7) * th.tall);
+      if (urban(c, x, z) < 0.85 || !inside(x, z, foot) || street(x, z) < WALK + foot || reaches(x, z, foot, (floors + 6) * FLOOR) || sky.some((o) => Math.hypot(o.x - x, o.z - z) < o.foot + foot + 24)) continue;
       if (spires.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + 10 + foot) || towers.some((o) => Math.hypot(o.x - x, o.z - z) < 16 + foot) || taken(x, z, foot) || wet(x, z, foot) || walled(x, z, foot)) continue;
       sky.push({ x, z, foot });
       const yaw = Math.atan2(c.ox - x, c.oz - z) + (r(5) - 0.5) * 0.2; // more or less toward the river
-      const floors = 14 + Math.floor(r(6) * r(7) * th.tall);
       const style = 0.45 + r(8) * 0.47; // cream, brick, indigo wash, concrete: not the soot of the outskirts
       // Three setbacks, narrowing, and the spire on the last.
       let y = 0;
@@ -350,7 +360,7 @@ export function makeBlocks(seed: number, c: City, roadsNear: () => Road[]) {
         const foot = Math.hypot(w, d) / 2;
         // Courtyards and gaps: a few in the old city, more and more of them out toward open land.
         if (!riverfront && r(4) > 0.94 * (0.1 + 0.9 * u)) continue;
-        if (!inside(x, z, foot) || clear(x, z) < WALK + foot) continue;
+        if (!inside(x, z, foot) || street(x, z) < WALK + foot || reaches(x, z, foot, 9 * FLOOR * Math.max(1, th.floors))) continue;
         if (spires.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + 6 + foot) || towers.some((t) => Math.hypot(t.x - x, t.z - z) < 14 + foot)) continue;
         if (sky.some((s) => Math.hypot(s.x - x, s.z - z) < s.foot + foot + 3) || taken(x, z, foot) || wet(x, z, foot) || walled(x, z, foot)) continue;
         const yaw = facing(a);
@@ -450,6 +460,6 @@ export function makeBlocks(seed: number, c: City, roadsNear: () => Road[]) {
     /** A walled city's wall: its radius about the middle, and the arcs of it that stand. */
     wall: () => ({ radius: get().wallAt, arcs: get().walls }),
     /** The expressway on stilts, if the city has one. */
-    deck: () => streets().find((r) => r.deck) ?? null,
+    deck: () => streets().find((r) => r.deck && !r.span) ?? null,
   };
 }

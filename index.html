@@ -113,7 +113,7 @@
       #mapui .inks button { width: 22px; height: 22px; padding: 0; border: 2px solid transparent; border-radius: 3px 3px 7px 3px; rotate: -4deg; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
       #mapui .inks button[aria-pressed='true'] { border-color: var(--ink); rotate: 0deg; }
       #mapui footer { padding: 12px 20px 16px; border-top: 1px solid var(--track); font-size: 13px; color: var(--dim); }
-      #mapui .legend { display: flex; gap: 16px; list-style: none; margin: 0 0 8px; padding: 0; }
+      #mapui .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; list-style: none; margin: 0 0 8px; padding: 0; }
       #mapui .legend li { display: flex; align-items: center; gap: 6px; }
       #mapui .legend i { display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--ink); border-radius: 50%; color: var(--ink); font: 700 9px system-ui, sans-serif; }
       #mapui .hint { margin: 0; }
@@ -177,6 +177,7 @@
       body.in-garage #touchpad :is(.steer, .pedals) { display: none; }
       #turn { display: none; position: fixed; left: 50%; top: 40%; z-index: 4; transform: translateX(-50%); padding: 10px 16px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(10px); font: 600 14px system-ui, sans-serif; pointer-events: none; animation: place 7s ease forwards; }
       @media (orientation: portrait) { body.touch.driving #turn { display: block; } }
+      #place { position: fixed; top: 9vh; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); font: 600 clamp(28px, 4vw, 46px)/1.15 ui-serif, Georgia, serif; letter-spacing: 0.02em; text-align: center; text-wrap: balance; text-shadow: 0 2px 14px rgb(0 0 0 / 0.5); pointer-events: none; opacity: 0; }
       #place.show { animation: place 5s ease forwards; }
       @keyframes place { 0% { opacity: 0; } 12%, 70% { opacity: 1; } 100% { opacity: 0; } }
 

@@ -1,7 +1,10 @@
-// Sound, all synthesised: an engine that climbs through gears, wind and tyres with speed, waves near the sea, a nitro
-// whoosh, and in chase mode the sirens and the helicopter.
+// Sound, synthesised but for the birds: an engine that climbs through gears, wind and tyres with speed, waves near the
+// sea, a nitro whoosh, a plane coming in, and in chase mode the sirens and the helicopter. The birds are CC0 recordings
+// (art-src/sounds), each fetched the first time it is to call.
 // The graph is built at load, behind the landing page, because starting an AudioContext blocks for ~130 ms; browsers
 // only let it play after a gesture, so it resumes on the first key or click.
+
+import type { Call } from './birds.ts';
 
 export function createAudio() {
   let ctx: AudioContext | null = null;
@@ -21,7 +24,19 @@ export function createAudio() {
   let nitroGain: GainNode;
   let cricketGain: GainNode;
   let cicadaGain: GainNode;
-  let bird = 0; // when the next one calls
+  let jetGain: GainNode;
+  let trainGain: GainNode;
+  let trainPan: StereoPannerNode;
+  let clack = 0; // s until the train's wheels next cross a joint
+  let fairGain: GainNode;
+  let tune = 0; // the fair organ's next beat, and when it sounds
+  let tuneAt = 0;
+  let whineGain: GainNode;
+  let roar: BiquadFilterNode;
+  let whine: BiquadFilterNode;
+  let jetPan: StereoPannerNode;
+  let hiss: AudioBuffer;
+  const clips = new Map<Call, AudioBuffer | null>(); // null: on its way, or it failed
   let humGain: GainNode;
   let radioGain: GainNode;
   let muted = false;
@@ -71,6 +86,7 @@ export function createAudio() {
     windGain = c.createGain();
     windGain.gain.value = 0;
     const white = noise(c, false);
+    hiss = white.buffer!;
     white.connect(windTone).connect(windGain).connect(master);
     // Rain: the same hiss, high-passed, louder as it rains.
     const rainTone = c.createBiquadFilter();
@@ -184,6 +200,29 @@ export function createAudio() {
     cicadaGain = c.createGain();
     cicadaGain.gain.value = 0;
     white.connect(rasp).connect(throb).connect(cicadaGain).connect(master);
+    // A plane low overhead: a deep roar, and the turbines' whine ahead of it.
+    roar = c.createBiquadFilter();
+    roar.type = 'lowpass';
+    whine = c.createBiquadFilter();
+    whine.type = 'bandpass';
+    whine.Q.value = 5;
+    jetGain = c.createGain();
+    whineGain = c.createGain();
+    jetGain.gain.value = whineGain.gain.value = 0;
+    jetPan = c.createStereoPanner();
+    noise(c, true).connect(roar).connect(jetGain).connect(jetPan);
+    white.connect(whine).connect(whineGain).connect(jetPan);
+    jetPan.connect(master);
+    trainGain = c.createGain();
+    trainGain.gain.value = 0;
+    trainPan = c.createStereoPanner();
+    const low = c.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 210;
+    noise(c, true).connect(low).connect(trainGain).connect(trainPan).connect(master);
+    fairGain = c.createGain();
+    fairGain.gain.value = 0;
+    fairGain.connect(master);
     const mains = c.createOscillator();
     mains.frequency.value = 100;
     const rumble = c.createBiquadFilter();
@@ -217,7 +256,7 @@ export function createAudio() {
     { name: 'Night Drive', scale: [0, 3, 5, 7, 10], root: 174.6, step: 0.3, wave: 'sawtooth' as OscillatorType },
     { name: 'Raga Radio', scale: [0, 1, 4, 5, 7, 8, 11], root: 196, step: 0.5, wave: 'sine' as OscillatorType },
   ];
-  function note(c: AudioContext, at: number, hz: number, long: number, level: number, wave: OscillatorType) {
+  function note(c: AudioContext, at: number, hz: number, long: number, level: number, wave: OscillatorType, to: AudioNode = radioGain) {
     const o = c.createOscillator();
     o.type = wave;
     o.frequency.value = hz;
@@ -228,7 +267,7 @@ export function createAudio() {
     g.gain.setValueAtTime(0, at);
     g.gain.linearRampToValueAtTime(level, at + Math.min(0.08, long / 4));
     g.gain.exponentialRampToValueAtTime(0.0008, at + long);
-    o.connect(tone).connect(g).connect(radioGain);
+    o.connect(tone).connect(g).connect(to);
     o.start(at);
     o.stop(at + long + 0.05);
   }
@@ -246,6 +285,30 @@ export function createAudio() {
       due += s.step;
     }
   }, 200);
+  /** One recording, `side` −1 to 1 (left to right), at `level`, `after` s from now; the first time it only sends for it. */
+  function call(name: Call, side: number, level: number, after = 0) {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const clip = clips.get(name);
+    if (clip === undefined) {
+      const c = ctx;
+      clips.set(name, null);
+      fetch(`/sounds/${name}.m4a`)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${name}: ${r.status}`))))
+        .then((b) => c.decodeAudioData(b))
+        .then((b) => clips.set(name, b))
+        .catch((e) => console.warn('no birdsong:', e)); // the drive goes on without it
+    }
+    if (!clip) return;
+    const [source, far, gain, pan] = [ctx.createBufferSource(), ctx.createBiquadFilter(), ctx.createGain(), ctx.createStereoPanner()];
+    source.buffer = clip;
+    source.playbackRate.value = 0.95 + Math.random() * 0.1; // no two birds alike
+    far.type = 'lowpass';
+    far.frequency.value = 2500 + Math.min(1, level * 5) * 9000; // the air takes the highs of one far off
+    gain.gain.value = level;
+    pan.pan.value = side;
+    source.connect(far).connect(gain).connect(pan).connect(master);
+    source.start(ctx.currentTime + after);
+  }
   const resume = () => void ctx?.resume();
   addEventListener('keydown', resume, { once: true });
   addEventListener('pointerdown', resume, { once: true });
@@ -257,33 +320,83 @@ export function createAudio() {
       beat = 0;
       return station < 0 ? 'Radio off' : `Radio: ${STATIONS[station].name}`;
     },
-    /** Where the car is, each 0–1: `dark` (night, out of town: crickets), `town` (inside a city: its hum) and `wild` (in
-     * the rainforest: cicadas and birds). */
-    ambience(dark: number, town: number, wild = 0) {
+    /** Once a second, where the car is: `dark` (0–1: night, out of town: crickets), `town` (inside a city: its hum), `wild`
+     * (in the rainforest: cicadas), and how many times a minute each bird calls (birds.ts). */
+    ambience(dark: number, town: number, wild: number, birds: Partial<Record<Call, number>>) {
       if (!ctx) return;
       cicadaGain.gain.setTargetAtTime(wild * 0.05, ctx.currentTime, 2);
-      if (wild > 0.4 && ctx.currentTime > bird) {
-        // A bird: a few whistled notes, each sliding up or down.
-        const [pitch, notes, side] = [1500 + Math.random() * 1900, 2 + Math.floor(Math.random() * 4), Math.random() * 1.6 - 0.8];
-        const [call, voice, pan] = [ctx.createOscillator(), ctx.createGain(), ctx.createStereoPanner()];
-        voice.gain.value = 0;
-        pan.pan.value = side;
-        let t = ctx.currentTime + 0.05;
-        for (let i = 0; i < notes; i++) {
-          const long = 0.09 + Math.random() * 0.16;
-          call.frequency.setValueAtTime(pitch * (0.9 + Math.random() * 0.25), t);
-          call.frequency.exponentialRampToValueAtTime(pitch * (0.8 + Math.random() * 0.6), t + long);
-          voice.gain.setTargetAtTime(0.022 * wild, t, 0.015);
-          voice.gain.setTargetAtTime(0, t + long * 0.7, 0.03);
-          t += long + 0.05;
-        }
-        call.connect(voice).connect(pan).connect(master);
-        call.start();
-        call.stop(t + 0.3);
-        bird = t + 1 + Math.random() * 6;
+      // Each bird calls at random, about as often as it should: from somewhere to one side, nearer or farther.
+      for (const [name, rate] of Object.entries(birds) as [Call, number][]) {
+        if (Math.random() < rate / 60) call(name, Math.random() * 1.6 - 0.8, 0.05 + 0.2 * Math.random() ** 2, Math.random());
       }
       cricketGain.gain.setTargetAtTime(dark * 0.012, ctx.currentTime, 1.5);
       humGain.gain.setTargetAtTime(town * 0.22, ctx.currentTime, 1.5);
+    },
+    call,
+    /** A flock takes off, `side` −1 to 1, at `level`: a clatter of wings that thins as they go. */
+    flutter(side: number, level: number) {
+      if (!ctx || ctx.state !== 'running') return;
+      const [source, tone, beat, pan] = [ctx.createBufferSource(), ctx.createBiquadFilter(), ctx.createGain(), ctx.createStereoPanner()];
+      source.buffer = hiss;
+      tone.type = 'bandpass';
+      tone.frequency.value = 1100;
+      tone.Q.value = 0.7;
+      pan.pan.value = side;
+      const now = ctx.currentTime;
+      beat.gain.value = 0;
+      for (let t = 0; t < 1.9; t += 0.028 + Math.random() * 0.035) {
+        beat.gain.setTargetAtTime(level * (1 - t / 1.9) ** 1.5 * (0.4 + 0.6 * Math.random()), now + t, 0.004);
+        beat.gain.setTargetAtTime(0, now + t + 0.012, 0.012);
+      }
+      source.connect(tone).connect(beat).connect(pan).connect(master);
+      source.start(now, Math.random() * 0.05);
+      source.stop(now + 2);
+    },
+    /** The train going by at `speed` m/s, `dt` s on: `level` 0–1 and `side` −1 to 1. Its wheels cross a joint every 13 m, twice. */
+    train(dt: number, level: number, speed: number, side: number) {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      trainGain.gain.setTargetAtTime(level * 1.3 * Math.min(1, speed / 20), t, 0.2);
+      trainPan.pan.setTargetAtTime(side, t, 0.2);
+      if (level < 0.05 || speed < 3 || (clack -= dt) > 0) return;
+      clack = 13 / speed;
+      for (const after of [0, 2.4 / speed]) note(ctx, t + after, 95, 0.07, level * 0.5, 'square', trainPan);
+    },
+    /** The train's horn: two notes, long and then longer. */
+    horn(level: number, side: number) {
+      if (!ctx || ctx.state !== 'running') return;
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = side;
+      pan.connect(master);
+      for (const [after, long] of [[0.05, 0.9], [1.15, 1.7]]) for (const hz of [311, 370, 466]) note(ctx, ctx.currentTime + after, hz, long, level * 0.1, 'sawtooth', pan);
+    },
+    /** The fair's organ, a waltz of its own: `level` 0–1. */
+    organ(level: number) {
+      if (!ctx || ctx.state !== 'running') return;
+      const t = ctx.currentTime;
+      fairGain.gain.setTargetAtTime(level * 3.5, t, 0.4); // over the engine
+      if (level < 0.01) return;
+      if (tuneAt < t) tuneAt = t + 0.05;
+      const [beat, scale] = [0.3, [0, 2, 4, 5, 7, 9, 11]];
+      const hz = (degree: number) => 261.6 * 2 ** ((scale[((degree % 7) + 7) % 7] + 12 * Math.floor(degree / 7)) / 12);
+      for (; tuneAt < t + 0.3; tune++, tuneAt += beat) {
+        const bar = Math.floor(tune / 3);
+        const chord = [0, 0, 4, 4, 3, 0, 4, 0][bar % 8]; // I I V V IV I V I
+        if (tune % 3 === 0) note(ctx, tuneAt, hz(chord - 7), beat * 1.1, 0.12, 'triangle', fairGain);
+        else for (const d of [0, 2, 4]) note(ctx, tuneAt, hz(chord + d - 7 * +(chord > 2)), beat * 0.5, 0.035, 'square', fairGain);
+        const run = [4, 2, 4, 7, 4, 2, 6, 4, 1, 4, 6, 8, 5, 3, 5, 7, 4, 2, 1, 4, 6, 7, 7, 4]; // eight bars of melody
+        note(ctx, tuneAt, hz(run[tune % 24] + 7), beat * (tune % 24 === 22 ? 1.8 : 0.9), 0.06, 'square', fairGain);
+      }
+    },
+    /** The plane coming in: `level` 0–1, `pitch` (over 1 as it comes on, under as it goes) and `side` −1 to 1. */
+    jet(level: number, pitch: number, side: number) {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      jetGain.gain.setTargetAtTime(level * 1.5, t, 0.15);
+      whineGain.gain.setTargetAtTime(level * level * (pitch > 1 ? 0.16 : 0.06), t, 0.2);
+      roar.frequency.setTargetAtTime((260 + 900 * level) * pitch, t, 0.15);
+      whine.frequency.setTargetAtTime(2300 * pitch, t, 0.15);
+      jetPan.pan.setTargetAtTime(side, t, 0.1);
     },
     get muted() {
       return muted;

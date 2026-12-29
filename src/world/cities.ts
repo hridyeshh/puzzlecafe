@@ -41,19 +41,21 @@ export interface Theme {
   spans: number; // their share of the places one could hang
   canopy: boolean; // solar canopies over its wide streets
   wall: number; // of the ring's radius: a city wall on that circle, open at every street; 0 for none
+  rail: boolean; // a railway on stilts along an avenue
+  skyway: boolean; // a road that winds up round its towers (skyway.ts)
 }
 const theme = (t: Partial<Theme> & Pick<Theme, 'id' | 'name' | 'tag'>): Theme => ({
   land: 'country', rings: [1500, 1300], tol: 60, river: false, drop: 11, arc: 2200, deck: false, old: false, towers: 120, tall: 30, crown: -1, shrine: 6, shrines: 0.01,
-  floors: 1, tanks: 1, signs: 1, roof: -1, roofs: 0, screens: 0, laundry: 0, weather: '', green: 0, water: '', span: -1, spans: 0, canopy: false, wall: 0, ...t,
+  floors: 1, tanks: 1, signs: 1, roof: -1, roofs: 0, screens: 0, laundry: 0, weather: '', green: 0, water: '', span: -1, spans: 0, canopy: false, wall: 0, rail: false, skyway: false, ...t,
 });
 // The prop kinds are blocks.ts's (numbers here, as blocks.ts imports this file).
 export const THEMES: Theme[] = [
   theme({ id: 'prakashi', name: 'Prakashi', tag: 'the city of light', rings: [1800, 1500, 1300], river: true, deck: true, old: true, towers: 160, crown: 5, shrines: 0.02, laundry: 0.12, screens: 0.2, span: 17, spans: 0.5 }),
   theme({ id: 'indrapuri', name: 'Indrapuri', tag: 'the green capital', rings: [1700, 1400], arc: 3200, towers: 200, tall: 22, crown: 8, shrine: 13, shrines: 0.006, floors: 1.3, tanks: 0.15, signs: 0.2, roof: 8, roofs: 0.55, green: 1, canopy: true }),
-  theme({ id: 'saptadweep', name: 'Saptadweep', tag: 'the monsoon city', river: true, drop: 3, deck: true, towers: 260, tall: 40, crown: 14, floors: 1.6, tanks: 0.7, signs: 2, screens: 0.6, laundry: 0.08, weather: 'rain', water: 'canals', span: 17, spans: 0.15 }),
+  theme({ id: 'saptadweep', name: 'Saptadweep', tag: 'the monsoon city', river: true, drop: 3, deck: true, towers: 260, tall: 40, crown: 14, floors: 1.6, tanks: 0.7, signs: 2, screens: 0.6, laundry: 0.08, weather: 'rain', water: 'canals', span: 17, spans: 0.15, rail: true, skyway: true }),
   theme({ id: 'gulabgarh', name: 'Gulabgarh', tag: 'the pink solar city', land: 'desert', rings: [1400, 1200], arc: 9000, towers: 40, tall: 6, crown: 7, shrine: 13, shrines: 0.012, floors: 0.75, tanks: 0.3, signs: 0.15, roof: 10, roofs: 0.18, water: 'well', wall: 0.6 }),
   theme({ id: 'sutanuti', name: 'Sutanuti', tag: 'the city in fog', river: true, deck: true, towers: 60, tall: 10, crown: 7, floors: 0.9, signs: 1.6, laundry: 0.2, weather: 'fog', span: 17, spans: 0.35 }),
-  theme({ id: 'udyanapuri', name: 'Udyanapuri', tag: 'the garden city', rings: [1600, 1300], arc: 5200, towers: 220, tall: 26, crown: 9, shrines: 0.004, floors: 1.2, tanks: 0.2, signs: 0.5, roof: 8, roofs: 0.4, screens: 0.35, green: 0.8, water: 'lakes' }),
+  theme({ id: 'udyanapuri', name: 'Udyanapuri', tag: 'the garden city', rings: [1600, 1300], arc: 5200, towers: 220, tall: 26, crown: 9, shrines: 0.004, floors: 1.2, tanks: 0.2, signs: 0.5, roof: 8, roofs: 0.4, screens: 0.35, green: 0.8, water: 'lakes', rail: true, skyway: true }),
   theme({ id: 'himmarg', name: 'Himmarg', tag: 'the snow road', land: 'mountains', rings: [900, 750], tol: 110, arc: 2600, towers: 0, shrine: 12, shrines: 0.03, floors: 0.55, tanks: 0.1, signs: 0, roof: 11, roofs: 0.5, weather: 'snow', water: 'ice', span: 18, spans: 0.6 }),
 ];
 export const themeOf = (c: City) => THEMES.find((t) => t.id === c.kind)!;
@@ -220,6 +222,12 @@ export function cityGround(c: City, x: number, z: number, h: number): number {
 export function plan(c: City) {
   const oc = Math.hypot(c.x - c.ox, c.z - c.oz);
   return { oc, rho0: c.arc + c.half + FRONT, gap: c.river ? LANES : 130 / oc };
+}
+
+/** The avenue, counted out from the first, that the railway on stilts runs along: a wide one near the middle. -1 for none. */
+export function viaduct(c: City) {
+  const { oc, rho0 } = plan(c);
+  return themeOf(c).rail ? 2 * Math.round((oc - rho0) / BLOCK / 2) : -1;
 }
 
 /**
