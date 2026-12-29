@@ -13,12 +13,15 @@ export function createAudio() {
   let windTone: BiquadFilterNode;
   let windGain: GainNode;
   let waveGain: GainNode;
+  let streamGain: GainNode;
   let rainGain: GainNode;
   let sweep: OscillatorNode;
   let sirenGain: GainNode;
   let rotorGain: GainNode;
   let nitroGain: GainNode;
   let cricketGain: GainNode;
+  let cicadaGain: GainNode;
+  let bird = 0; // when the next one calls
   let humGain: GainNode;
   let radioGain: GainNode;
   let muted = false;
@@ -93,6 +96,15 @@ export function createAudio() {
     lfo.start();
     noise(c, true).connect(surf).connect(swell).connect(waveGain).connect(master);
 
+    // Running water: the same noise without its lows and its swell; a waterfall is that, louder.
+    const rapids = c.createBiquadFilter();
+    rapids.type = 'bandpass';
+    rapids.frequency.value = 750;
+    rapids.Q.value = 0.35;
+    streamGain = c.createGain();
+    streamGain.gain.value = 0;
+    noise(c, true).connect(rapids).connect(streamGain).connect(master);
+
     // Siren: a sawtooth swept up and down by a slow wail, or a fast yelp up close.
     const siren = c.createOscillator();
     siren.type = 'sawtooth';
@@ -156,6 +168,22 @@ export function createAudio() {
     cricketGain.gain.value = 0;
     cricket.connect(chirp).connect(cricketGain).connect(master);
     for (const o of [cricket, trill, bursts]) o.start();
+    // Cicadas: a thin band of hiss that throbs.
+    const rasp = c.createBiquadFilter();
+    rasp.type = 'bandpass';
+    rasp.frequency.value = 5200;
+    rasp.Q.value = 7;
+    const throb = c.createGain();
+    throb.gain.value = 0.6;
+    const beats = c.createOscillator();
+    beats.frequency.value = 23;
+    const beatDepth = c.createGain();
+    beatDepth.gain.value = 0.4;
+    beats.connect(beatDepth).connect(throb.gain);
+    beats.start();
+    cicadaGain = c.createGain();
+    cicadaGain.gain.value = 0;
+    white.connect(rasp).connect(throb).connect(cicadaGain).connect(master);
     const mains = c.createOscillator();
     mains.frequency.value = 100;
     const rumble = c.createBiquadFilter();
@@ -229,9 +257,31 @@ export function createAudio() {
       beat = 0;
       return station < 0 ? 'Radio off' : `Radio: ${STATIONS[station].name}`;
     },
-    /** Where the car is, each 0–1: `dark` (night, out of town: crickets) and `town` (inside a city: its hum). */
-    ambience(dark: number, town: number) {
+    /** Where the car is, each 0–1: `dark` (night, out of town: crickets), `town` (inside a city: its hum) and `wild` (in
+     * the rainforest: cicadas and birds). */
+    ambience(dark: number, town: number, wild = 0) {
       if (!ctx) return;
+      cicadaGain.gain.setTargetAtTime(wild * 0.05, ctx.currentTime, 2);
+      if (wild > 0.4 && ctx.currentTime > bird) {
+        // A bird: a few whistled notes, each sliding up or down.
+        const [pitch, notes, side] = [1500 + Math.random() * 1900, 2 + Math.floor(Math.random() * 4), Math.random() * 1.6 - 0.8];
+        const [call, voice, pan] = [ctx.createOscillator(), ctx.createGain(), ctx.createStereoPanner()];
+        voice.gain.value = 0;
+        pan.pan.value = side;
+        let t = ctx.currentTime + 0.05;
+        for (let i = 0; i < notes; i++) {
+          const long = 0.09 + Math.random() * 0.16;
+          call.frequency.setValueAtTime(pitch * (0.9 + Math.random() * 0.25), t);
+          call.frequency.exponentialRampToValueAtTime(pitch * (0.8 + Math.random() * 0.6), t + long);
+          voice.gain.setTargetAtTime(0.022 * wild, t, 0.015);
+          voice.gain.setTargetAtTime(0, t + long * 0.7, 0.03);
+          t += long + 0.05;
+        }
+        call.connect(voice).connect(pan).connect(master);
+        call.start();
+        call.stop(t + 0.3);
+        bird = t + 1 + Math.random() * 6;
+      }
       cricketGain.gain.setTargetAtTime(dark * 0.012, ctx.currentTime, 1.5);
       humGain.gain.setTargetAtTime(town * 0.22, ctx.currentTime, 1.5);
     },
@@ -243,7 +293,7 @@ export function createAudio() {
       if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.5, ctx.currentTime, 0.1);
     },
     /** `speed` m/s, `throttle` 0–1, `sea` 0–1 how near the water is, `rain` 0–1. */
-    update(speed: number, throttle: number, sea: number, rain: number) {
+    update(speed: number, throttle: number, sea: number, rain: number, stream = 0) {
       if (!ctx) return;
       const t = ctx.currentTime;
       const v = Math.abs(speed);
@@ -259,6 +309,7 @@ export function createAudio() {
       windGain.gain.setTargetAtTime(Math.min((v / 35) ** 2, 1) * 0.12, t, 0.2);
       waveGain.gain.setTargetAtTime(sea * 0.35, t, 0.5);
       rainGain.gain.setTargetAtTime(rain * 0.08, t, 1);
+      streamGain.gain.setTargetAtTime(stream * 1.1, t, 0.4);
     },
     /** Chase mode and nitro, each 0–1: how near the nearest police car and the helicopter are, and the boost. */
     chase(siren: number, rotor: number, nitro: number) {

@@ -9,10 +9,10 @@ import type { MapJob, MapTile } from './mapworker.ts';
 import { themeOf } from './world/cities.ts';
 import { CORN_HALF } from './world/corn.ts';
 import { circuit, trackStart } from './world/tracks.ts';
-import { BIOMES, type Biome, biomeAt, findPlace, regionAt, roadNear } from './world/places.ts';
+import { BIOMES, type Biome, SIGHTS, biomeAt, findPlace, findSight, regionAt, roadNear } from './world/places.ts';
 import type { World } from './world/world.ts';
 
-const COUNTRY: Record<Exclude<Biome, 'sea'>, string> = { coast: 'Coast', country: 'Countryside', mountains: 'Mountains', desert: 'Desert' };
+const COUNTRY: Record<Exclude<Biome, 'sea'>, string> = { coast: 'Coast', country: 'Countryside', rainforest: 'Rainforest', mountains: 'Mountains', desert: 'Desert' };
 
 const ZOOMS = [3, 6, 12, 24, 48]; // metres per screen pixel; each level doubles, so a coarser tile can stand in
 const FARM_ZOOM = 12; // metres per screen pixel: the farms are named from here in
@@ -206,14 +206,16 @@ export function createMap(world: World, actions: MapActions) {
   });
   $('.tracks').closest('section')!.hidden = trackRows.length === 0;
 
-  for (const biome of BIOMES) {
-    const b = $('.chips').appendChild(el('button', 'chip', COUNTRY[biome]));
-    const kind = COUNTRY[biome].toLowerCase();
+  for (const biome of [...BIOMES, ...SIGHTS]) {
+    const sight = SIGHTS.find((s) => s === biome);
+    const name = sight ? sight[0].toUpperCase() + sight.slice(1) : COUNTRY[biome as (typeof BIOMES)[number]];
+    const b = $('.chips').appendChild(el('button', 'chip', name));
+    const kind = name.toLowerCase();
     b.title = `Find the nearest ${kind}`;
     b.addEventListener('click', () => {
-      const road = findPlace(world, biome, car.x, car.z);
-      if (road) goTo({ x: road.x, z: road.z, title: nameAt(road.x, road.z) || COUNTRY[biome], note: `The nearest ${kind} · ${far(road.x, road.z)} away`, road }, 2);
-      else goTo({ x: car.x, z: car.z, title: `No ${kind} near`, note: 'None within 90 km of here.', road: null });
+      const road = sight ? findSight(world, sight, car.x, car.z) : findPlace(world, biome as (typeof BIOMES)[number], car.x, car.z);
+      if (road) goTo({ x: road.x, z: road.z, title: nameAt(road.x, road.z) || name, note: `The nearest ${kind} · ${far(road.x, road.z)} away`, road }, 2);
+      else goTo({ x: car.x, z: car.z, title: `No ${kind} near`, note: `None within ${sight ? 48 : 90} km of here.`, road: null });
     });
   }
 

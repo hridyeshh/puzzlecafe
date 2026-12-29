@@ -7,7 +7,7 @@
 // The plants part for the car: within a few metres of it they lean away. Only drawn near a field; nothing elsewhere.
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cameraPosition, color, cos, max, mix, normalLocal, normalViewGeometry, normalWorld, positionLocal, positionWorld, sin, smoothstep, step, time, uniform, uv, vec3, vertexColor } from 'three/tsl';
-import type { Ground } from './grass.ts';
+import { type Ground, newGround } from './grass.ts';
 import { noise2 } from './noise.ts';
 import { cornAt, originXZ } from './streaming.ts';
 import { grassTint, wet } from './weather.ts';
@@ -207,7 +207,7 @@ export function createCorn(ground: (x: number, z: number, out: Ground) => boolea
   let edgeCursor = N * N; // the next shell point to look at; N * N: none to look at
   let edgeCount = 0; // plants planted this time round
 
-  const g: Ground = { y: 0, r: 0, g: 0, b: 0, nx: 0, nz: 0, cold: 0, grow: 0 };
+  const g = newGround();
   let field: Cornfield | null = null;
   let i0 = Number.NaN; // the window's lowest cell along the rows
   let j0 = Number.NaN; // and across

@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type CarName, GARAGE, bodyGeometry, loadCar, turnWheels } from './car.ts';
 import { type Chase, MAX_UNITS, type Unit } from './chase.ts';
 import { night } from './daylight.ts';
+import { mirrorable } from './mirror.ts';
 import { HARDPOINTS } from './physics.ts';
 import { canvasTexture } from './props.ts';
 
@@ -205,7 +206,7 @@ export function createPoliceView(scene: THREE.Scene, chase: Chase, renderer: THR
     o.visible = false;
     scene.add(o);
   }
-  scene.add(light, light.target);
+  scene.add(mirrorable(light), light.target); // the same lights in the mirror: another set of them would compile everything anew
   const [qa, qb, dir] = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Vector3()];
 
   return {

@@ -5,6 +5,7 @@ import { APPROACH } from './world/blocks.ts';
 import type { Cornfield } from './world/corn.ts';
 import { biomeAt } from './world/places.ts';
 import type { Poi } from './world/pois.ts';
+import type { WaterMesh } from './world/rivers.ts';
 import type { World } from './world/world.ts';
 
 /** Cells a side per level of detail, and how many chunks out from the car each level reaches. */
@@ -24,6 +25,8 @@ export interface Tile {
   plants: Float32Array | null; // x, y, z (from the tile centre), scale, yaw, kind; on distant tiles only the trees
   wall: WallMesh | null;
   rail: WallMesh | null;
+  decks: { vertices: Float32Array; index: Uint32Array } | null; // bridges' road surface, for a collider
+  water: WaterMesh | null; // its rivers and lakes, at every detail
   signs: Float32Array | null; // x, y, z, yaw, kind per road sign
   houses: Float32Array; // x, y, z (from the tile centre), yaw, w, h, d, tint per village house; out to the middle detail
   blocks: Float32Array; // x, y, z (from the tile centre), yaw, w, h, d, style per city building's box; at every detail
@@ -77,7 +80,7 @@ function propRecords(world: World, cx: number, cz: number): Float32Array {
 export function buildTile(world: World, cx: number, cz: number, lod: number): Tile {
   if (lod === 0) {
     const d = world.chunk(cx, cz);
-    // Cafés take the style of the country they stand in: a coast café, a farmhouse, a mountain lodge, a desert diner.
+    // Cafés take the style of the country they stand in: a coast café, a farmhouse, a mountain or rainforest lodge, a desert diner.
     const pois = d.pois.map((p) => ({
       ...p,
       base: p.kind === 'hoarding' ? world.heightAt(p.x, p.z) : p.h,
@@ -93,6 +96,8 @@ export function buildTile(world: World, cx: number, cz: number, lod: number): Ti
       plants: d.plants,
       wall: d.wall,
       rail: d.rail,
+      decks: d.decks.index.length > 0 ? d.decks : null,
+      water: world.fields.rivers.surface(cx * CHUNK, cz * CHUNK, CHUNK, 3),
       signs: d.signs,
       pois,
       houses: houseRecords(world, d, cx, cz, RES),
@@ -114,6 +119,8 @@ export function buildTile(world: World, cx: number, cz: number, lod: number): Ti
     plants: world.trees(cx, cz, g, res, lod === 1), // its trees, drawn as billboards
     wall: null,
     rail: null,
+    decks: null,
+    water: world.fields.rivers.surface(cx * CHUNK, cz * CHUNK, CHUNK, CHUNK / res),
     signs: null,
     pois: [],
     houses: lod === 1 ? houseRecords(world, g, cx, cz, res) : new Float32Array(), // none on the farthest tiles: the fog has them
@@ -126,6 +133,6 @@ export function buildTile(world: World, cx: number, cz: number, lod: number): Ti
 /** The buffers in a tile, to transfer to the main thread rather than copy. */
 export function transfers(t: Tile): ArrayBuffer[] {
   const { ribbon, wall, rail } = t;
-  const arrays = [t.mesh.position, t.mesh.normal, t.mesh.color, t.mesh.cold, t.mesh.arid, t.mesh.town, t.mesh.soil, t.collider, t.plants, ribbon?.position, ribbon?.uv, ribbon?.mark, ribbon?.index, wall?.position, wall?.normal, wall?.uv, wall?.boxes, rail?.position, rail?.normal, rail?.uv, rail?.boxes, t.signs, t.houses, t.blocks, t.props];
+  const arrays = [t.mesh.position, t.mesh.normal, t.mesh.color, t.mesh.lie, t.mesh.grown, t.collider, t.plants, ribbon?.position, ribbon?.uv, ribbon?.mark, ribbon?.half, ribbon?.index, wall?.position, wall?.normal, wall?.uv, wall?.boxes, rail?.position, rail?.normal, rail?.uv, rail?.boxes, t.signs, t.houses, t.blocks, t.props, t.decks?.vertices, t.decks?.index, t.water?.position, t.water?.flow, t.water?.run, t.water?.index];
   return arrays.filter((a) => a !== null && a !== undefined).map((a) => a.buffer as ArrayBuffer);
 }

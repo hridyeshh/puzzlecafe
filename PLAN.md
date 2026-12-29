@@ -945,6 +945,17 @@ is built, wired in and measured (the proof below):
   - Caveat: GPU busy is not watts. Lighter settings clock the GPU down, so they read about the same (scale 0.85 and
     0.7 both ~50% busy) and busy share understates every saving there. Watts need `sudo powermetrics --samplers
     gpu_power` (the user's sudo).
+- The echo, 2026-12-29 (`pafe/echo.ts`; the user: "can we enhance pafe to handle these graphics even better, something
+  that is out of the box thing that makes our laptops and machines cooler even with the better graphics"): every other
+  frame is not drawn but made from the last one, moved to where the camera and the car are now by its own depth: one
+  full-screen pass (1.0–1.2 ms) in place of the shadow map, mirror, scene and bloom (10.9–12.5 ms). Nothing waits for a
+  later frame, so it adds no delay. Measured driving (`pafe/scripts/echo.mjs`, `pafe/bench/echo.json`; table in
+  `pafe/README.md`): GPU busy 69% → 39% on the coast, 65% → 37% in the rainforest, 83% → 41% in Prakashi at night, frames
+  on time as good or better; SSIM of an echoed frame against the same one drawn 0.84–0.97, of just repeating the last one
+  0.40–0.91. Drawn in full: police or a drone close by, cuts, fast spins, WebGL 2. `?echo=off` draws them all. The
+  engine counts the rest it gives (`rested`, `core.ts`): a drawn frame may take 85% of its time instead of 70%, else it shed
+  to 0.7 resolution with the GPU a third busy. The proofs above predate it. Not measured: watts, and frames as a real
+  screen shows them (all of this is headless Chrome).
 - Next: `?pafe=off` (the user's call), watts for the proof, then PAFE as its own repo with documentation. Deferred:
   temporal upscaling (stage 6, where RCAS comes back), the fleet prior (needs the backend and players), draw distance
   as a CPU knob.
@@ -1373,8 +1384,105 @@ Open for the user: the launch genres, the sending domain (waits on the name), th
     drafts, separate account rows. `TestTopics` checks a genre change keeps the day's topic (fails without the keep).
     Backend only; deploy it to take effect (the migration runs on start).
 
+### Phase 8: the render chain (started 2026-12-29)
+The user, 2026-12-29: "let's make our car game more realistic … procedural instancing -> pbr textures -> planar
+reflecitons -> emissive bloom -> volumetric light -> colour grading". In that order. Before it, Medium at 2880×1620
+cost the GPU 9.2 ms at the mountain pass, 9.0 on the coast at golden hour and 7.7 in Prakashi at night, of which
+shadows were 1.8–2.6 ms (trees 400 m off drawn into a 60 m shadow box); PAFE aims at 11.7 ms.
+- [x] 8.1 Procedural instancing. Done 2026-12-29: plants are batched by how far each is, not by tile (`createFlora`):
+  within 120 m the plant itself (nearest first; only those within 78 m go into the shadow map), past that a picture of
+  it (`takePictures`: each kind from 8 sides, colour and normals, 192 px a side, taken at load), two triangles a tree,
+  the one dissolving into the other. Woods stand in stands with clearings and a wandering tree line (`woodland`, shared
+  by the trees and the ground's `wood` mask), trees 8–15 m tall; a new fir (crossed whole-fir cards inside, boughs out
+  from it; the atlas's bough is now thick with needles, `art-src/plants`). `src/cover.ts`: ferns, broad leaves, stones,
+  drifts of daisies and poppies, reeds, on an 80 m window of cells round the camera, one draw a kind. The ground's
+  per-vertex masks are packed four to an attribute (`lie`, `grown`). GPU at the pass 9.2 → 7.8 ms, 8.6 in a thick wood.
+- [x] 8.2 PBR textures. Done 2026-12-29: twelve CC0 sets (grass, straw, sand, rock, asphalt, leaf litter, moss, scree,
+  river pebbles, mud, snow, banded rock; `art-src/ground/README.md`), each packed into one image (shade x occlusion,
+  normal, roughness) and read as layers of one texture array (`src/groundmaps.ts`, 4.2 MB of AVIF). The ground shader
+  works out which layers lie at a pixel and reads only the two that weigh most, the one standing prouder showing through,
+  so most pixels read one texture for colour, relief and roughness together; far off it reads them larger. Forest floor,
+  scree under crags, gravel shoulders, field soil, banded desert cliffs, snow on the peaks. The road: real asphalt,
+  cracked along some lengths, worn paint, an edge that crumbles into the same gravel, standing water in the rain.
+  Boulders and walls read the rock layer; broom, lavender and cacti remodelled; far plants lost their dark rims (a
+  picture's colour is divided by its coverage). GPU at the coast 9.0 → 8.8 ms, twelve layers for the price of five:
+  choosing layers cost 1.8 ms until whole groups were skipped where they cannot lie.
+- [x] 8.3 Planar reflections. Done 2026-12-29 (`src/mirror.ts`): the scene once more from under the surface, at 0.36 of
+  the resolution (0.22 for a wet road, which blurs it), for one level at a time: the nearest water that shows (an occlusion
+  query says so) or, in the rain, the road. Grass, roads and low cover are left out (`MIRRORED` layer), the last frame's
+  shadows do, and a tiling ripple texture breaks it up. The sea, the city's rivers, rivers and lakes and wet roads read it
+  (`reflecting`). About 2 ms by water, 3.5 on a wet road in thick forest.
+- [x] 8.4 Emissive bloom. Done 2026-12-29: what blooms is what shines by its own light (its share travels in the frame's
+  alpha) and the very brightest of the rest (the sun, its glitter), so pale walls and clouds no longer glow and a dim
+  lantern does.
+- [x] 8.5 Volumetric light. Done 2026-12-29 (`src/shafts.ts`): 14 steps through the sun's own shadow map along each view
+  ray at a quarter of the resolution: shafts between trunks at a low sun, in mist and in the rainforest's steam, and the
+  headlights' beams at night, in rain and in fog. Off when there is nothing to see.
+- [x] 8.6 Colour grading. Done 2026-12-29 (`src/grade.ts`): an ASC CDL that eases between looks by place (desert,
+  rainforest, mountains, city), hour (golden, blue) and weather (grey, white). They stay close to the old grade, because
+  the painted day sky is that grade inverted.
+
+GPU ms of a drawn frame at Medium, 2880×1620, knobs held, before Phase 8 → after Phases 8 and 9 (the mirror included where
+there is water): coast at golden hour 8.9 → 11.9, Prakashi at night 7.8 → 13.4 (4 of it the city mirrored in its river); the pass 9.3, a broadleaf wood 9.7, the
+rainforest 10.5, a highway bridge 11.3, the glacier lake 11.5, Prakashi in the rain 12.8, the rainforest in the rain 14.1
+(over PAFE's 11.7, so it gives up some resolution there). Every other frame costs 1.2 (the echo, under PAFE), so driving
+live the GPU is busy less than before all this: 59% → 39% of the time on the coast, 53% → 41% in Prakashi at night, with
+99.9–100% of frames on time. Checked on WebGL 2 too (no echo there).
+
+### Phase 9: the natural world (started 2026-12-29)
+The user, 2026-12-29: "We need rivers, glaciars, real world elements other than that too, a proper rainforest and all
+these as a part of map not in a circle or a square".
+- [x] 9.1 Rivers and lakes, with bridges. Done 2026-12-29 (`src/world/rivers.ts`): water runs from the points of a grid
+  between the road grid's nodes to the lowest of eight neighbours, so it crosses roads away from junctions and always ends
+  in the sea or a lake; what a point drains (rainforest much, desert little) says how wide its river is. Courses meander,
+  valleys are cut into the smooth height roads sit on (so roads dip into them at road grades), lakes have bays and some
+  rivers rise in a tarn. Roads cross on arched stone bridges with parapets (`chunk.ts`, their decks are colliders) and lakes
+  on causeways. By the coast a river comes down with the land: it passes under the coast road and falls over the cliff.
+  Within 8 km of the start: 48 bridges, no junction or building in the water. A car under water for 1.6 s is put back on
+  the road. Shores have pebbles, mud and beds of reeds.
+- [x] 9.2 Glaciers. Done 2026-12-29: the same valleys high in the ranges, ice 17–30 m thick with crevasses, a broken blue
+  front, rubble stripes, a lake at its foot and the river out of it. No junction or highway stands in the ice.
+- [x] 9.3 Rainforest. Done 2026-12-29: a kind of country of its own (`biomeAt`), with ragged edges, where it is wet and warm:
+  giants on buttress roots hung with creepers, a lower storey, palms, tree ferns and bananas up to the road's shoulder,
+  a green mossy floor. Nearest: 3 km from the start.
+- [x] 9.4 The rest. Done 2026-12-29: waterfalls (up to 28 m, with spray), desert canyons, tarns, reed beds, moraines.
+  Not built: meadows and wetlands as places of their own.
+- [x] 9.5 All of it on the map, in the weather, the sounds and the region names. Done 2026-12-29: the map draws rivers,
+  lakes, ice and forest; Travel has rainforest, river, lake, waterfall and glacier (`findSight`: the nearest road by one,
+  and for falls and glaciers one they can be seen from; `?place=` takes them too); more rain and fog, steam, its own grade, cicadas and birds in the rainforest;
+  running water by rivers and falls. Sounds were never listened to, only wired up.
+
+Roads after the rivers (within 8 km, steps steeper than 12%): coast 0 → 3, passes 0 → 0, highways 1070 → 1477 of 20,064,
+country roads 2069 → 2531 of 32,647; the steepest (42%) was there before. Checks: `src/world/rivers.test.ts`.
+
+### Phase 10: reasons to drive (order agreed 2026-12-29; nothing built yet)
+Scenery alone does not make people drive, so this adds life to the world and somewhere to go. In this order:
+- [ ] 10.1 Birds by place and hour. Sounds: a dawn chorus in the woods, gulls on the coast, koels and peacocks in the
+  countryside, owls at night, and recordings in place of the rainforest's whistles (`audio.ts`, `ambience`). Seen: gulls
+  wheeling over the coast; flocks on a lake or the road that lift off as the car comes.
+- [ ] 10.2 Planes overhead: trails by day, blinking lights at night, now and then a low landing across the road. A
+  stand-in model until the user picks one in Figma.
+- [ ] 10.3 Today's drive: one destination a day for everyone, beside the daily puzzles; arriving earns a stamp in a travel
+  log, and so do waterfalls, passes, cities and cafés found on the way.
+- [ ] 10.4 One airport outside Indrapuri, (32911, -2428) on seed 1 and 33 km from the spawn, its runway open to the car.
+- [ ] 10.5 Rare surprises: balloons over the desert at dawn, a train to race, a village fair at night.
+
+Notes for 10.1 and 10.2, from reading the code (a proposed design, untested):
+- Split as the drone is: pure `birds.ts` and `planes.ts` with tests, `birdview.ts` and `planeview.ts` to draw them, all
+  birds in one instanced draw. Add both views to the warm-up in `main.ts`.
+- The echo holds whatever moves by itself still for a frame. As with the drone (`gap > 250` in `main.ts`), draw in full
+  while a flock lifts off close by or a plane passes low; high planes move too slowly to matter.
+- High planes: the camera's far plane is 5 km and the fog is total at the tiles' edge, so draw them on a dome inside the
+  clouds' (3000 m), `fog: false`, scaled to the angle they would fill, ordered after the stars and before the clouds. The
+  chase camera sees only about 22° above the horizon: put them low and ahead, not overhead. A low landing 80–100 m up
+  has to cross some 250–300 m in front of the car to be in view.
+- Costs on the main thread (node, M4 Air): `rivers.at` 8 µs a point cold, `fields.sample` 24 µs, `heightAt` 3 ms for each
+  chunk not yet cached. Look for water with `rivers.at` and plan a glide path with `fields.sample`, never `heightAt`.
+- Recordings: CC0 only, each source noted in `art-src/sounds/README.md`. Wikimedia Commons, iNaturalist, Freesound and
+  xeno-canto all answer from here. This Mac has no ffmpeg; `afconvert` makes AAC.
+
 ### Not planned
-Photo mode, tunnels and bridges, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
+Photo mode, tunnels, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
 decision (the chase mode's police are the one exception, and only when it is on).
 
 ## Next steps

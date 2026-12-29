@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { cdl, float, mrt, normalView, output, pass, renderOutput, screenUV, smoothstep, vec3, vec4 } from 'three/tsl';
+import { cdl, luminance, max, mrt, normalView, output, pass, renderOutput, screenUV, smoothstep, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -8,11 +8,15 @@ import { createAutodrive } from './autodrive.ts';
 import { type CarName, GARAGE, PAINTS, createCarModel, createFlames, loadCar, turnWheels } from './car.ts';
 import { LEVELS, type Level, createChase } from './chase.ts';
 import { createDaylight, night, smog, smogDay, smogNight } from './daylight.ts';
+import { createEcho } from '../pafe/echo.ts';
 import { KNOBS, type Mode, createFidelity } from '../pafe/fidelity.ts';
 import { createGarage } from './garage.ts';
 import { createHud, createPanel } from './hud.ts';
 import { createMap } from './map.ts';
+import { regrade, tone } from './grade.ts';
+import { createMirror, mirrorable } from './mirror.ts';
 import { createOcean } from './ocean.ts';
+import { Shafts } from './shafts.ts';
 import { createPoliceView } from './police.ts';
 import { createStory } from './story.ts';
 import { createTouch } from './touch.ts';
@@ -23,16 +27,19 @@ import { disposeHouses, houseMesh } from './houses.ts';
 import { createCorn } from './corn.ts';
 import { createDrone } from './drone.ts';
 import { createDroneView } from './droneview.ts';
+import { createCover } from './cover.ts';
 import { createGrass } from './grass.ts';
-import { disposePlants, farMesh, foliageReady, plantMeshes } from './plants.ts';
+import { loadGround } from './groundmaps.ts';
+import { floraSamples, foliageReady, takePictures } from './plants.ts';
 import { ISLAND_X, loadModels, makeProp, makeSign } from './props.ts';
-import { barrierSamples, createStreaming, groundReady, paving, townAt } from './streaming.ts';
+import { barrierSamples, createStreaming, paving, spraySample, townAt } from './streaming.ts';
 import { CHUNK } from './world/chunk.ts';
 import type { Cornfield } from './world/corn.ts';
 import { type City, sunk, themeOf } from './world/cities.ts';
 import { laneOf } from './world/roads.ts';
-import { createWeather, wet } from './weather.ts';
-import { BIOMES, type Biome, biomeAt, cityStart, findPlace, regionAt } from './world/places.ts';
+import { createWeather, damp, wet } from './weather.ts';
+import { newFlow } from './world/rivers.ts';
+import { BIOMES, type Biome, SIGHTS, type Sight, biomeAt, cityStart, findPlace, findSight, regionAt } from './world/places.ts';
 import { progress, route } from './world/route.ts';
 import { type Track, createLaps } from './world/tracks.ts';
 import { makeWorld } from './world/world.ts';
@@ -104,8 +111,8 @@ const ocean = createOcean(daylight.seaEnvironment);
 // ?weather=clear|cloudy|fog|rain|snow; ?season=spring|summer|autumn|winter (the panel steps both).
 const weather = createWeather(scene, params.get('weather'), params.get('season') ?? saved.season ?? null);
 scene.add(ocean.mesh);
-// Render through a pipeline: bright things (sun on the water, lights at night) bloom; then, after tone mapping, a grade
-// like the concept art's (warm highlights, cool lifted shadows, a little more colour) and a soft vignette.
+// Render through a pipeline: lights bloom, sun and headlights show in the air (shafts.ts); then, after tone mapping, a
+// grade by place, hour and weather (grade.ts) and a soft vignette.
 const pipeline = new THREE.RenderPipeline(renderer);
 // MSAA: 4 samples on a 1x screen; at 1.5x and up the pixels are fine enough for 2, which costs ~2.5 ms less a frame
 // (2880×1620: 86 fps against 71 with the GPU unthrottled).
@@ -119,9 +126,15 @@ if (occluded) {
   scenePass.setMRT(mrt({ output, normal: normalView }));
   const occlusion = ao(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
   occlusion.resolutionScale = 0.5;
-  hdr = vec4(hdr.rgb.mul(occlusion.getTextureNode().r), 1);
+  hdr = vec4(hdr.rgb.mul(occlusion.getTextureNode().r), hdr.a);
 }
-const glow = bloom(hdr, 0.3, 0.4, 1);
+// What still water and wet roads mirror, drawn first (mirror.ts).
+const mirror = createMirror({ renderer, scene, camera, light: daylight.light, samples: scenePass.renderTarget.samples });
+// What blooms is what shines by its own light (its share is in the alpha, see daylight.ts's fog), however dim, and the
+// very brightest of the rest: the sun, and its glitter on water and chrome.
+const shining = max(hdr.a.sub(1).clamp(0, 1), smoothstep(2.2, 5, luminance(hdr.rgb)).mul(0.6));
+const glow = bloom(vec4(hdr.rgb.min(12).mul(shining), 1), 0.3, 0.4, 0);
+const shafts = new Shafts({ pass: scenePass as unknown as ConstructorParameters<typeof Shafts>[0]['pass'], camera, light: daylight.light, head: () => headlight });
 // The bloom's blurs are about a tenth of what the GPU does (2.1 ms of a 19.3 ms frame at half the screen's resolution,
 // 1.0 ms at a quarter: night in Prakashi on a 13 MP canvas, 2026-11-12). They run at a quarter or an eighth (the
 // fidelity engine's choice), and not at all while the bloom has no strength (the middle of the day): then its last
@@ -137,9 +150,10 @@ const glow = bloom(hdr, 0.3, 0.4, 1);
   };
 }
 pipeline.outputColorTransform = false;
-const grade = cdl(renderOutput(hdr.add(glow)), vec3(1.04, 1, 0.95), vec3(0.002, 0.004, 0.008), vec3(1), float(1.1));
+const grade = cdl(renderOutput(vec4(hdr.rgb.add(glow.rgb).add(shafts), 1)), tone.slope, tone.offset, tone.power, tone.saturation);
 const graded = (occluded ? fxaa(grade) : grade) as THREE.Node<'vec4'>;
-pipeline.outputNode = vec4(graded.rgb.mul(smoothstep(0.35, 0.85, screenUV.sub(0.5).length()).mul(0.28).oneMinus()), 1);
+const vignette = (uv: THREE.Node<'vec2'>) => smoothstep(0.35, 0.85, uv.sub(0.5).length()).mul(0.28).oneMinus();
+pipeline.outputNode = vec4(graded.rgb.mul(vignette(screenUV)), 1);
 // ?pafe=off: the old governor (render scale only); ?pafe=fixed: knobs held, for profiling.
 const pafe = params.get('pafe');
 const fidelity = createFidelity({
@@ -153,19 +167,27 @@ const fidelity = createFidelity({
   fps: params.get('fps'),
   headroom: Number(params.get('headroom')) || undefined,
 });
+// Every other frame is the last one, moved to where the camera and the car are now (pafe/echo.ts). ?echo=off draws all.
+const echo =
+  params.get('echo') !== 'off' && (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend
+    ? createEcho({ renderer, camera, depth: scenePass.renderTarget.depthTexture!, lens: vignette })
+    : null;
 
 // ---------- terrain tiles, streamed around the car
 
-const models = Promise.all([loadModels(), groundReady().catch(() => undefined), foliageReady.catch(() => undefined)]); // before any tile makes a prop, and the ground's and plants' textures
+const models = Promise.all([loadModels(), loadGround(tier === 'low' ? 512 : 1024), foliageReady.catch(() => undefined)]); // before any tile makes a prop, and the ground's and plants' textures
 const physics = await createWorld();
 const tiles = createStreaming(scene, physics, origin, SEED, quality.far);
 // Dense grass around the camera (one draw), standing on the full-detail tiles; redone where a tile comes in.
 const grass = createGrass(tiles.ground, origin);
+// Ferns, stones and flowers, likewise.
+const cover = createCover(scene, tiles.ground, origin);
 // And the corn of the nearest cornfield, the same way (only drawn near one).
 const corn = createCorn(tiles.ground, origin);
 let cornfield: Cornfield | null = null;
 tiles.landed = (x0, z0, x1, z1) => {
   grass.refresh(x0, z0, x1, z1);
+  cover.refresh(x0, z0, x1, z1);
   corn.refresh();
 };
 scene.add(grass.mesh, corn.mesh, corn.shell, corn.edges);
@@ -237,8 +259,8 @@ async function trackside(x: number, z: number, compile: boolean) {
   }
 }
 
-// Start in the right lane of the coast road; at ?at=x,z,yaw; or on the nearest road in ?place=coast|country|mountains|
-// desert to ?from=x,z (the spawn if not given). The origin moves there.
+// Start in the right lane of the coast road; at ?at=x,z,yaw; or on the nearest road in ?place=coast|country|rainforest|
+// mountains|desert, or by the nearest ?place=river|lake|waterfall|glacier, to ?from=x,z (the spawn if not given). The origin moves there.
 const at = params.get('at')?.split(',').map(Number);
 const place = params.get('place') as Biome | null;
 const from = params.get('from')?.split(',').map(Number);
@@ -248,6 +270,8 @@ const start =
     ? { x: at[0], z: at[1], yaw: at[2] }
     : place && ((place as string) === 'city' || world.fields.cities.some((c) => c.kind === place))
       ? (cityStart(world, place) ?? spawn)
+      : (SIGHTS as string[]).includes(place!)
+        ? (findSight(world, place as string as Sight, from?.[0] ?? spawn.x, from?.[1] ?? spawn.z) ?? spawn)
       : place && (BIOMES as string[]).includes(place) && place !== 'sea'
         ? (findPlace(world, place, from?.[0] ?? spawn.x, from?.[1] ?? spawn.z) ?? spawn)
         : Number.isFinite(saved.x) && Number.isFinite(saved.z)
@@ -259,7 +283,7 @@ await models;
 await lookAround(start.x, start.z, false);
 await trackside(start.x, start.z, false);
 while (!tiles.ready(start.x, start.z)) {
-  tiles.update(start.x, start.z, 50);
+  tiles.update(start.x, start.z, start, 50);
   await new Promise((resolve) => setTimeout(resolve, 16));
 }
 
@@ -268,7 +292,7 @@ while (!tiles.ready(start.x, start.z)) {
 
 // Just above where it rests on its springs (0.77 m): dropped from higher it lands rolling, too fast for the hold on a ramp.
 const SET_DOWN = 0.9;
-const car = createCar(physics, start.x - origin.x, ((start as { h?: number }).h ?? world.heightAt(start.x, start.z)) + SET_DOWN, start.z - origin.z, start.yaw);
+const car = createCar(physics, start.x - origin.x, ((start as { h?: number }).h ?? world.standAt(start.x, start.z)) + SET_DOWN, start.z - origin.z, start.yaw);
 /** A setting kept in localStorage, where storage allows. */
 function kept(key: string, value?: string): string | null {
   try {
@@ -284,10 +308,15 @@ const first = garageCar ?? createCarModel(carName in PAINTS ? (carName as keyof 
 let carModel = first.group;
 let wheels = first.wheels;
 const headlight = first.beam; // kept across car swaps: a new light would recompile every lit material
-const tail = () => new THREE.Box3().setFromObject(carModel).min.z + 0.05; // with the model unmoved, in its own frame
+/** Measure the model (unmoved, so in its own frame): where its tail is, and what moves with it for the echo. */
+const tail = () => {
+  const size = new THREE.Box3().setFromObject(carModel);
+  echo?.size(size);
+  return size.min.z + 0.05;
+};
 let flames = createFlames(tail());
 carModel.add(flames);
-scene.add(carModel);
+scene.add(mirrorable(carModel));
 
 /** Drive another garage car from here on (the garage's Enter): its model in place of this one, on the same body. */
 async function swapCar(name: CarName) {
@@ -302,7 +331,7 @@ async function swapCar(name: CarName) {
   carModel.add(flames);
   carModel.position.copy(currPos);
   carModel.quaternion.copy(currQuat);
-  scene.add(carModel);
+  scene.add(mirrorable(carModel));
   kept('puzzlecafe.car', name);
   await renderer.compileAsync(scene, camera);
 }
@@ -346,7 +375,7 @@ const hud = createHud();
 const chase = createChase(physics, world, origin, car, rescue);
 const police = createPoliceView(scene, chase, renderer, camera);
 // The cornfields' drone: near one, it turns up ahead and lures you into the corn after it.
-const drone = createDrone((x, z) => world.heightAt(x, z));
+const drone = createDrone((x, z) => world.standAt(x, z)); // over a bridge, not through it
 const droneView = createDroneView(scene);
 const picked = params.get('chase') ?? kept('puzzlecafe.chase');
 if (picked && picked in LEVELS) chase.set(picked as Level);
@@ -489,10 +518,12 @@ function put(x: number, y: number, z: number, yaw: number) {
 /** Put the car back on its wheels where it is, keeping its heading. */
 function resetCar() {
   const p = car.body.translation();
-  put(p.x, world.heightAt(p.x + origin.x, p.z + origin.z) + 1.5, p.z, carYaw());
+  put(p.x, world.standAt(p.x + origin.x, p.z + origin.z) + 1.5, p.z, carYaw());
 }
 
-/** A car that ends up in the sea goes back to the right lane of the nearest road. */
+const wade = newFlow();
+let under = 0; // s the car has been under a river's water
+/** A car that ends up in the sea or a river goes back to the right lane of the nearest road. */
 function rescue() {
   const wx = currPos.x + origin.x;
   const wz = currPos.z + origin.z;
@@ -545,8 +576,10 @@ function rebase() {
     v.x -= sx;
     v.z -= sz;
   }
+  echo?.drop();
   tiles.shift(sx, sz);
   grass.shift(sx, sz);
+  cover.shift();
   corn.shift(sx, sz);
   chase.shift(sx, sz);
 }
@@ -593,7 +626,7 @@ function debugOverlay() {
   const totals = { frames: 0, over25: 0, over50: 0 };
   const perf = { js: 0 }; // ms a frame of this thread's work, smoothed (it includes waiting on the GPU when that is behind)
   let before = { ...laps };
-  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, drone, corn, garage, tiles, slow, totals, perf, pipeline, glow, fidelity } }); // for devtools and soak tests
+  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, drone, corn, garage, tiles, slow, totals, perf, pipeline, glow, fidelity, echo, mirror } }); // for devtools and soak tests
   return (now: number, dt: number) => {
     const ms = dt * 1000;
     totals.frames++;
@@ -629,13 +662,13 @@ const warm = new THREE.Group();
 for (const [kind, pick] of [['cafe', 0], ['station', 0], ['hoarding', 0], ['hoarding', 16], ['bookstore', 0]] as const) {
   warm.add(makeProp({ kind, x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick }).object); // pick 0 is the tall board, 16 the small one
 }
-const warmRecords = new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 3]);
-const warmPlants = [...plantMeshes(warmRecords), farMesh(warmRecords)!]; // solid parts, cards, far billboards
+takePictures(renderer); // of the plants, for those far off (their atlas is in: `models` waited for it)
+const warmPlants = floraSamples();
 const warmBarriers = barrierSamples();
 const warmHouses = houseMesh(new Float32Array([0, 0, 0, 0, 8, 6.3, 6, 0.5]));
 const warmBlocks = blockMesh(new Float32Array([0, 0, 12, 0, 10, 13, 12, 0.5]));
 const warmKit = propMeshes(new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 1, 20])); // a tank, and a sign and a lamp's pool of light (shaders of their own)
-warm.add(...warmPlants, ...warmBarriers, warmHouses, warmBlocks, ...warmKit);
+warm.add(...warmPlants.meshes, ...warmBarriers, spraySample(), warmHouses, warmBlocks, ...warmKit);
 for (let kind = 0; kind < 6; kind++) warm.add(makeSign(kind).object);
 for (const variant of ['country', 'mountains', 'desert']) warm.add(makeProp({ kind: 'cafe', x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick: 0, variant }).object);
 warm.add(...police.warmers(), droneView.warmer());
@@ -659,7 +692,7 @@ scene.remove(warm);
 for (const v of views.values()) v.warm(false);
 for (const v of trackViews.values()) v.group.traverse((o) => (o.frustumCulled = true));
 flames.visible = false;
-for (const m of warmPlants) disposePlants(m);
+warmPlants.dispose();
 for (const b of warmBarriers) b.geometry.dispose();
 disposeHouses(warmHouses);
 disposeBlocks(warmBlocks);
@@ -706,10 +739,14 @@ let last = performance.now();
 let region = '';
 let regionCheck = 0;
 let here: Biome = 'coast';
+let wild = world.fields.jungle(start.x, start.z); // 0–1: how far into the rainforest
+damp.value = wild;
 let inCity: City | null = null; // the city the car is inside the ring of
 let season = '';
 let ticks = 0;
 let waiting = false; // the map is up and nobody is driving
+let echoed = 0; // s: the last frame was made from the one before it (pafe/echo.ts), and this long
+const sunward = new THREE.Vector3();
 renderer.setAnimationLoop((time) => {
   // Paced by the fidelity engine (see fidelity.ts); parked with nobody at the controls, half the frames.
   const idle = !auto && Math.abs(car.speed()) < 0.3 && performance.now() - lastInput > 5000;
@@ -777,6 +814,9 @@ renderer.setAnimationLoop((time) => {
   }
   hud.laps(lapNow, bestOf(lapTrack));
   if (currPos.y < -2 || (city && sunk(city, currPos.x + origin.x, currPos.z + origin.z, currPos.y))) rescue();
+  const river = world.fields.rivers.at(currPos.x + origin.x, currPos.z + origin.z, wade);
+  under = river.bank < 0 && currPos.y < river.level - 0.15 ? under + dt : 0;
+  if (under > 1.6) rescue(); // gone under in a river or a lake
   if (Math.abs(currPos.x) > REBASE || Math.abs(currPos.z) > REBASE) rebase();
   lap('physics');
 
@@ -818,10 +858,12 @@ renderer.setAnimationLoop((time) => {
   }
   // Waves are loud on the beach road and gone ~1 km inland.
   const coast = world.fields.continent(currPos.x + origin.x, currPos.z + origin.z);
-  audio.update(v, intent.throttle, 1 - Math.min(1, Math.max(0, (coast - 0.02) / 0.4)), wet.value);
+  const running = Math.max(wade.soft ? 0 : 0.3 * Math.max(0, 1 - Math.max(0, wade.bank) / 55), Math.max(0, 1 - tiles.fall(currPos.x + origin.x, currPos.z + origin.z) / 190) ** 1.5);
+  audio.update(v, intent.throttle, 1 - Math.min(1, Math.max(0, (coast - 0.02) / 0.4)), wet.value, running);
   const near = chase.units.reduce((d, u) => Math.min(d, Math.hypot(u.curr[0] - currPos.x, u.curr[2] - currPos.z)), Infinity);
   const heli = chase.heli ? Math.hypot(chase.heli.x - currPos.x, chase.heli.y - currPos.y, chase.heli.z - currPos.z) : Infinity;
   audio.chase(Math.max(0, 1 - near / 250) ** 1.5, Math.max(0, 1 - heli / 450), boosting ? 1 : 0);
+  damp.value += (wild - damp.value) * (1 - Math.exp(-dt / 4));
   // Entering a new region: its name, for a few seconds. Checked about once a second.
   if (now - regionCheck > 1000) {
     regionCheck = now;
@@ -834,7 +876,8 @@ renderer.setAnimationLoop((time) => {
     cornfield = tiles.cornfield(wx, wz);
     corn.field(cornfield);
     if (!map.open) story.update(inCity, wx, wz); // its subtitles would be under the map
-    audio.ambience(night.value * (inCity || here === 'sea' ? 0 : 1) * (1 - wet.value), inCity ? 1 : 0);
+    wild = inCity ? 0 : world.fields.jungle(wx, wz);
+    audio.ambience(night.value * (inCity || here === 'sea' ? 0 : 1) * (1 - wet.value), inCity ? 1 : 0, wild * (1 - 0.5 * wet.value));
     if (gps) {
       Object.assign(gps, progress(gps.path, wx, wz));
       if (gps.left < 60) {
@@ -868,28 +911,47 @@ renderer.setAnimationLoop((time) => {
   camera.fov += ((boosting ? 66 : 60) - camera.fov) * (1 - Math.exp(-4 * dt)); // wider costs the GPU: 66° shows ~1.25× the scene
   camera.updateProjectionMatrix();
   updateCamera(dt);
-  for (const v of views.values()) v.update(camera, dt);
+  if (echo && !map.open && near > 250 && heli > 500 && (drone.d.phase === 'off' || drone.d.gap > 250) && echo.fits()) {
+    // Nothing near by moves but the car: this frame is the last one, moved. The time it saves goes to the tiles coming in,
+    // which the frame drawn next then need not wait for.
+    lap('camera');
+    tiles.update(carModel.position.x + origin.x, carModel.position.z + origin.z, { x: camera.position.x + origin.x, z: camera.position.z + origin.z }, 9);
+    lap('tiles');
+    echo.again(carModel, sunward.subVectors(daylight.light.position, daylight.light.target.position).normalize(), carModel.position.y - 0.77);
+    fidelity.frame(interval * 1000, performance.now() - now, idle, true);
+    lap('render');
+    debug?.(now, interval);
+    echoed = dt;
+    return;
+  }
+  const since = dt + echoed; // the last frame drawn
+  for (const v of views.values()) v.update(camera, since);
   for (const v of trackViews.values()) v.update();
   // The city's smog: thickest inside its ring, thinning out over 2.5 km beyond it.
   smog.value = city ? cityHaze * (1 - THREE.MathUtils.smoothstep(Math.hypot(camera.position.x + origin.x - city.x, camera.position.z + origin.z - city.z), city.ring, city.ring + 2500)) : 0;
   lap('camera');
-  hours = (hours + (dt / 120) * daylight.pace) % 24;
+  hours = (hours + (since / 120) * daylight.pace) % 24;
   daylight.update(hours, camera.position, carModel.position);
   headlight.intensity = night.value * 150;
   // Bloom is for lights at night; by day it only catches the sun on the water.
   // (A little by day too while the sun is low enough to glitter on the water; none from nine till half past three.)
   glow.strength.value = 0.1 * (1 - THREE.MathUtils.smoothstep(hours, 8, 9) * (1 - THREE.MathUtils.smoothstep(hours, 15.5, 16.5))) + night.value * 0.75;
-  glow.threshold.value = 1.4 - night.value * 0.6;
+  regrade(since, inCity ? 'city' : here, 1 - THREE.MathUtils.smoothstep(daylight.light.position.y - daylight.light.target.position.y, 10, 80));
   ocean.follow(camera.position.x, camera.position.z, origin);
+  ocean.away = Math.max(8, coast * 2500);
   lap('light');
-  tiles.update(carModel.position.x + origin.x, carModel.position.z + origin.z);
+  if (!echoed) tiles.update(carModel.position.x + origin.x, carModel.position.z + origin.z, { x: camera.position.x + origin.x, z: camera.position.z + origin.z });
+  echoed = 0;
   camera.getWorldDirection(facing);
   grass.update(camera.position.x, camera.position.z, facing.x, facing.z);
+  cover.update(camera.position.x, camera.position.z, facing.x, facing.z);
   corn.update(camera.position.x, camera.position.z, facing.x, facing.z, carModel.position.x, carModel.position.z);
   lap('tiles');
 
   if (!map.open) {
-    pipeline.render(); // the map covers the whole screen
+    mirror.draw(since, wet.value > 0.25 ? carModel.position.y - 0.77 : null);
+    if (echo) echo.draw(() => pipeline.render(), carModel); // the map covers the whole screen
+    else pipeline.render();
     fidelity.frame(interval * 1000, performance.now() - now, idle);
   }
   lap('render');

@@ -7,20 +7,25 @@ const EDGE_P = 0.72; // chance a grid edge exists before dead ends are filled in
 
 export type Nodes = ReturnType<typeof makeNodes>;
 
-/** The grid for `seed`; nodes stand where continentalness is over `nodeC`. Edge (i, j, dir) joins node (i, j) to its +x (dir 0) or +z (1) neighbour. */
-export function makeNodes(seed: number, continent: (x: number, z: number) => number, nodeC: number) {
-  // Highways run along every third grid line; their nodes barely move across them, so they run nearly straight.
-  const major = (n: number) => ((n % 3) + 3) % 3 === 0;
-  const highway = (i: number, j: number, dir: number) => major(dir === 0 ? j : i);
-  const nodeAt = (i: number, j: number): [number, number] => [
-    (i + 0.5 + (rand(seed, i, j, 11) - 0.5) * (major(i) ? 0.12 : 0.6)) * GRID,
-    (j + 0.5 + (rand(seed, i, j, 12) - 0.5) * (major(j) ? 0.12 : 0.6)) * GRID,
-  ];
+const major = (n: number) => ((n % 3) + 3) % 3 === 0;
+/** Highways run along every third grid line. */
+export const isHighway = (i: number, j: number, dir: number) => major(dir === 0 ? j : i);
+
+/** Where the road grid's node (i, j) stands: in the middle part of its square, a highway's close to the middle. */
+export const nodePoint = (seed: number, i: number, j: number): [number, number] => [
+  (i + 0.5 + (rand(seed, i, j, 11) - 0.5) * (major(i) ? 0.12 : 0.6)) * GRID,
+  (j + 0.5 + (rand(seed, i, j, 12) - 0.5) * (major(j) ? 0.12 : 0.6)) * GRID,
+];
+
+/** The grid for `seed`; nodes stand where continentalness is over `nodeC`, and no edge is `closed`. Edge (i, j, dir) joins node (i, j) to its +x (dir 0) or +z (1) neighbour. */
+export function makeNodes(seed: number, continent: (x: number, z: number) => number, nodeC: number, closed: (i: number, j: number, dir: number) => boolean) {
+  const highway = isHighway; // their nodes barely move across them, so they run nearly straight
+  const nodeAt = (i: number, j: number) => nodePoint(seed, i, j);
   const land = (i: number, j: number) => {
     const [x, z] = nodeAt(i, j);
     return continent(x, z) > nodeC;
   };
-  const base = (i: number, j: number, dir: number) => highway(i, j, dir) || rand(seed, i, j, 20 + dir) < EDGE_P;
+  const base = (i: number, j: number, dir: number) => highway(i, j, dir) || (rand(seed, i, j, 20 + dir) < EDGE_P && !closed(i, j, dir));
   // A node's four edges as [i, j, dir]: +x, +z, -x, -z.
   const around = (i: number, j: number) => [[i, j, 0], [i, j, 1], [i - 1, j, 0], [i, j - 1, 1]];
   // Edges a node adds so it is no dead end. Decided from base edges only, so both ends of an edge agree.
@@ -30,6 +35,7 @@ export function makeNodes(seed: number, continent: (x: number, z: number) => num
     const need = 2 - (all.length - missing.length);
     if (need <= 0) return [];
     return missing
+      .filter(([a, b, d]) => !closed(a, b, d))
       .sort((p, q) => hash(seed, p[0], p[1], 30 + p[2]) - hash(seed, q[0], q[1], 30 + q[2]))
       .slice(0, need)
       .map(([a, b, d]) => `${a},${b},${d}`);

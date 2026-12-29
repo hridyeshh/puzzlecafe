@@ -56,9 +56,9 @@ export function makeCornfields(seed: number, f: Fields, roads: (x: number, z: nu
     let field: Cornfield | null = null;
     const x = (i + 0.25 + 0.5 * rand(seed, i, j, 1202)) * CELL;
     const z = (j + 0.25 + 0.5 * rand(seed, i, j, 1203)) * CELL;
-    if (rand(seed, i, j, 1201) < 0.75 && f.continent(x, z) > 0.25 && f.alpine(x, z) < 0.05 && f.arid(x, z) < 0.1 && !f.cityAt(x, z, 1500) && !f.trackAt(x, z, 600)) {
+    if (rand(seed, i, j, 1201) < 0.75 && f.continent(x, z) > 0.25 && f.alpine(x, z) < 0.05 && f.arid(x, z) < 0.1 && f.jungle(x, z) < 0.1 && !f.cityAt(x, z, 1500) && !f.trackAt(x, z, 600)) {
       const p = roads(x, z).closest(x, z);
-      if (p && Math.hypot(p.x - x, p.z - z) < SNAP) field = { x: p.x, z: p.z, yaw: Math.atan2(p.tx, p.tz) };
+      if (p && Math.hypot(p.x - x, p.z - z) < SNAP && f.water(p.x, p.z) > CORN_HALF * 1.5 + 20) field = { x: p.x, z: p.z, yaw: Math.atan2(p.tx, p.tz) };
     }
     if (cells.size >= 4096) cells.delete(cells.keys().next().value!);
     cells.set(key, field);

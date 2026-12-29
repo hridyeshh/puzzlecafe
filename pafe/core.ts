@@ -85,6 +85,13 @@ export const TUNING: Tuning = {
   learn: 0.5,
 };
 
+const ON_TIME = 0.85; // the most of its time a frame may take and still be shown on time
+/**
+ * The headroom for the frames drawn in full when others are only echoes (echo.ts): the chip rests through those, so a drawn
+ * one may take more of its time for the same heat.
+ */
+export const rested = (headroom: number, frames: number, drawn: number) => Math.min(Math.max(ON_TIME, headroom), (headroom * frames) / Math.max(1, drawn));
+
 /** One window of telemetry, about a second. */
 export interface Window {
   seconds: number;

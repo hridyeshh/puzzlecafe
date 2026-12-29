@@ -35,8 +35,8 @@ export type Passes = ReturnType<typeof makePasses>;
 /** Triangle wave through 0 at even t and ±1 at odd t: 1 at t = 1, -1 at t = 3. */
 const tri = (t: number) => 1 - Math.abs(((((t + 1) % 4) + 4) % 4) - 2);
 
-/** Passes on the grid `nodes` where `alpine` says mountains, on land that would otherwise stand at `base`. */
-export function makePasses(seed: number, nodes: Nodes, alpine: (x: number, z: number) => number, base: (x: number, z: number) => number) {
+/** Passes on the grid `nodes` where `alpine` says mountains, on land that would otherwise stand at `base`; none within reach of `water` (m to it). */
+export function makePasses(seed: number, nodes: Nodes, alpine: (x: number, z: number) => number, base: (x: number, z: number) => number, water: (x: number, z: number) => number) {
   /** The pass on grid edge (i, j, dir), if it is one. */
   function decide(i: number, j: number, dir: number): Pass | null {
     // At most one pass meets each node, so two never cross: nodes pair up in 2×2 blocks, across or along by hash,
@@ -66,6 +66,7 @@ export function makePasses(seed: number, nodes: Nodes, alpine: (x: number, z: nu
       if (Math.abs(h - prev) > 5) return null;
       prev = h;
     }
+    for (let u = 0; u <= len; u += 60) for (let v = -60; v <= W + 2 * R + 80; v += 60) if (water(ox + ax * u + bx * v, oz + az * u + bz * v) < 70) return null;
     const xs: number[] = [];
     const zs: number[] = [];
     for (const [u, v] of [[-FADE, -SIDE], [len + FADE, -SIDE], [-FADE, W + 2 * R + SIDE], [len + FADE, W + 2 * R + SIDE]]) {

@@ -10,6 +10,7 @@ export const cover = uniform(0.1); // cloud cover: greyer sky, softer light
 export const wet = uniform(0); // rain: falling, and the road shining
 export const snow = uniform(0); // snowfall
 export const mist = uniform(0); // thick haze
+export const damp = uniform(0); // 0–1: the rainforest's own steam, in any weather
 export const snowCover = uniform(0); // snow lying on the ground, building while it snows and melting after
 export const grassTint = uniform(new THREE.Color(1, 1, 1)); // the season's colour on the ground
 export const autumn = uniform(0); // broadleaf trees, bushes and grass turning orange and red
@@ -36,6 +37,7 @@ const LOOK: Record<Kind, { cover: number; wet: number; snow: number; mist: numbe
 const ODDS: Record<Exclude<Biome, 'sea'>, [Kind, number][]> = {
   coast: [['clear', 0.5], ['cloudy', 0.25], ['fog', 0.1], ['rain', 0.15]],
   country: [['clear', 0.4], ['cloudy', 0.3], ['fog', 0.1], ['rain', 0.2]],
+  rainforest: [['clear', 0.25], ['cloudy', 0.2], ['fog', 0.2], ['rain', 0.35]],
   mountains: [['clear', 0.35], ['cloudy', 0.25], ['fog', 0.1], ['snow', 0.3]],
   desert: [['clear', 0.75], ['cloudy', 0.25]],
 };

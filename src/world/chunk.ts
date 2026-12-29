@@ -1,8 +1,9 @@
 // One chunk of terrain: heights carved around roads and pads, plus the roads, junctions and POIs it owns.
 import { riverAt, themeOf, urban } from './cities.ts';
-import { type Fields, type Sample, smoothstep } from './fields.ts';
+import { type Fields, type Sample, newSample, smoothstep } from './fields.ts';
 import { hash, rand } from './hash.ts';
 import { type Poi, SETBACK } from './pois.ts';
+import { NEAR, bedAt, newFlow } from './rivers.ts';
 import { type Junction, type Near, ROAD_HALF, type Road, type RoadIndex } from './roads.ts';
 
 export const CHUNK = 256; // m per chunk side
@@ -13,6 +14,7 @@ export const FLAT = ROAD_HALF + 3; // half width of the flat strip a road sits o
 const BLEND = 7; // m over which that strip meets the land: short, so beside a cliff road the ground falls away at once
 export const REACH = FLAT + 140; // m over which hills fade back in beside a road
 const LATTICE = 16; // m between the road distances the hills fade reads
+const WOOD = 8; // m between the points the woods are read at for the ground
 export const FAR = REACH + 50; // lattice distances are capped here, so areas that see different far roads still agree
 const LIFT = 0.06; // m the road surface floats over the terrain (with polygon offset on top)
 const DASH = 12; // m per centre-line dash period
@@ -27,6 +29,18 @@ export const GRASS = 6; // ground cover, near roads only
 export const BROOM = 7;
 export const LAVENDER = 8;
 export const CACTUS = 9;
+// The rainforest's.
+export const KAPOK = 10; // its giants
+export const PALM = 11;
+export const TREEFERN = 12;
+export const BANANA = 13;
+// Small things underfoot, placed round the camera by cover.ts, not here.
+export const FERN = 30;
+export const STONE = 31;
+export const LEAFY = 32;
+export const DAISY = 33;
+export const POPPY = 34;
+export const REED = 35;
 const COVER_CELL = 3; // m between ground-cover candidates
 const bank = { across: 0, past: 0 };
 const NO_ROAD: Near = { d: Infinity, h: 0 };
@@ -36,6 +50,7 @@ export interface RoadMesh {
   position: Float32Array;
   uv: Float32Array;
   mark: Float32Array;
+  half: Float32Array; // m from the centreline to its road's edge, where the asphalt breaks up into the verge; 0: a clean edge
   index: Uint32Array;
 }
 
@@ -51,10 +66,17 @@ export interface Area {
 export interface Grid {
   heights: Float32Array;
   roadDist: Float32Array; // m to the nearest road centreline
+  under: Uint8Array; // 1: under a bridge
   cont: Float32Array; // continentalness
   alpine: Float32Array; // 0–1, mountains
   arid: Float32Array; // 0–1, desert
   town: Float32Array; // 0–1, how built up a city is (see `urban`)
+  wood: Float32Array; // 0–1, how thick the trees stand (see `woodland`)
+  bank: Float32Array; // m from a river's or lake's edge, below 0 in it
+  strand: Float32Array; // 0.5 at the water's edge, up to 1 out in it, down to 0 where the pebbles beside it end
+  ice: Float32Array; // 0–1: glacier
+  silt: Float32Array; // 0–1: the rubble on it
+  jungle: Float32Array; // 0–1: rainforest
 }
 
 /** A footprint that nothing grows on: a village house, a city building or a mandir. */
@@ -76,6 +98,7 @@ export interface ChunkData extends Grid {
   wall: WallMesh; // stone walls along the coast road where the ground falls away to the sea
   rail: WallMesh; // steel guardrails along inland roads where the ground falls away
   signs: Float32Array; // x, y, z (from the chunk centre), yaw, kind (SIGN_*) per road sign
+  decks: { vertices: Float32Array; index: Uint32Array }; // the bridges' road surface, for a collider (from the chunk centre)
 }
 
 export const SIGN_CAFE = 0; // "paperboxd café" ahead
@@ -93,8 +116,22 @@ export interface WallMesh {
   boxes: Float32Array; // x, y, z (from the chunk centre), yaw, half length, half height per piece
 }
 
-/** Terrain height from the field sample, the exact nearby road (`near`) and the lattice road distance (`far`). */
-export function shape(s: Sample, near: Near, far: number, pads: Poi[], x: number, z: number): number {
+/**
+ * 0–1: how thick trees stand, from the woods and stand noise at a point, how far inland (c), how alpine (a), how dry (d)
+ * and how high (h) it is. Woods stand in stands with thin places and clearings between them; the tree line wanders with
+ * the stands.
+ */
+export function woodland(woods: number, thick: number, c: number, a: number, d: number, h: number): number {
+  const low = 0.75 * smoothstep(0.42, 0.62, woods) * smoothstep(0.08, 0.16, c);
+  const high = 0.7 * a * (1 - smoothstep(330, 450, h + 40 * (thick - 0.5)));
+  return Math.max(low, high) * thick * (1 - smoothstep(0.1, 0.4, d));
+}
+
+/**
+ * Terrain height from the field sample, the exact nearby road (`near`) and the lattice road distance (`far`). `wide`: m
+ * that water is cut wider by, on grids too coarse to catch its bed.
+ */
+export function shape(s: Sample, near: Near, far: number, pads: Poi[], x: number, z: number, wide = 0): number {
   let h = near.d < FLAT + BLEND ? near.h + (s.smooth - near.h) * smoothstep(FLAT, FLAT + BLEND, near.d) : s.smooth;
   // Hills fade in over REACH from the road; mountains over the whole FAR, squared, so a road runs up a valley.
   let hills = smoothstep(FLAT, REACH, Math.min(near.d, far));
@@ -108,7 +145,16 @@ export function shape(s: Sample, near: Near, far: number, pads: Poi[], x: number
     h += (p.h - h) * (1 - smoothstep(p.pad, p.pad + 20, d)) * offRoad;
   }
   h += s.detail * hills + s.peak * peaks;
-  return s.c > 0.12 ? Math.max(h, 1) : h; // no inland lakes
+  if (s.c > 0.12) h = Math.max(h, 1); // no pools below the sea's level inland
+  if (s.ice > 0) h += (Math.max(h, s.top) - h) * s.ice * smoothstep(FLAT, FLAT + 9, near.d); // a road by its edge has a wall of ice beside it
+  if (s.bank < NEAR) {
+    let bed = bedAt(s, s.bank - wide);
+    if (s.soft && near.d < 60) bed = Math.max(bed, near.h - Math.max(0, near.d - FLAT) * 0.6); // over a lake a road runs on a causeway, over a river on a bridge
+    h = Math.min(h, bed);
+    // Where the land is lower than the water, a bank holds it in.
+    if (s.c > 0 && s.bank > 0 && s.bank < 30) h = Math.max(h, Math.min(bed, s.level + 0.5 - Math.max(0, s.bank - 7) * 0.7) * offRoad + h * (1 - offRoad));
+  }
+  return h;
 }
 
 /** Road distance at a world-aligned lattice point, capped; chunks and heightAt read the same values. */
@@ -144,11 +190,22 @@ export function sampleGrid(f: Fields, area: Area | null, cx: number, cz: number,
   const pads = area ? area.pois.filter((p) => p.pad > 0) : [];
   const heights = new Float32Array(n * n);
   const roadDist = new Float32Array(n * n);
+  const under = new Uint8Array(n * n);
   const cont = new Float32Array(n * n);
   const alpine = new Float32Array(n * n);
   const arid = new Float32Array(n * n);
   const town = new Float32Array(n * n);
-  const s: Sample = { c: 0, smooth: 0, detail: 0, peak: 0, alpine: 0, arid: 0 };
+  const wood = new Float32Array(n * n);
+  const [bank, strand, ice, silt, jungle] = [0, 0, 0, 0, 0].map(() => new Float32Array(n * n));
+  const wide = step > 2 ? step * 0.55 : 0;
+  // The woods and stand noise change over tens of metres: read on a WOOD-metre lattice, bilinearly, not at every point.
+  const wn = Math.ceil((CHUNK + 2 * step) / WOOD) + 2;
+  const [w0x, w0z] = [Math.floor((x0 - step) / WOOD), Math.floor((z0 - step) / WOOD)];
+  const trees = Array.from({ length: wn * wn }, (_, k) => {
+    const [x, z] = [(w0x + Math.floor(k / wn)) * WOOD, (w0z + (k % wn)) * WOOD];
+    return [f.woods(x, z), f.stand(x, z)];
+  });
+  const s: Sample = newSample();
   const near: Near = { d: 0, h: 0 };
   for (let i = 0; i < n; i++) {
     const x = x0 + (i - 1) * step;
@@ -158,15 +215,26 @@ export function sampleGrid(f: Fields, area: Area | null, cx: number, cz: number,
       const far = area ? farAt(x, z, at) : FAR;
       const road = area ? area.index.near(x, z, near) : NO_ROAD;
       const k = i * n + j;
-      heights[k] = shape(s, road, far, pads, x, z);
+      heights[k] = shape(s, road, far, pads, x, z, wide);
+      under[k] = +(road.d < ROAD_HALF + 3 && heights[k] < road.h - 1);
+      bank[k] = s.bank;
+      strand[k] = Math.min(1, Math.max(0, 0.5 - s.bank / (s.soft ? 36 : 18)));
+      ice[k] = s.ice;
+      silt[k] = s.silt;
+      jungle[k] = s.jungle;
       roadDist[k] = Math.min(road.d, far);
       cont[k] = s.c;
       alpine[k] = s.alpine;
       arid[k] = s.arid;
       town[k] = city ? urban(city, x, z) : 0;
+      const [u, v] = [x / WOOD - w0x, z / WOOD - w0z];
+      const [a, b] = [Math.floor(u), Math.floor(v)];
+      const t = a * wn + b;
+      const mix = (i: number) => (trees[t][i] * (1 - u + a) + trees[t + wn][i] * (u - a)) * (1 - v + b) + (trees[t + 1][i] * (1 - u + a) + trees[t + wn + 1][i] * (u - a)) * (v - b);
+      wood[k] = Math.max(woodland(mix(0), mix(1), s.c, s.alpine, s.arid, heights[k]), jungle[k] * (town[k] > 0.1 ? 0 : 1));
     }
   }
-  return { heights, roadDist, cont, alpine, arid, town };
+  return { heights, roadDist, under, cont, alpine, arid, town, wood, bank, strand, ice, silt, jungle };
 }
 
 /** Chunk (cx, cz) at full detail; nothing grows where `built` stands. */
@@ -352,7 +420,9 @@ function faces(ox: number, oz: number) {
 function barriers(f: Fields, roads: Road[], junctions: Junction[], pois: Poi[], owns: (x: number, z: number) => boolean, ox: number, oz: number) {
   const wall = faces(ox, oz);
   const rail = faces(ox, oz);
+  const decks = { vertices: [] as number[], index: [] as number[] };
   for (const r of roads) {
+    const over = bridges(f, r, owns, wall, decks, ox, oz);
     // n points inland on the coast road, so its sea side is -1.
     for (const side of r.coast ? [-1] : [-1, 1]) {
       const kept: (boolean | undefined)[] = [];
@@ -362,6 +432,7 @@ function barriers(f: Fields, roads: Road[], junctions: Junction[], pois: Poi[], 
         const [x, z] = [r.x[k], r.z[k]];
         const out = (r.half + 12) * side;
         return (kept[k] =
+          !over?.[k] &&
           r.h[k] - f.smooth(x + r.nx[k] * out, z + r.nz[k] * out) >= (r.coast ? 2 : 3) &&
           !junctions.some((j) => Math.hypot(j.x - x, j.z - z) < j.half + 12) &&
           !pois.some((p) => p.kind !== 'hoarding' && Math.hypot(p.x - x, p.z - z) < 50));
@@ -427,7 +498,98 @@ function barriers(f: Fields, roads: Road[], junctions: Junction[], pois: Poi[], 
       }
     }
   }
-  return { wall: wall.mesh(), rail: rail.mesh() };
+  return { wall: wall.mesh(), rail: rail.mesh(), decks: { vertices: Float32Array.from(decks.vertices), index: Uint32Array.from(decks.index) } };
+}
+
+const ARCH = 17; // m an arch of a bridge spans, about
+const CROWN = 1; // m of stone over the top of an arch
+const SIDE = 0.55; // m from the asphalt to a bridge's outer face
+const PIER = 1.7; // m thick
+const flowAt = newFlow();
+
+/**
+ * Stone bridges where road r stands clear of a river's bed: a row of arches on piers, with a parapet either side. Adds the
+ * faces this chunk `owns` to `wall`, and the road's surface to `decks`. Which of r's points are on a bridge; null: none.
+ */
+function bridges(f: Fields, r: Road, owns: (x: number, z: number) => boolean, wall: ReturnType<typeof faces>, decks: { vertices: number[]; index: number[] }, ox: number, oz: number): boolean[] | null {
+  if (r.city || r.track) return null;
+  const n = r.x.length;
+  const bed = r.x.map((x, k) => {
+    f.rivers.at(x, r.z[k], flowAt);
+    return flowAt.soft || flowAt.bank >= NEAR ? Infinity : bedAt(flowAt, flowAt.bank);
+  });
+  if (!bed.some((b, k) => b < r.h[k] - 0.3)) return null;
+  const over = bed.map((b, k) => b < r.h[k] - 0.3);
+  for (let a = 0; a < n; a++) {
+    if (!over[a]) continue;
+    let b = a;
+    while (b + 1 < n && over[b + 1]) b++;
+    const [from, to] = [Math.max(0, a - 1), Math.min(n - 1, b + 1)];
+    const along = [0];
+    for (let k = from + 1; k <= to; k++) along.push(along[along.length - 1] + Math.hypot(r.x[k] - r.x[k - 1], r.z[k] - r.z[k - 1]));
+    const total = along[along.length - 1];
+    const arches = Math.max(1, Math.round(total / ARCH));
+    const span = total / arches;
+    /** Point `t` (0–1) of the way from r's point k to the next, d m across, at height y over (or, `up`, at) the road's. */
+    const at = (k: number, t: number, d: number, y: number, up = false) => {
+      const j = Math.min(n - 1, k + 1);
+      const mix = (v: number[]) => v[k] + (v[j] - v[k]) * t;
+      return [mix(r.x) + mix(r.nx) * d, up ? y : mix(r.h) + LIFT + y, mix(r.z) + mix(r.nz) * d];
+    };
+    const low = Math.min(...bed.slice(from, to + 1).filter(Number.isFinite));
+    for (let k = from; k < to; k++) {
+      const [s0, s1] = [along[k - from], along[k + 1 - from]];
+      const mine = owns((r.x[k] + r.x[k + 1]) / 2, (r.z[k] + r.z[k + 1]) / 2);
+      if (!mine) continue;
+      const out = r.half + SIDE;
+      const v = decks.vertices.length / 3;
+      for (const [t, d] of [[0, -out], [0, out], [1, -out], [1, out]]) {
+        const p = at(k, t, d, -LIFT);
+        decks.vertices.push(p[0] - ox, p[1], p[2] - oz);
+      }
+      decks.index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      // The arch's underside, m below the road, at s m along the bridge.
+      const roof = (s: number) => {
+        const u = (((s / span) % 1) + 1) % 1;
+        const h = r.h[k] + ((r.h[k + 1] - r.h[k]) * (s - s0)) / (s1 - s0);
+        const rise = Math.min(span / 2 - PIER / 2, Math.max(0.6, h - CROWN - low - 2.2));
+        const w = Math.min(1, Math.abs(2 * u - 1) / (1 - PIER / span)); // flat on the piers
+        return CROWN + rise * (1 - Math.sqrt(Math.max(0, 1 - w * w)));
+      };
+      const parts = 5;
+      for (let q = 0; q < parts; q++) {
+        const [t0, t1] = [q / parts, (q + 1) / parts];
+        const [a0, a1] = [s0 + (s1 - s0) * t0, s0 + (s1 - s0) * t1];
+        const [y0, y1] = [roof(a0), roof(a1)];
+        for (const side of [-1, 1]) {
+          wall.quad([at(k, t0, out * side, -y0), at(k, t1, out * side, -y1), at(k, t1, out * side, WALL_HIGH), at(k, t0, out * side, WALL_HIGH)], [a0, a1, a1, a0], [-y0, -y1, WALL_HIGH, WALL_HIGH]);
+        }
+        wall.quad([at(k, t0, -out, -y0), at(k, t0, out, -y0), at(k, t1, out, -y1), at(k, t1, -out, -y1)], [0, 2 * out, 2 * out, 0], [a0, a0, a1, a1]);
+      }
+      const inner = r.half + 0.1;
+      for (const side of [-1, 1]) {
+        wall.quad([at(k, 0, inner * side, -0.1), at(k, 1, inner * side, -0.1), at(k, 1, inner * side, WALL_HIGH), at(k, 0, inner * side, WALL_HIGH)], [s0, s1, s1, s0], [0, 0, 1, 1]);
+        wall.quad([at(k, 0, inner * side, WALL_HIGH), at(k, 1, inner * side, WALL_HIGH), at(k, 1, out * side, WALL_HIGH), at(k, 0, out * side, WALL_HIGH)], [s0, s1, s1, s0], [1, 1, 1.45, 1.45]);
+        const mid = at(k, 0.5, (inner + 0.3) * side, 0);
+        wall.boxes.push(mid[0] - ox, mid[1] + WALL_HIGH / 2, mid[2] - oz, Math.atan2(r.x[k + 1] - r.x[k], r.z[k + 1] - r.z[k]), (s1 - s0) / 2, WALL_HIGH / 2);
+      }
+      // Piers, where one arch meets the next, down into the bed.
+      for (let p = Math.ceil(s0 / span); p * span < s1 && p < arches; p++) {
+        if (p === 0) continue;
+        const t = (p * span - s0) / (s1 - s0);
+        const half = PIER / 2 / (s1 - s0);
+        const top = -roof(p * span) + 0.05;
+        const foot = low - 1.5;
+        const corner = (e: number, d: number, y: number, up = false) => at(k, t + e * half, d * (out + 0.02), y, up);
+        for (const [e0, d0, e1, d1] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) {
+          const wide = e0 === e1 ? 2 * out : PIER;
+          wall.quad([corner(e0, d0, foot, true), corner(e1, d1, foot, true), corner(e1, d1, top), corner(e0, d0, top)], [0, wide, wide, 0], [foot, foot, r.h[k] + top, r.h[k] + top]);
+        }
+      }
+    }
+    a = b;
+  }
+  return over;
 }
 
 function slice(r: Road, a: number, b: number): Road {
@@ -449,6 +611,7 @@ function roadMesh(
   const pos: number[] = [];
   const uv: number[] = [];
   const mark: number[] = [];
+  const half: number[] = [];
   const idx: number[] = [];
   const fade = (x: number, z: number) => {
     let d = Infinity;
@@ -469,6 +632,7 @@ function roadMesh(
         pos.push(r.x[k] + r.nx[k] * r.half * side - ox, r.h[k] + LIFT, r.z[k] + r.nz[k] * r.half * side - oz);
         uv.push(along[n - 1] > 0 ? (along[k] / along[n - 1]) * periods : 0, side * r.half);
         mark.push(r.track ? m + 2 : m); // 2 and up: painted as a race track (edge lines only)
+        half.push(r.track || r.city || r.deck ? 0 : r.half);
       }
       if (k === 0) continue;
       const a = first + (k - 1) * 2;
@@ -482,6 +646,7 @@ function roadMesh(
     pos.push(j.x - ox, j.h + LIFT + 0.015, j.z - oz);
     uv.push(0, 0);
     mark.push(0);
+    half.push(0);
     for (let s = 0; s < 24; s++) {
       const a = (s / 24) * Math.PI * 2;
       const x = j.x + Math.cos(a) * disc(j);
@@ -489,10 +654,11 @@ function roadMesh(
       pos.push(x - ox, roadH(x, z, j.h) + LIFT + 0.015, z - oz);
       uv.push(0, 0);
       mark.push(0);
+      half.push(0);
       idx.push(c, c + 1 + ((s + 1) % 24), c + 1 + s);
     }
   }
-  return { position: Float32Array.from(pos), uv: Float32Array.from(uv), mark: Float32Array.from(mark), index: Uint32Array.from(idx) };
+  return { position: Float32Array.from(pos), uv: Float32Array.from(uv), mark: Float32Array.from(mark), half: Float32Array.from(half), index: Uint32Array.from(idx) };
 }
 
 /**
@@ -508,7 +674,7 @@ export function trees(f: Fields, cx: number, cz: number, grid: Grid, res: number
  * sea it is Mediterranean: thick scrub, olives, cypresses and the odd pine. `res`: the grid's cells a side; `only`
  * trees: for a distant tile.
  */
-function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, alpine, arid, town }: Grid, pois: Poi[], built: Footprint[], res = RES, only = false) {
+function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, alpine, arid, town, bank: shore, ice, jungle }: Grid, pois: Poi[], built: Footprint[], res = RES, only = false) {
   const step = CHUNK / res;
   const n = res + 3;
   const town0 = f.cityAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, 900 + CHUNK); // the city this chunk is in or near
@@ -517,7 +683,7 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
   const out: number[] = [];
   const x0 = cx * CHUNK;
   const z0 = cz * CHUNK;
-  const at = { h: 0, c: 0, road: 0, slope: 0, a: 0, d: 0, t: 0 };
+  const at = { h: 0, c: 0, road: 0, slope: 0, a: 0, d: 0, t: 0, j: 0, shore: 0 };
   // Footprints bucketed on a 16 m grid, each in every cell it reaches, so a spot checks only those in its own cell.
   const cells = new Map<number, Footprint[]>();
   for (const h of built) {
@@ -548,6 +714,8 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
     at.a = alpine[k];
     at.d = arid[k];
     at.t = town[k];
+    at.j = jungle[k];
+    at.shore = shore[k];
     // Clear of cafés' and stations' pads, of hoardings out to the road (so nothing hides a board) and of buildings. In a
     // city only where it is open land: its outskirts thin out into trees and fields, its middle grows nothing; and never
     // down by its river.
@@ -556,6 +724,8 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
     const onTrack = !!track0 && Math.hypot(x - track0.x, z - track0.z) < track0.ring + 10;
     return (
       at.h >= 2.5 &&
+      shore[k] > 3 &&
+      ice[k] === 0 &&
       (!onTrack || at.road > 60) &&
       at.c >= 0.03 &&
       (!inCity || (at.h > c.level - 0.5 && hash(f.seed, Math.round(x * 4), Math.round(z * 4), 7) / 4294967296 > (town[k] / 0.5) * (1 - green))) &&
@@ -563,9 +733,9 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
       !blocked(x, z)
     );
   };
-  // Sunk a little into slopes, so nothing stands on the downhill air.
+  // Sunk a little into slopes, the wide low ones more, so nothing stands on the downhill air.
   const push = (x: number, z: number, scale: number, yaw: number, kind: number) =>
-    out.push(x - (x0 + CHUNK / 2), at.h - 0.15 - Math.min(at.slope, 1.5) * 0.4 * scale, z - (z0 + CHUNK / 2), scale, yaw, kind);
+    out.push(x - (x0 + CHUNK / 2), at.h - 0.15 - Math.min(at.slope, 1.5) * (kind === BUSH ? 0.6 : 0.4) * scale, z - (z0 + CHUNK / 2), scale, yaw, kind);
 
   for (let i = Math.floor(x0 / PLANT_CELL); i <= Math.floor((x0 + CHUNK) / PLANT_CELL); i++) {
     for (let j = Math.floor(z0 / PLANT_CELL); j <= Math.floor((z0 + CHUNK) / PLANT_CELL); j++) {
@@ -581,7 +751,7 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
       if (at.road < ROAD_HALF + 2.5) continue;
       const { h, c, slope, a, d } = at;
       const nearRoad = at.road < FLAT + 4; // only scrub this close, up to the shoulder; trees and rocks stand back
-      const woods = smoothstep(0.45, 0.75, f.woods(x, z)) * smoothstep(0.08, 0.16, c);
+      const wood = woodland(f.woods(x, z), f.stand(x, z), c, a, d, h);
       const coastal = 1 - smoothstep(0.1, 0.2, c);
       // Mountains: conifer forest up to the tree line and rock; desert: a dry bush or a rock here and there. Round a city
       // the trees are broadleaf, not the upland pines; across its river, an open floodplain of grass and scrub.
@@ -589,21 +759,33 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
       const city = !!town && Math.hypot(x - town.x, z - town.z) < town.ring + 900;
       const floodplain = !!town && Math.hypot(x - town.x, z - town.z) < town.ring && riverAt(town, x, z, bank).across < town.half;
       const leafy = green > 0 && Math.hypot(x - town!.x, z - town!.z) < town!.ring ? (0.08 + 0.22 * Math.min(1, at.t / 0.3)) * green : 0; // street trees where it is built up, fewer in its open land
-      const tree = floodplain ? 0 : (leafy + 0.015 + 0.4 * woods + 0.05 * coastal + 0.25 * a * (1 - smoothstep(380, 460, h))) * (1 - smoothstep(0.1, 0.4, d));
-      const bush = (0.05 + 0.22 * coastal) * (1 - 0.5 * d);
+      const tree = floodplain ? 0 : (leafy + 0.012 + wood + 0.05 * coastal) * (1 - smoothstep(0.1, 0.4, d)) * (1 - smoothstep(0.5, 0.75, slope)) * (0.12 + 0.88 * smoothstep(8, 55, at.shore)); // rivers and lakes lie open
+      const bush = (0.05 + 0.22 * coastal + 0.1 * wood) * (1 - 0.5 * d);
+      const rocks = 0.012 + 0.02 * d + a * (0.02 + 0.1 * smoothstep(0.35, 0.7, slope) + 0.05 * smoothstep(330, 450, h)); // more under crags and above the trees
       const roll = r(3);
       const pick = r(4);
       let kind = -1;
+      const lush = !floodplain && !(city && at.t > 0.05) && r(11) < at.j * (1 - smoothstep(0.8, 1.2, slope));
+      let size = 0; // 0: as its kind is
+      if (lush) {
+        // Rainforest, in storeys: giants standing well apart, smaller ones closing the roof between them, then palms, tree
+        // ferns and bananas in the shade.
+        kind = roll < 0.42 ? KAPOK : roll < 0.53 ? PALM : roll < 0.7 ? TREEFERN : roll < 0.92 ? BANANA : roll < 0.97 ? BUSH : ROCK;
+        if (kind === KAPOK) size = roll < 0.12 ? 0.85 + 0.5 * pick : 0.4 + 0.3 * pick;
+        else size = 0.8 + 0.65 * r(5);
+      }
       // Steep ground: bare rock, but maquis clings to the sea cliffs.
-      if (slope > 0.7) kind = roll < 0.06 ? ROCK : roll < 0.06 + 0.28 * coastal * (1 - smoothstep(0.9, 1.6, slope)) ? BUSH : -1;
+      else if (slope > 0.7) kind = roll < 0.06 + 0.1 * a ? ROCK : roll < 0.06 + 0.28 * coastal * (1 - smoothstep(0.9, 1.6, slope)) ? BUSH : -1;
       else if (roll < tree && coastal > 0.5) kind = pick < 0.3 ? CYPRESS : pick < 0.85 ? OLIVE : PINE;
-      else if (roll < tree) kind = a > 0.4 || (h > 55 && !city) || pick < (city ? 0.08 : 0.35) ? PINE : TREE;
+      else if (roll < tree) kind = a > 0.4 || (h > 55 && !city && f.stand(x + 700, z) > pick) || pick < (city ? 0.08 : 0.2) ? PINE : TREE;
       else if (roll < tree + bush) kind = BUSH;
-      else if (roll < tree + bush + 0.012 + 0.03 * a + 0.02 * d) kind = ROCK;
-      else if (roll < tree + bush + 0.032 + 0.03 * a + 0.05 * d && d > 0.5) kind = CACTUS;
-      if (kind < 0 || (nearRoad && kind !== BUSH && kind !== CACTUS)) continue;
-      if (only && kind !== TREE && kind !== PINE && kind !== CYPRESS && kind !== OLIVE) continue;
-      push(x, z, 0.75 + r(5) * 0.6, r(6) * Math.PI * 2, kind);
+      else if (roll < tree + bush + rocks) kind = ROCK;
+      else if (roll < tree + bush + rocks + 0.02 + 0.03 * d && d > 0.5) kind = CACTUS;
+      if (kind < 0 || (lush ? at.road < ROAD_HALF + (kind === KAPOK ? 5 : 3.5) : nearRoad && kind !== BUSH && kind !== CACTUS)) continue; // the rainforest crowds its roads
+      if (only && kind !== TREE && kind !== PINE && kind !== CYPRESS && kind !== OLIVE && kind !== KAPOK && kind !== PALM) continue;
+      // Forest trees stand 8 to 15 m tall; among a city's houses they are kept smaller.
+      const tall = city ? 1 : kind === PINE ? 1.45 : kind === TREE ? 1.3 : 1;
+      push(x, z, size || (0.75 + r(5) * 0.6) * tall, r(6) * Math.PI * 2, kind);
     }
   }
   if (only) return Float32Array.from(out);
@@ -623,6 +805,11 @@ function plants(f: Fields, cx: number, cz: number, { heights, roadDist, cont, al
         continue;
       }
       const roll = r(3);
+      if (r(9) < at.j) {
+        if (roll < 0.1) push(x, z, 0.5 + r(5) * 0.5, r(6) * Math.PI * 2, BANANA);
+        else if (roll < 0.13) push(x, z, 0.6 + r(5) * 0.6, r(6) * Math.PI * 2, BUSH);
+        continue;
+      }
       if (roll > 0.72 * (1 - 0.7 * at.d)) continue; // sparse in the desert
       // Flowers: lavender by the sea and in alpine meadows, broom elsewhere; the desert has only dry grass.
       const kind = roll < 0.55 || at.d > 0.5 ? GRASS : (at.c < 0.15 || at.a > 0.5) && r(4) < 0.5 ? LAVENDER : BROOM;

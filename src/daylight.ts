@@ -2,9 +2,11 @@
 // and the `night` value glowing materials read.
 import * as THREE from 'three/webgpu';
 import {
+  Fn,
   cameraPosition,
   color,
   densityFogFactor,
+  emissive,
   float,
   luminance,
   max,
@@ -24,7 +26,8 @@ import {
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { cloudCoarse, cloudWhole, noiseSharp } from './noise.ts';
-import { cover, mist, wet } from './weather.ts';
+import { mirrorable } from './mirror.ts';
+import { cover, damp, mist, wet } from './weather.ts';
 import { mulberry32 } from './world/hash.ts';
 
 /** 0 by day, 1 at night. Windows, posters and headlights glow with it. */
@@ -34,6 +37,9 @@ export const smog = uniform(0);
 /** That smog's colour by day and at night (each city has its own). */
 export const smogDay = uniform(new THREE.Color(0x8a7a9a));
 export const smogNight = uniform(new THREE.Color(0x3a2c55));
+
+/** The sky's light, for the envNode of what mirrors more than the sky (mirror.ts); made with the daylight. */
+export let skyLight: THREE.Node;
 
 const NOON = new THREE.Color(0xfff4e6);
 const WARM = new THREE.Color(0xffa860);
@@ -78,6 +84,7 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(envScene, 0, 0.1, 5000); // later bakes go into the same target (see update)
   scene.environment = env.texture;
+  skyLight = pmremTexture(env.texture);
 
   const sunDir = new THREE.Vector3();
   const moonDir = new THREE.Vector3();
@@ -154,7 +161,16 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
     const tint = mix(mix(sky, mix(color(DOME), color(0x6a5f96), twilight), night.mul(0.95)), mix(smogDay, smogNight, night), smog.mul(0.55));
     const fogged = max(densityFogFactor(haze.add(smog.mul(0.0008))), rangeFogFactor(opts.fogFar * 0.8, opts.fogFar));
     const clear = positionView.length().mul(-AIR).exp().mul(fogged.oneMinus());
-    scene.fogNode = vec4(mix(tint, output.rgb, clear), output.a);
+    // How much of a solid thing's light is its own goes over 1 in its alpha, for the bloom to find lamps by (main.ts).
+    const alpha = Fn((_: unknown, builder: THREE.NodeBuilder) => {
+      const m = builder.material as THREE.MeshStandardNodeMaterial;
+      if (m.transparent) return output.a;
+      if (!m.emissiveNode && !m.userData.glows) return float(1);
+      const own = m.emissiveNode ? emissive : output.rgb;
+      const e = max(own.r, max(own.g, own.b)).mul(clear);
+      return e.div(e.add(0.35)).add(1);
+    })();
+    scene.fogNode = vec4(mix(tint, output.rgb, clear), alpha);
   }
 
   const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b4b36, 0.25);
@@ -165,7 +181,7 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
   light.shadow.radius = 3; // texels: the PCF's five taps spread wider, a soft edge for no more reads
   Object.assign(light.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
   light.shadow.camera.updateProjectionMatrix();
-  scene.add(sky, dome, stars, clouds, hemi, light, light.target);
+  scene.add(...[sky, dome, stars, clouds, hemi, light].map(mirrorable), light.target);
 
   let baked = -10; // sun height at the last environment bake
   let pace = 1;
@@ -205,7 +221,7 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
       // Clouds take the sunlight by day and a pink afterglow in twilight.
       sunTint.value.copy(light.color).multiplyScalar(day * 1.6 + 0.04).add(WARM.clone().multiplyScalar(twilight.value * 0.5));
       hemi.intensity = 0.25 * day + 0.12 * night.value + 0.25 * twilight.value + 0.3 * day * cover.value; // blue hour, and grey days, are lit by the sky
-      haze.value = 0.00045 * low * day + 0.0012 * mist.value + 0.0004 * wet.value;
+      haze.value = 0.00045 * low * day + 0.0012 * mist.value + 0.0004 * wet.value + 0.0007 * damp.value;
       scene.environmentIntensity = 0.25 * day + 0.08;
       // A high sun makes the sky far brighter, so exposure comes down as it climbs.
       renderer.toneMappingExposure = exposure.value = 0.9 - 0.4 * ss(sunDir.y, 0.15, 0.85) + night.value * 0.5;

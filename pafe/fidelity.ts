@@ -1,5 +1,5 @@
 import type * as THREE from 'three/webgpu';
-import { type Calibration, type Knob, type Spec, TUNING, calibrate, createState, percentile, settled, step, summarize } from './core.ts';
+import { type Calibration, type Knob, type Spec, TUNING, calibrate, createState, percentile, rested, settled, step, summarize } from './core.ts';
 import { gpuTimer } from './three.ts';
 
 /**
@@ -50,8 +50,12 @@ export interface Entry {
   gpu95: number | null;
   cpu: number;
   cpu95: number;
-  /** Share of the second the GPU was busy (what heats the chip): GPU ms a frame × frames. */
+  /** Share of the second the GPU was busy (what heats the chip): GPU ms a frame × frames, drawn and echoed. */
   busy: number | null;
+  /** Of the frames, those made from the one before (echo.ts), and their mean GPU and CPU ms. */
+  echoes: number;
+  echoGpu: number | null;
+  echoCpu: number | null;
   /** The knobs' values (under ?pafe=off, the render scale the old governor chose), and the frame rate. */
   values: number[];
   rate: number;
@@ -132,8 +136,13 @@ export function createFidelity(o: {
   const every = (r: number) => Math.max(1, Math.ceil(9.5 / refresh)) * refresh * (r === 1 ? 1 : 2);
 
   const intervals: number[] = [];
+  // Of the frames drawn in full, which every judgement is about, and of the echoes (echo.ts), which only count toward
+  // how busy the chip is.
   const cpu: number[] = [];
   const gpu: number[] = [];
+  const echoCpu: number[] = [];
+  const echoGpu: number[] = [];
+  let timedEcho = false; // what the last GPU read was of
   let windowMs = 0;
   let idleSeen = false;
   const timeGpu = gpuTimer(o.renderer);
@@ -189,7 +198,7 @@ export function createFidelity(o: {
     const w = summarize(windowMs / 1000, intervals, cpu, gpu, budget, pressure);
     let actions: string[] = [];
     if (o.mode === 'on' && measured && !idleSeen) {
-      actions = step(spec, state, w, tuning);
+      actions = step(spec, state, w, { ...tuning, headroom: rested(tuning.headroom, intervals.length, cpu.length) });
       if (actions.length) {
         state.levels.forEach((l, i) => apply[i](KNOBS[i].values[l]));
         last = actions.join(', ');
@@ -203,6 +212,7 @@ export function createFidelity(o: {
       remember();
     }
     const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const mean0 = (xs: number[]) => (xs.length ? mean(xs) : 0);
     const values = state.levels.map((l, i) => KNOBS[i].values[l]);
     if (o.mode === 'off') values[0] = Math.round(legacyScale * 100) / 100;
     log.push({
@@ -214,9 +224,12 @@ export function createFidelity(o: {
       late: intervals.filter((ms) => ms > 1.4 * (o.fps === 'max' ? refresh : every(idleSeen ? 0 : state.rate))).length,
       gpu: gpu.length ? mean(gpu) : null,
       gpu95: w.load.gpu,
-      cpu: mean(cpu),
+      cpu: mean0(cpu),
       cpu95: w.load.cpu!,
-      busy: gpu.length ? (mean(gpu) * intervals.length) / windowMs : null,
+      busy: gpu.length ? (mean(gpu) * cpu.length + mean0(echoGpu) * echoCpu.length) / windowMs : null,
+      echoes: echoCpu.length,
+      echoGpu: echoGpu.length ? mean(echoGpu) : null,
+      echoCpu: echoCpu.length ? mean(echoCpu) : null,
       values,
       rate: rates[state.rate],
       speed: Math.round(state.speed.gpu * 1000) / 1000,
@@ -226,7 +239,7 @@ export function createFidelity(o: {
     });
     if (log.length > 3600) log.shift();
     if (o.mode !== 'on' || !measured || idleSeen) state.t += windowMs / 1000; // `step` keeps the clock otherwise
-    intervals.length = cpu.length = gpu.length = 0;
+    intervals.length = cpu.length = gpu.length = echoCpu.length = echoGpu.length = 0;
     windowMs = 0;
     idleSeen = false;
   }
@@ -250,13 +263,21 @@ export function createFidelity(o: {
       shown = time;
       return true;
     },
-    /** After a drawn frame: its interval and CPU ms (the GPU's arrive later, from the timestamp queries). */
-    frame(ms: number, cpuMs: number, idle: boolean) {
+    /** After a frame: its interval and CPU ms (the GPU's arrive later, from the timestamp queries); `echo`: it was made
+     * from the one before, not drawn. */
+    frame(ms: number, cpuMs: number, idle: boolean, echo = false) {
       intervals.push(ms);
-      cpu.push(cpuMs);
+      (echo ? echoCpu : cpu).push(cpuMs);
       windowMs += ms;
       idleSeen ||= idle || ms > 500; // over half a second: the loop was paused (a hidden tab, a capture), not slow
-      void timeGpu().then((g) => g !== null && gpu.push(g));
+      // A read spans a frame or two, so where every other frame is an echo it would only ever see one sort: take turns.
+      if (echo !== timedEcho || (echo ? cpu : echoCpu).length === 0) {
+        void timeGpu().then((g) => {
+          if (g === null) return;
+          timedEcho = echo;
+          (echo ? echoGpu : gpu).push(g);
+        });
+      }
       if (o.mode === 'off') legacy(ms);
       if (windowMs >= 1000) judge();
     },
@@ -273,6 +294,7 @@ export function createFidelity(o: {
       const f = (x: number | null) => (x === null ? '–' : x.toFixed(1));
       return (
         `gpu ${f(e.gpu)} ms (p95 ${f(e.gpu95)}, busy ${e.busy === null ? '–' : Math.round(e.busy * 100)}%)  cpu ${f(e.cpu)} (p95 ${f(e.cpu95)})  frames p95 ${f(e.f95)} p99 ${f(e.f99)}\n` +
+        (e.echoes ? `${e.echoes} of ${e.frames} echoed: gpu ${f(e.echoGpu)}  cpu ${f(e.echoCpu)}\n` : '') +
         `${KNOBS.map((k, i) => `${k.id} ${e.values[i]}`).join('  ')}  ${e.rate} fps  pafe ${o.mode}${e.pressure ? '  pressure' : ''}${last ? `  · ${last}` : ''}`
       );
     },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Spec, type State, type Window, TUNING, calibrate, createState, percentile, settled, step, summarize } from './core.ts';
+import { type Spec, type State, type Window, rested, TUNING, calibrate, createState, percentile, settled, step, summarize } from './core.ts';
 
 // A game like puzzlecafe on its reference device: render scale (GPU work ∝ r²), shadow map size (GPU, a little CPU),
 // draw distance (CPU draw calls and GPU triangles).
@@ -191,4 +191,11 @@ test('calibration: the first visit counts in full, later ones by a shrinking ste
   c = calibrate(c, at([10]));
   assert.ok(Math.abs(c.levels[0] - (before + (10 - before) * 0.15)) < 1e-9, 'never steps by less than the floor');
   assert.deepEqual(settled([[1, 4], [3, 4], [2, 9]]), [2, 4]);
+});
+
+test('frames between echoes may take more of their time, but never so much that they come late', () => {
+  assert.equal(rested(0.7, 60, 60), 0.7); // no echoes: the headroom as set
+  assert.equal(rested(0.7, 60, 30), 0.85); // every other one: twice as much would be as cool, but not on time
+  assert.ok(Math.abs(rested(0.7, 60, 54) - 0.7 / 0.9) < 1e-9); // a few: as busy overall as with none
+  assert.equal(rested(0.9, 60, 30), 0.9); // ?headroom= set higher stands
 });

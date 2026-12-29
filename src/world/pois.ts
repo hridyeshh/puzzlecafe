@@ -69,6 +69,7 @@ export function placePois(
     // Would stand on another road: its own road must be the nearest, and the back half of its pad 4 m clear of any
     // asphalt (the front half reaches to its own road). Under 32 m, so the bucketed query is exact (a full scan made
     // big maps slow).
+    if (f.water(x, z) < Math.max(PAD[kind], 8) + 14) return; // nor in a river
     if (index.near(x, z, near).d < SETBACK[kind] - 1.5) return;
     for (const a of [-1, -0.5, 0, 0.5, 1]) {
       const [c, s] = [Math.cos((a * Math.PI) / 2), Math.sin((a * Math.PI) / 2)];

@@ -11,8 +11,8 @@ It runs puzzlecafe's driving game today and is proven there against fixed settin
 replaced ([the proof](#the-proof)). It is built to become its own library: the engine is pure TypeScript with no DOM,
 no renderer and no clock, and everything puzzlecafe-specific lives in one file.
 
-**Engine:** [`core.ts`](core.ts) · **three.js adapter:** [`three.ts`](three.ts) · **In the game:**
-[`fidelity.ts`](fidelity.ts) · **Benchmark:** [`scripts/`](scripts) and [`bench/`](bench)
+**Engine:** [`core.ts`](core.ts) · **three.js adapter:** [`three.ts`](three.ts) · **Echo:** [`echo.ts`](echo.ts) · **In
+the game:** [`fidelity.ts`](fidelity.ts) · **Benchmark:** [`scripts/`](scripts) and [`bench/`](bench)
 
 ## Table of Contents
 
@@ -28,6 +28,7 @@ no renderer and no clock, and everything puzzlecafe-specific lives in one file.
   - [The loop](#the-loop)
   - [The knobs](#the-knobs)
   - [Why the render scale is the whole chain's](#why-the-render-scale-is-the-whole-chains)
+- [The echo: half the frames, made from the other half](#the-echo-half-the-frames-made-from-the-other-half)
 - [Repository map](#repository-map)
 - [Using it](#using-it)
   - [In puzzlecafe](#in-puzzlecafe)
@@ -194,19 +195,65 @@ sharp, which runs in the output pass at full resolution too. At 0.9 that sharpen
 pass saved. Scaling the whole chain (the renderer's pixel ratio; the browser upscales the canvas) shrinks everything:
 at about 4.4 ms saved it loses 0.030 SSIM, the scene pass 0.051.
 
+## The echo: half the frames, made from the other half
+
+The knobs above make a frame cheaper by drawing it worse. The echo ([`echo.ts`](echo.ts), 2026-12-29) makes every other
+frame without drawing it at all. Between two refreshes nearly everything on screen is a still world seen by a camera
+that moved, and the game knows exactly how it moved. So the last finished picture is kept with its depth, and each pixel
+of the next frame looks up where that bit of the world was in it: one full-screen pass in place of the shadow map, the
+mirror, the scene, the bloom and every draw call that goes with them. The car, and its shadow, move by the car's own
+motion.
+
+It is not frame interpolation: nothing waits for a later frame, so it adds no delay. The picture is moved to where the
+camera is *now*, and answers the wheel as a drawn frame does.
+
+Measured by [`scripts/echo.mjs`](scripts/echo.mjs) on the reference device (Medium at 2880×1620, every knob held,
+autodrive at about 100 km/h; raw numbers in [`bench/echo.json`](bench/echo.json)):
+
+| | coast, golden hour | rainforest, morning | city, night |
+|---|---|---|---|
+| a drawn frame, GPU / CPU ms | 11.9 / 4.5 | 10.9 / 4.1 | 12.5 / 4.8 |
+| an echoed one | 1.2 / 0.8 | 1.1 / 2.2 | 1.0 / 0.7 |
+| GPU busy while driving, echo off → on | 69% → **39%** | 65% → **37%** | 83% → **41%** |
+| CPU busy (main thread) | 30% → 23% | 32% → 26% | 44% → 23% |
+| frames on time | 99.8% → 99.8% | 100% → 100% | 98.6% → 100% |
+| SSIM of an echoed frame against the same one drawn | 0.91 | 0.84 | 0.96 |
+| the same for showing the last frame twice | 0.63 | 0.41 | 0.90 |
+
+Against the game before its new look (the version before 2026-12-29, same drive), the GPU is busy 59% → 39% of the time
+on the coast and 53% → 41% in the city: more to draw, and less work.
+
+The engine counts the rest. Its aim of 70% is about heat, and between echoes the GPU idles, so a drawn frame may take up to
+85% of its time before anything is shed (`rested` in [`core.ts`](core.ts)); more would show it late. Without this it shed
+to 0.7 resolution on the coast with the GPU 34% busy; with it, it holds full resolution there at 39%.
+
+What it does not do:
+
+- **Draw what moves by itself.** Rain, water, leaves and far cars stand still for one frame in two (a 60th of a second).
+  Frames that matter more are drawn in full: a chase with police near by, a drone close to, a cut, a fast spin, the
+  first after the world shifts under the car.
+- **Get everything right at the edges.** What the car or a trunk hid a moment ago is filled from beside it. The road's
+  own marks inside the shadow of the car's box move with the car.
+- **WebGL.** It needs WebGPU (it reads the scene's multisampled depth). WebGL 2 draws every frame, as before.
+- **Prove itself in watts.** Busy share is not watts (see above). That measurement needs `sudo`.
+
+`?echo=off` turns it off.
+
 ## Repository map
 
 ```
 pafe/
 ├── README.md
 ├── core.ts          the engine: pure (no DOM, renderer, clock or randomness), so the same windows give the same levels
-├── core.test.ts     12 tests against a simulated device (node --test)
+├── core.test.ts     13 tests against a simulated device (node --test)
 ├── three.ts         three.js adapter: the GPU timer (union of pass timestamps) and RCAS (for a future upscaler)
+├── echo.ts          every other frame made from the last one (three.js, WebGPU)
 ├── fidelity.ts      puzzlecafe's side: the knobs and how each applies, telemetry, pacing, calibration, URL flags
 ├── scripts/
 │   ├── lib.mjs      headless Chrome on the real GPU, frozen frames, SSIM (Node and playwright-core only)
 │   ├── profile.mjs  what each knob level costs and does to the picture, in three scenes: the knob table
 │   ├── soak.mjs     one policy, one 5-minute drive: per-second telemetry and quality samples
+│   ├── echo.mjs     what the echo saves and what it does to the picture, in three places
 │   ├── score.mjs    BD-GPU, the gate, and the old governor against both curves, for one pass
 │   └── charts.mjs   this README's charts, drawn from bench/
 ├── bench/           profile.json (and profile-scene-pass.json), rep1–rep4 (one pass each), rep3-busy (discarded)
@@ -225,6 +272,7 @@ each frame (pacing) and `frame()` after it (telemetry). URL flags:
 | `?debug` | the telemetry overlay (GPU ms and p95, busy share, CPU ms, frame p95 and p99, knob values, fps, last action), and `puzzlecafe.fidelity.log` in the console: one entry per second |
 | `?headroom=0.55` | another target (the share of the frame budget the GPU may use) |
 | `?pafe=fixed` | hold every knob, for profiling |
+| `?echo=off` | draw every frame (the echo is on by default, on WebGPU) |
 | `?pafe=off` | the old governor, for side-by-side soaks (to be deleted now that PAFE leads it) |
 | `?fps=30`, `?fps=max` | cap at 30, or uncap for measuring |
 
@@ -280,6 +328,7 @@ npx vite preview --outDir /tmp/pafe-dist --port 5198 --strictPort   # restart it
 node pafe/scripts/profile.mjs --out=pafe/bench/profile.json          # ~15 min: the knob table
 node pafe/scripts/soak.mjs --policy=pafe --seconds=300 --t=17.5 --extra='&place=country' --out=pafe/bench/<pass>/soak-pafe.json
 node pafe/scripts/score.mjs pafe/bench/<pass>/soak-*.json            # one pass at a time
+node pafe/scripts/echo.mjs --out=pafe/bench/echo.json                # ~5 min: the echo's table
 node pafe/scripts/charts.mjs                                         # redraw the charts
 ```
 
@@ -308,6 +357,7 @@ on its pass's curves.
 
 ## Limits and what's next
 
+- **The proof above predates the echo** (and the look of 2026-12-29): run it again with both.
 - **Watts.** Repeat the proof with `sudo powermetrics --samplers gpu_power` beside it, so the savings are measured as
   heat rather than busy share.
 - **More devices and the High tier.** A Windows GPU, a phone, and High (whose ambient occlusion is not a knob).

@@ -1,20 +1,24 @@
 // Streams tiles around the car: workers build them nearest first, here they become meshes, props, plants and colliders.
 import * as THREE from 'three/webgpu';
-import { Fn, If, attribute, cameraPosition, cameraViewMatrix, color, cos, float, fract, fwidth, max, mix, normalWorld, positionWorld, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, vertexColor } from 'three/tsl';
+import { Fn, If, attribute, cameraPosition, cameraViewMatrix, color, cos, float, fract, fwidth, luminance, max, mix, normalWorldGeometry, positionWorld, property, select, smoothstep, step, time, uniform, uv, vec2, vec3, vec4, vertexColor } from 'three/tsl';
 import { RAPIER, addFixed, addTerrain } from './physics.ts';
 import { blockMesh, disposeBlocks, disposeProps, propMeshes } from './city.ts';
 import { disposeHouses, houseMesh } from './houses.ts';
+import { night, skyLight } from './daylight.ts';
+import { MIRRORED, reflecting, ripples, water } from './mirror.ts';
 import { noise2, noiseSharp } from './noise.ts';
 import type { Ground } from './grass.ts';
-import { FAR_BAND, NEAR, REST, createFlora, plantCollider } from './plants.ts';
+import { ASPHALT, GRASS, LITTER, MOSS, MUD, PEBBLES, type Plane, ROCK as ROCK_MAP, SAND, SCREE, SNOW, STRATA, STRAW, ownColour, readGround, warmth } from './groundmaps.ts';
+import { createFlora, plantCollider } from './plants.ts';
 import { makeProp, makeSign } from './props.ts';
-import { RED_ROCK, ROCK, type TileMesh, terrainIndex } from './terrain.ts';
+import { ARID, COLD, GRAVEL, ICE, RED_ROCK, ROCK, SOIL, STRAND, TOWN, type TileMesh, VERGE, WOOD, terrainIndex } from './terrain.ts';
 import { LODS, type Tile } from './tile.ts';
 import { grassTint, snowCover, wet, winter } from './weather.ts';
 import { FOOT, posts } from './world/blocks.ts';
 import { CHUNK, RES, type RoadMesh, STEP } from './world/chunk.ts';
 import { CORN_HALF, type Cornfield } from './world/corn.ts';
 import { smoothstep as ease } from './world/fields.ts';
+import { FALLS } from './world/rivers.ts';
 import { ROAD_HALF, TRACK_HALF } from './world/roads.ts';
 
 /** World position and heading of a petrol station. */
@@ -31,6 +35,7 @@ interface Loaded {
   group: THREE.Group; // placed at the tile centre
   body: RAPIER.RigidBody | null; // fixed, at the tile centre, holding its colliders: a rebase moves one body, not thousands of colliders
   owned: THREE.BufferGeometry[]; // geometries only this tile uses
+  falls: { x: number; z: number }[]; // its waterfalls, in world metres
   homes: THREE.Mesh | null; // the tile's village houses
   town: THREE.Mesh | null; // the tile's city buildings
   kit: THREE.Mesh[]; // their props: rooftop tanks and towers, aerials, signs, crowns, mandirs
@@ -41,81 +46,10 @@ interface Loaded {
   corn: Cornfield[]; // the cornfields reaching into it
 }
 
-// Ground textures (CC0, sources in art-src/ground/README.md). Each repeats every power of two metres, so it lines up
-// across the origin's jumps (whole chunks) with no offset. A colour map adds detail, not colour: it is divided by its
-// own mean (measured once loaded), so the vertex colours, the golden patches and the season still set the hue, and far
-// off, where the mipmaps average it out, the ground looks as it did before.
-const maps: Promise<void>[] = [];
-function groundMap(file: string, mean?: THREE.Vector3) {
-  const t = new THREE.Texture();
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = mean ? 8 : 4; // normal maps need less
-  if (mean) t.colorSpace = THREE.SRGBColorSpace;
-  const img = new Image();
-  img.src = `/ground/${file}.jpg`;
-  maps.push(img.decode().then(() => {
-    t.image = img;
-    t.needsUpdate = true;
-    if (mean) {
-      // The mean in linear light, from a quarter-size copy (each of its pixels a 4×4 average, close enough in sRGB).
-      const g = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }).getContext('2d', { willReadFrequently: true })!;
-      g.imageSmoothingQuality = 'high';
-      g.drawImage(img, 0, 0, 256, 256);
-      const px = g.getImageData(0, 0, 256, 256).data;
-      const sum = [0, 0, 0];
-      for (let i = 0; i < px.length; i++) if (i % 4 < 3) sum[i % 4] += ((px[i] / 255 + 0.055) / 1.055) ** 2.4;
-      mean.fromArray(sum.map((v) => v / 65536));
-    }
-  }));
-  return t;
-}
-/** Resolves once the ground's textures are in, for the first frame. */
-export const groundReady = () => Promise.all(maps);
-/** Where a texture is read: coordinates in metres, and their screen derivatives taken where every pixel runs them, so a
- * texture can be read inside a branch only some pixels take (WGSL allows only reads with given derivatives there). */
-interface Plane {
-  uv: THREE.Node<'vec2'>;
-  dx: THREE.Node<'vec2'>;
-  dy: THREE.Node<'vec2'>;
-}
-/** A colour map and its normal map, repeating every `size` m; `detail` is the colour divided by its mean. */
-function groundPair(name: string, size: number, normals = true) {
-  const mean = uniform(new THREE.Vector3(0.5, 0.5, 0.5));
-  const colour = groundMap(name, mean.value);
-  const normal = normals ? groundMap(`${name}_n`) : null;
-  const read = (t: THREE.Texture, c: Plane) => texture(t, c.uv.div(size)).grad(c.dx.div(size), c.dy.div(size)).rgb;
-  return {
-    detail: (c: Plane) => read(colour, c).div(mean),
-    bump: (c: Plane) => read(normal!, c).mul(2).sub(1), // tangent space, OpenGL's way up
-  };
-}
-const GRASS = groundPair('grass', 4); // ambientCG Grass004 (1.4 m; drawn larger, so its clumps last into the distance)
-const STRAW = groundPair('dry', 4); // Poly Haven grass_ground (2.5 m)
-const SAND = groundPair('sand', 8); // Poly Haven coast_sand_01: sand and fine gravel
-const STONE = groundPair('rock', 8); // Poly Haven tiger_rock
-const ASPHALT = groundPair('asphalt', 4, false); // Poly Haven asphalt_02
-/** `read()` into a variable where `on`, else `none`: a texture is read only where it shows (most ground is just grass). */
-function only(on: THREE.Node<'bool'>, none: THREE.Node<'vec3'>, read: () => THREE.Node<'vec3'>) {
-  const v = vec3(none).toVar();
-  If(on, () => {
-    v.assign(read());
-  });
-  return v;
-}
-/** The triplanar sum of `read(k)` for the sides k (0 east, 1 top, 2 north) by weights `w`, skipping those weighted 0. */
-function sides(w: THREE.Node<'vec3'>, read: (k: number) => THREE.Node<'vec3'>) {
-  const v = vec3(0).toVar();
-  for (const [k, wk] of [w.x, w.y, w.z].entries()) {
-    If(wk.greaterThan(0), () => {
-      v.addAssign(read(k).mul(wk));
-    });
-  }
-  return v;
-}
+type Float = THREE.Node<'float'>;
+type Vec3 = THREE.Node<'vec3'>;
+const rgb = (c: number[]) => vec3(c[0], c[1], c[2]);
 
-// The ground: the tile's vertex colours (grass, dry grass, sand, rock, gravel) with the textures above for detail, and
-// noise anchored to the world (hence the origin) for drier and greener patches; rock on steep ground, wet sand at the sea.
-// In a city it is paved where the city is built up, patchy where it thins out into open land, and sand down by its river.
 /** The floating origin's world x, z, for shaders that anchor noise to the world. */
 export const originXZ = uniform(new THREE.Vector2());
 /** The city: its middle (world x, z), the radius of its ring (negative: no city) and its level. */
@@ -124,116 +58,224 @@ export const townAt = uniform(new THREE.Vector4(0, 0, -1, 0));
 export const paving = uniform(new THREE.Color(0x6e675f));
 /** The cornfield nearest the camera: its middle (world x, z) and the sin and cos of its rows' heading; far off: none. */
 export const cornAt = uniform(new THREE.Vector4(1e9, 1e9, 0, 1));
-const ground = new THREE.MeshStandardNodeMaterial({ vertexColors: true });
+
+/** What one read of a ground texture gives where it is mapped along world axis `plane` (0 from above, 1 from the east, 2
+ * from the north): its shade over its mean, its roughness, and which way its relief tips the world normal. */
+function surface(layer: THREE.Node<'int'>, plane: Float, dx: Vec3, dy: Vec3) {
+  const flat = (v: Vec3) => select(plane.lessThan(0.5), v.xz, select(plane.lessThan(1.5), v.zy, v.xy));
+  const at: Plane = { uv: flat(positionWorld).toVar(), dx: flat(dx).toVar(), dy: flat(dy).toVar() };
+  // From some way off the same picture is read larger, so it neither repeats visibly nor averages out to a flat colour.
+  // Rock has both near by: its faces want ledges and hollows as well as grain.
+  const far = smoothstep(30, 90, positionWorld.sub(cameraPosition).length()).toVar();
+  const rocky = layer.equal(ROCK_MAP).or(layer.equal(STRATA)).toVar();
+  const v = vec4(1, 0, 0, 0.8).toVar();
+  If(far.lessThan(0.99), () => {
+    v.assign(readGround(layer, at));
+  });
+  If(far.greaterThan(0.01).or(rocky), () => {
+    const large = readGround(layer, at, select(rocky, float(8), float(4))).toVar();
+    const both = vec4(v.x.mul(mix(float(1), large.x, 0.8)), v.yz.add(large.yz), v.w);
+    v.assign(mix(select(rocky, both, v), large, far));
+  });
+  const tip = select(plane.lessThan(0.5), vec3(v.y, 0, v.z), select(plane.lessThan(1.5), vec3(0, v.z, v.y), vec3(v.y, v.z, 0)));
+  return { shade: v.x, rough: v.w, tip };
+}
+
+// The ground: at each pixel, the layers of it (the textures in groundmaps.ts) that lie there, from the top down: snow, a
+// city's river sand and paving, rock, a road's gravel, a cornfield's soil, sand, scree, a wood's litter and moss, grass
+// green and dry. Only the two that weigh most are read, blended by which of them stands prouder, so gravel shows between
+// tufts instead of fading into them; most pixels read one. The tile's vertex colours set the land's hue, noise anchored
+// to the world (hence the origin) its drier and greener patches.
+const ground = new THREE.MeshStandardNodeMaterial();
 {
-  const p = positionWorld.xz.add(originXZ);
-  const y = positionWorld.y;
-  // Golden dry grass over most of it, broken into clumps of green and dry about 15 m across, and lighter and darker.
-  const patches = smoothstep(-0.3, 0.45, noise2(p.mul(0.022)).add(noise2(p.mul(0.07)).mul(0.3)));
-  const straw = smoothstep(0.3, 0.7, patches); // which grass texture: the same patches with a sharper edge, so most pixels read one
-  const mottle = noise2(p.mul(0.11)).mul(0.14).add(1);
-  const soil = attribute('soil', 'float');
-  // Steep ground is rock: by the smooth normal, and by the triangle's own (from screen-space derivatives), so a cliff a
-  // single tall triangle wide in a far tile is rock too, not a blend of the grass above it and the sand below.
-  const facet = positionWorld.dFdx().cross(positionWorld.dFdy()).normalize();
-  const sheer = smoothstep(0.75, 0.55, facet.y.abs());
-  const steep = max(smoothstep(0.85, 0.6, normalWorld.y), sheer);
-  // Cliff faces are lit by their own facets rather than normals smoothed into the level ground around them.
-  const base = mix(normalWorld, facet.mul(facet.dot(normalWorld).sign()), sheer).normalize();
-  // Rock is mapped from all three sides (triplanar), weighted by which way the ground faces, so a cliff is not smeared.
-  // Sharp weights, and none under a twentieth of the largest, so most of a face reads one side, not three.
-  const facing = base.abs().pow(vec3(8));
-  const side = facing.mul(step(facing.x.max(facing.y).max(facing.z).mul(0.05), facing));
-  const w = side.div(side.x.add(side.y).add(side.z));
-  // Snow lies on level enough ground where it is cold (inland, not desert): after snowfall, and all winter.
-  const lying = max(snowCover, winter).mul(attribute('cold', 'float')).mul(smoothstep(0.55, 0.9, normalWorld.y));
-  const ring = smoothstep(townAt.z.add(25), townAt.z.sub(5), p.sub(townAt.xy).length()).mul(step(0, townAt.z));
-  const sand = ring.mul(smoothstep(townAt.w.sub(0.3), townAt.w.sub(1.2), y));
-  const paved = smoothstep(0.12, 0.4, attribute('town', 'float').add(noise2(p.mul(0.03)).mul(0.12)));
-  // A cornfield: bare soil between the rows near the camera, where the corn itself stands (corn.ts), and the green-gold
-  // of its tops farther off, where the plants are not drawn. Not on the road's verge or on rock.
-  const rel = p.sub(cornAt.xy);
-  const rows = max(rel.x.mul(cornAt.z).add(rel.y.mul(cornAt.w)).abs(), rel.x.mul(cornAt.w).sub(rel.y.mul(cornAt.z)).abs());
-  const tops = color(0x8d9a42).mul(noise2(p.mul(0.045)).mul(0.18).add(1)).mul(grassTint);
-  const corn = mix(color(0x4a3c2b), tops, smoothstep(22, 60, positionWorld.sub(cameraPosition).length()));
-  /** Each Fn's planes: from above, from the east (x) and from the north (z). Their derivatives are taken first. */
-  const planes = () => {
-    const [dx, dy] = [positionWorld.dFdx().toVar(), positionWorld.dFdy().toVar()];
-    return {
-      top: { uv: positionWorld.xz, dx: dx.xz, dy: dy.xz },
-      east: { uv: positionWorld.zy, dx: dx.zy, dy: dy.zy },
-      north: { uv: positionWorld.xy, dx: dx.xy, dy: dy.xy },
-    };
-  };
+  const tilt = property('vec3', 'groundTilt'); // the world normal with the textures' relief, and the roughness, worked out with the colour
+  const dull = property('float', 'groundDull');
   ground.colorNode = Fn(() => {
-    const { top, east, north } = planes();
-    const [st, so, pick, pv, sd, wt] = [steep.toVar(), soil.toVar(), straw.toVar(), paved.toVar(), sand.toVar(), w.toVar()];
-    const green = only(pick.lessThan(0.998), vec3(1), () => GRASS.detail(top));
-    const dry = only(pick.greaterThan(0.002), vec3(1), () => STRAW.detail(top));
-    const grit = only(max(so, sd).greaterThan(0.002), vec3(1), () => SAND.detail(top));
-    const cut = only(st.greaterThan(0.002), vec3(1), () => sides(wt, (k) => STONE.detail([east, top, north][k])));
-    const tar = only(pv.greaterThan(0.002), vec3(1), () => ASPHALT.detail(top));
-    const gully = smoothstep(-0.3, 0.5, noise2(p.mul(0.07))); // gullies running down a face
-    const stone = mix(vec3(...ROCK), vec3(...RED_ROCK), smoothstep(0.4, 0.6, attribute('arid', 'float')));
-    const rock = stone.mul(cut).mul(mottle).mul(gully.mul(0.4).add(0.66)).div(vertexColor()); // the material multiplies by the vertex colour
-    const growth = mix(mix(vec3(1), mix(green, dry, pick), 1.5).max(0), grit, so); // the grass at more contrast
-    const shore = smoothstep(0.9, 0.25, y); // wet sand at the waterline
-    const field = smoothstep(CORN_HALF + 1, CORN_HALF - 2, rows).mul(so.oneMinus()).mul(st.oneMinus()).toVar();
-    const grass = growth.mul(mix(vec3(1), vec3(1.4, 1.16, 0.68), patches)).mul(mottle).mul(grassTint).toVar();
-    const grown = only(field.greaterThan(0.002), grass, () => vec3(mix(grass, corn.mul(mottle).div(vertexColor()), field))); // the field's colour read only in it
-    const land = mix(grown, rock, st) // the season, on what grows
-      .mul(mix(float(1), float(0.62), shore))
-      .mul(wet.mul(-0.2).add(1)); // rain darkens it
-    const paved0 = tar.mul(paving).mul(wet.mul(-0.25).add(1));
-    const urban = mix(mix(land, paved0.div(vertexColor()), pv), grit.mul(color(0xb39d78)).div(vertexColor()), sd);
-    return mix(urban, vec3(0.92, 0.94, 0.97).div(vertexColor()), lying);
+    const p = positionWorld.xz.add(originXZ).toVar();
+    const y = positionWorld.y;
+    const dx = positionWorld.dFdx().toVar();
+    const dy = positionWorld.dFdy().toVar();
+    const lie = attribute('lie', 'vec4').toVar(); // cold, arid, town, soil (terrain.ts)
+    const grown = attribute('grown', 'vec4').toVar(); // wood, verge, strand, ice
+    const land = vertexColor().rgb.toVar();
+    const up = normalWorldGeometry.toVar();
+    // Golden dry grass over most of it, broken into clumps of green and dry about 15 m across, and lighter and darker.
+    const mid = noise2(p.mul(0.07)).toVar();
+    const broad = noise2(p.mul(0.022)).toVar();
+    const lush = smoothstep(1.7, 2.3, land.g.div(land.r.max(1e-3))).toVar(); // a rainforest's floor: green to the tops of its slopes
+    const patches = smoothstep(-0.3, 0.45, broad.add(mid.mul(0.3))).mul(lush.oneMinus()).toVar();
+    const mottle = noise2(p.mul(0.11)).mul(0.14).add(1).toVar();
+    // Steep ground is rock: by the smooth normal, and by the triangle's own (from screen-space derivatives), so a cliff a
+    // single tall triangle wide in a far tile is rock too, not a blend of the grass above it and the sand below. Cliff
+    // faces are lit by their own facets rather than normals smoothed into the level ground around them.
+    const facet = dx.cross(dy).normalize().toVar();
+    const sheer = smoothstep(0.75, 0.55, facet.y.abs()).toVar();
+    const steep = max(smoothstep(0.86, 0.68, up.y.add(mid.mul(0.05)).add(lush.mul(0.2))), sheer).toVar();
+    const base = mix(up, facet.mul(facet.dot(up).sign()), sheer).normalize().toVar();
+    const grass = land.mul(mix(vec3(1), vec3(1.4, 1.16, 0.68), patches)).mul(mottle).mul(grassTint).toVar();
+    // A cornfield: bare soil between the rows near the camera, where the corn itself stands (corn.ts), and the green-gold
+    // of its tops farther off, where the plants are not drawn.
+    const rel = p.sub(cornAt.xy);
+    const rows = max(rel.x.mul(cornAt.z).add(rel.y.mul(cornAt.w)).abs(), rel.x.mul(cornAt.w).sub(rel.y.mul(cornAt.z)).abs());
+    const field = smoothstep(CORN_HALF + 1, CORN_HALF - 2, rows).toVar();
+
+    // The heaviest two: how much each shows, and its colour with its layer and plane packed in w. `third` is taken off
+    // both, so nothing jumps where the second and the third change places.
+    const [first, second, third, left] = [float(0).toVar(), float(0).toVar(), float(0).toVar(), float(1).toVar()];
+    const [a, b] = [vec4(0).toVar(), vec4(0).toVar()];
+    const put = (share: Float, colour: Vec3, layer: number | Float, plane = 0) => {
+      const w = left.mul(share).toVar();
+      const it = vec4(colour, (typeof layer === 'number' ? float(layer) : layer).add(plane * 16)).toVar();
+      const [top, next] = [w.greaterThan(first).toVar(), w.greaterThan(second).toVar()];
+      third.assign(select(next, second, max(third, w)));
+      b.assign(select(top, a, select(next, it, b)));
+      second.assign(select(top, first, select(next, w, second)));
+      a.assign(select(top, it, a));
+      first.assign(max(first, w));
+    };
+    /** Lays `share` of the ground with what `lay` puts down, on top of all that comes after; costs a pixel without it nothing. */
+    const over = (share: Float, lay: () => void) => If(share.greaterThan(0.004), () => {
+      lay();
+      left.mulAssign(share.oneMinus());
+    });
+
+    // Snow lies on level enough ground: after snowfall and all winter where it is cold, always on the highest peaks.
+    const lying = max(max(snowCover, winter).mul(lie.x), smoothstep(405, 455, y.add(mid.mul(24)))).mul(smoothstep(0.55, 0.9, up.y)).toVar();
+    over(lying, () => put(lying, vec3(0.92, 0.94, 0.97), SNOW));
+    // A glacier: its own colours (terrain.ts), bluer where it is split and steep, old snow on its level parts.
+    over(grown.w, () => {
+      const cut = smoothstep(0.93, 0.62, up.y).toVar();
+      const firn = grown.w.mul(cut.oneMinus()).toVar();
+      put(firn, land.mul(mid.mul(0.06).add(1)), SNOW);
+      put(grown.w.sub(firn), land.mul(vec3(0.42, 0.74, 0.92)), ROCK_MAP);
+    });
+    // In a city it is paved where the city is built up, patchy where it thins out, and sand down by its river.
+    const ring = smoothstep(townAt.z.add(25), townAt.z.sub(5), p.sub(townAt.xy).length()).mul(step(0, townAt.z));
+    const sands = ring.mul(smoothstep(townAt.w.sub(0.3), townAt.w.sub(1.2), y)).toVar();
+    over(sands, () => put(sands, color(0xb39d78).rgb, SAND));
+    const paved = smoothstep(0.12, 0.4, lie.z.add(mid.mul(0.12))).toVar();
+    over(paved, () => put(paved, paving.rgb, ASPHALT));
+    over(steep, () => {
+      const stone = mix(rgb(ROCK), rgb(RED_ROCK), smoothstep(0.4, 0.6, lie.y)).mul(mottle).mul(mid.mul(0.16).add(1)).toVar();
+      const banded = mix(float(ROCK_MAP), float(STRATA), step(0.5, lie.y)).toVar(); // a desert's cliffs are banded
+      // Mapped from all three sides, weighted by which way the ground faces, so a cliff is not smeared.
+      const facing = base.abs().pow(vec3(8)).toVar();
+      const side = facing.div(facing.x.add(facing.y).add(facing.z)).mul(steep).toVar();
+      put(side.x, stone, banded, 1);
+      put(side.y, stone, ROCK_MAP);
+      put(side.z, stone, banded, 2);
+    });
+    over(grown.y, () => put(grown.y, rgb(GRAVEL), SCREE));
+    // By a river or a lake, pebbles, giving way to grass in tongues; dark and wet at the water, mud on its bed.
+    const strand = smoothstep(0.06, 0.26, grown.z.add(mid.mul(0.1))).mul(step(0.01, grown.z)).toVar();
+    over(strand, () => {
+      const bed = smoothstep(0.6, 0.85, grown.z).toVar();
+      const soaked = smoothstep(0.4, 0.47, grown.z).mul(-0.45).add(1).toVar();
+      put(strand.mul(bed.oneMinus()), color(0x8b8374).mul(mottle).mul(soaked), PEBBLES);
+      put(strand.mul(bed), color(0x3c3a2a).rgb, MUD);
+    });
+    over(field, () => {
+      const tops = smoothstep(22, 60, positionWorld.sub(cameraPosition).length()).toVar();
+      put(field.mul(tops.oneMinus()), color(0x55452f).rgb, MUD);
+      put(field.mul(tops), color(0x8d9a42).mul(mottle).mul(grassTint).rgb, GRASS);
+    });
+    over(lie.w, () => put(lie.w, land, SAND));
+    const loose = smoothstep(0.93, 0.87, up.y.add(mid.mul(0.05))).mul(lush.oneMinus()).mul(0.8).toVar(); // stones come down off the crags
+    over(loose, () => put(loose, mix(rgb(ROCK), rgb(RED_ROCK), lie.y).mul(mottle).mul(0.8), SCREE));
+    over(grown.x, () => {
+      const litter = smoothstep(-0.25, 0.2, mid.sub(lush.mul(0.4))).toVar();
+      put(grown.x.mul(litter), ownColour(LITTER).mul(0.55).mul(mottle), LITTER);
+      put(grown.x.mul(litter.oneMinus()), grass.mul(0.7), MOSS);
+    });
+    const dry = smoothstep(0.3, 0.7, patches).toVar();
+    put(dry.oneMinus(), grass, GRASS);
+    put(dry, grass, STRAW);
+
+    /** Reads slot `s`: its colour, roughness and relief. */
+    const read = (s: THREE.Node<'vec4'>) => {
+      const plane = s.w.add(0.5).div(16).floor().toVar();
+      const layer = s.w.sub(plane.mul(16)).add(0.5).toInt().toVar();
+      const r = surface(layer, plane, dx, dy);
+      const shade = mix(float(1), r.shade, select(layer.equal(SNOW), 0.45, 1.25)).max(0.08).toVar(); // a little more contrast than the pictures have; snow's few marks would show how it repeats
+      return { colour: s.rgb.mul(shade).mul(warmth(layer, shade)), shade, rough: r.rough, tip: r.tip };
+    };
+    const top = read(a);
+    const [colour, shade, rough, tip] = [top.colour.toVar(), top.shade.toVar(), top.rough.toVar(), top.tip.toVar()];
+    const t = second.sub(third).div(first.add(second).sub(third.mul(2)).max(1e-4)).toVar(); // 0 to a half
+    If(t.greaterThan(0.1), () => { // below this the second never shows, however proud it stands
+      const under = read(b);
+      const prouder = under.shade.sub(shade).clamp(-1, 1);
+      const k = t.add(t.mul(t.oneMinus()).mul(2).mul(prouder)).sub(0.5).mul(2.5).add(0.5).clamp(0, 1).toVar();
+      colour.assign(mix(colour, under.colour, k));
+      rough.assign(mix(rough, under.rough, k));
+      tip.assign(mix(tip, under.tip, k));
+    });
+    const shore = smoothstep(0.9, 0.25, y).toVar(); // wet at the waterline; rain darkens and slicks it all
+    dull.assign(rough.mul(wet.mul(-0.35).add(1)).mul(shore.mul(-0.6).add(1)));
+    tilt.assign(base.add(tip).normalize());
+    return colour.mul(shore.mul(-0.38).add(1)).mul(wet.mul(-0.22).add(1));
   })();
-  ground.roughnessNode = mix(float(0.95), float(0.4), smoothstep(0.9, 0.25, y));
-  // Relief from the normal maps, blended onto the ground's normal the "whiteout" way (Ben Golus, "Normal Mapping for a
-  // Triplanar Shader"): what grows and the sand from above, rock from all three sides. Snow and paving lie smooth.
-  ground.normalNode = Fn(() => {
-    const { top, east, north } = planes();
-    const [st, so, pick, wt, b] = [steep.toVar(), soil.toVar(), straw.toVar(), w.toVar(), base.toVar()];
-    const flat = vec3(0, 0, 1);
-    const green = only(pick.lessThan(0.998), flat, () => GRASS.bump(top));
-    const dry = only(pick.greaterThan(0.002), flat, () => STRAW.bump(top));
-    const grit = only(so.greaterThan(0.002), flat, () => SAND.bump(top));
-    const t = mix(mix(green, dry, pick), grit, so);
-    const growing = vec3(t.x.add(b.x), b.y, t.y.add(b.z)).normalize();
-    const cliff = only(st.greaterThan(0.002), b, () => sides(wt, (k) => {
-      const t = STONE.bump([east, top, north][k]);
-      return [vec3(t.z.abs().mul(b.x), t.y.add(b.y), t.x.add(b.z)), vec3(t.x.add(b.x), t.z.abs().mul(b.y), t.y.add(b.z)), vec3(t.x.add(b.x), t.y.add(b.y), t.z.abs().mul(b.z))][k];
-    }).normalize());
-    return cameraViewMatrix.mul(vec4(mix(mix(growing, cliff, st), b, max(lying, paved)), 0)).xyz.normalize();
-  })();
+  ground.roughnessNode = dull;
+  ground.normalNode = cameraViewMatrix.mul(vec4(tilt, 0)).xyz.normalize();
 }
 
 // Asphalt with a dashed centre line and solid edge lines, painted from uv (x: dash periods, y: metres across). A mark of
 // 2 and up is a race track's (chunk.ts): no centre line, a white line just in from each edge.
-const road = new THREE.MeshStandardNodeMaterial({ roughness: 0.92 });
+const roadDull = property('float', 'roadDull'); // its roughness, worked out with its colour
+const road = new THREE.MeshStandardNodeMaterial();
 road.polygonOffset = true;
 road.polygonOffsetFactor = -2;
 road.polygonOffsetUnits = -2;
 {
-  const across = uv().y.abs();
-  const aa = fwidth(across);
-  const edges = float(1).sub(smoothstep(aa.negate().add(0.075), aa.add(0.075), across.sub(ROAD_HALF - 0.3).abs()));
-  const dashAa = fwidth(uv().x);
-  const dash = float(1).sub(smoothstep(dashAa.negate().add(0.15), dashAa.add(0.15), fract(uv().x).sub(0.5).abs()));
-  const centre = float(1).sub(smoothstep(aa.negate().add(0.06), aa.add(0.06), across)).mul(dash);
-  // Asphalt about 7% reflective like the real thing (darker reads as a black hole in low sun), with grain, darker and
-  // smoother wheel tracks in each lane, and paint worn unevenly; the noise is anchored to the world.
-  const p = positionWorld.xz.add(originXZ);
-  const grain = noise2(p.mul(3.1)).add(noise2(p.mul(0.45))).mul(0.035).add(1);
-  const track = smoothstep(0.45, 0.1, across.sub(1.2).abs()).max(smoothstep(0.45, 0.1, across.sub(2.8).abs()));
-  const asphalt = color(0x4c4a48).mul(grain).mul(track.mul(-0.09).add(1));
-  const mark = attribute('mark', 'float');
-  const racing = step(1.5, mark);
-  const kerbside = float(1).sub(smoothstep(aa.negate().add(0.125), aa.add(0.125), across.sub(TRACK_HALF - 0.4).abs()));
-  const paint = mix(max(edges, centre), kerbside, racing).mul(mark.sub(racing.mul(2))).mul(noise2(p.mul(1.7)).mul(0.3).add(0.85).min(1));
-  // In the rain the road darkens and shines; in snow it goes slushy at the edges.
-  road.colorNode = mix(mix(asphalt, color(0xe9e6dc), paint).mul(wet.mul(-0.3).add(1)), color(0xd8dde3), snowCover.mul(smoothstep(2.5, 4, across)).mul(0.6));
-  road.roughnessNode = mix(float(0.92).sub(track.mul(0.08)), float(0.2), wet);
+  const tilt = property('vec3', 'roadTilt');
+  const dull = roadDull;
+  road.colorNode = Fn(() => {
+    const p = positionWorld.xz.add(originXZ).toVar();
+    const plane: Plane = { uv: positionWorld.xz, dx: positionWorld.dFdx().xz.toVar(), dy: positionWorld.dFdy().xz.toVar() };
+    const across = uv().y.abs().toVar();
+    const aa = fwidth(across).toVar();
+    const edges = float(1).sub(smoothstep(aa.negate().add(0.075), aa.add(0.075), across.sub(ROAD_HALF - 0.3).abs()));
+    const dashAa = fwidth(uv().x).toVar();
+    const dash = float(1).sub(smoothstep(dashAa.negate().add(0.15), dashAa.add(0.15), fract(uv().x).sub(0.5).abs()));
+    const centre = float(1).sub(smoothstep(aa.negate().add(0.06), aa.add(0.06), across)).mul(dash);
+    // Asphalt about 7% reflective like the real thing (darker reads as a black hole in low sun): its stones and cracks,
+    // laid in lighter and darker lengths, polished and darkened by the wheels in each lane.
+    const wear = noise2(p.mul(0.45)).toVar();
+    const lengths = noise2(p.mul(0.05)).toVar();
+    const v = readGround(ASPHALT, plane).toVar();
+    const sound = smoothstep(0.25, -0.35, lengths.add(wear.mul(0.3))).toVar(); // the picture's cracks show only along some lengths
+    v.x.assign(max(v.x, sound.mul(0.72)));
+    const track = smoothstep(0.5, 0.1, across.sub(1.2).abs()).max(smoothstep(0.5, 0.1, across.sub(2.8).abs())).toVar();
+    const tar = color(0x565350).mul(v.x).mul(wear.mul(0.05).add(lengths.mul(0.12)).add(1)).mul(track.mul(-0.12).add(1));
+    // Paint, worn off the hollows between the stones first.
+    const mark = attribute('mark', 'float').toVar();
+    const racing = step(1.5, mark).toVar();
+    const kerbside = float(1).sub(smoothstep(aa.negate().add(0.125), aa.add(0.125), across.sub(TRACK_HALF - 0.4).abs()));
+    const paint = mix(max(edges, centre), kerbside, racing).mul(mark.sub(racing.mul(2))).mul(smoothstep(0.35, 0.75, v.x.add(wear.mul(0.35)))).mul(0.9).toVar();
+    const colour = mix(tar, color(0xe9e6dc), paint).toVar();
+    const rough = v.w.add(0.1).sub(track.mul(0.1)).sub(paint.mul(0.2)).toVar();
+    const tip = vec3(v.y, 0, v.z).mul(paint.mul(-0.6).add(1)).toVar();
+    // Its edge crumbles into the verge: the same gravel as the ground beside it, read at the same place.
+    const half = attribute('halfWidth', 'float');
+    const rim = half.sub(across).add(noise2(p.mul(0.9)).mul(0.3)).add(wear.mul(0.2));
+    const crumbled = smoothstep(0.5, 0.02, rim).mul(step(0.5, half)).mul(mark.min(1)).toVar();
+    If(crumbled.greaterThan(0.02), () => {
+      const g = readGround(SCREE, plane).toVar();
+      const shade = mix(float(1), g.x, 1.25).max(0.08).toVar();
+      const k = crumbled.add(crumbled.mul(crumbled.oneMinus()).mul(2).mul(shade.sub(v.x).clamp(-1, 1))).sub(0.5).mul(2.5).add(0.5).clamp(0, 1).toVar();
+      colour.assign(mix(colour, rgb(GRAVEL).mul(shade).mul(warmth(SCREE, shade)), k));
+      rough.assign(mix(rough, g.w, k));
+      tip.assign(mix(tip, vec3(g.y, 0, g.z), k));
+    });
+    // In the rain it darkens and shines, and water stands in its dips and wheel tracks; snow turns to slush at its edges.
+    const standing = smoothstep(0.1, 0.4, wear.add(lengths).add(track.mul(0.25)).sub(v.x.mul(0.12))).mul(wet).toVar();
+    const slush = snowCover.mul(smoothstep(2.5, 4, across)).mul(0.6).toVar();
+    dull.assign(mix(mix(rough, float(0.3), wet.mul(0.8)), float(0.04), standing));
+    tilt.assign(normalWorldGeometry.add(tip.mul(standing.oneMinus())).normalize());
+    return mix(colour.mul(wet.mul(-0.35).add(1)).mul(standing.mul(-0.25).add(1)), color(0xd8dde3), slush);
+  })();
+  road.roughnessNode = dull;
+  road.normalNode = cameraViewMatrix.mul(vec4(tilt, 0)).xyz.normalize();
 }
 
 // Dry-stone walls: blocks in a running bond from uv (metres along, up), each its own shade, with darker joints.
@@ -245,13 +287,84 @@ const stone = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, rough
   const edge = inside.x.min(inside.y).min(inside.x.oneMinus()).min(inside.y.oneMinus());
   const block = vec2(course.floor(), row.floor()).mul(3.7);
   const tone = noiseSharp(block).mul(0.2).add(0.9).mul(noise2(uv().mul(6)).mul(0.08).add(1));
-  stone.colorNode = mix(color(0x5f574c), color(0xc9bba0).mul(tone), smoothstep(0.03, 0.12, edge));
+  // Each block's face from its own part of the rock texture.
+  const grit = readGround(ROCK_MAP, { uv: uv().add(block), dx: uv().dFdx(), dy: uv().dFdy() }, 0.25);
+  const far = smoothstep(0.08, 0.5, fwidth(row)); // the joints fade before they are too fine to draw
+  stone.colorNode = mix(color(0x4a4339), color(0xc9bba0).mul(tone), mix(smoothstep(0.02, 0.1, edge.add(grit.x.sub(1).mul(0.03))), float(0.82), far)).mul(mix(float(1), grit.x, 1.1).max(0.1));
 }
 // Galvanised steel guardrails: the W-beam's two grooves shaded from uv.y (metres up its face; posts are all 0).
 const steel = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, metalness: 0.45, roughness: 0.45 });
 steel.colorNode = color(0xa9afb5).mul(cos(uv().y.mul((Math.PI * 2) / 0.175)).mul(0.14).add(0.88));
-/** Small meshes in the wall and guardrail materials, for compiling their shaders before any stream in. */
-export const barrierSamples = () => [stone, steel].map((m) => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m));
+// Rivers and lakes: ripples carried along by the current, white water where it runs fast or falls, clear over the
+// pebbles by the shore and dark where it is deep, with the sky and the banks mirrored in it.
+const stream = new THREE.MeshStandardNodeMaterial({ metalness: 0, transparent: true });
+const streamDull = property('float', 'streamDull');
+const streamClear = property('float', 'streamClear'); // its opacity
+{
+  const flow = attribute('flow', 'vec4'); // the way it runs (x, z), m/s, m from the shore (below 0 in the water)
+  const run = attribute('run', 'vec2'); // m along it, m across it
+  const tilt = property('vec2', 'streamTilt');
+  stream.colorNode = Fn(() => {
+    const p = positionWorld.xz.add(originXZ).toVar();
+    const speed = flow.z.toVar();
+    const along = flow.xy.toVar();
+    // The current's own streaks: noise drawn out along it and sliding down it, in two layers that take turns, so it never
+    // stretches out of shape.
+    const [down, across] = [run.x.toVar(), run.y.toVar()];
+    const turns = [0, 0.5].map((k) => {
+      const t = fract(time.mul(0.3).add(k)).toVar();
+      const gone = t.sub(0.5).mul(speed).mul(3.3).toVar(); // m carried so far in its turn
+      const weight = float(1).sub(t.mul(2).sub(1).abs()).toVar();
+      return {
+        streak: noise2(vec2(across.mul(0.55), down.sub(gone).mul(0.13).add(k * 17))).mul(weight),
+        ripple: ripples(p.sub(along.mul(gone)).add(k * 53)).mul(weight),
+      };
+    });
+    const grain = turns[0].streak.add(turns[1].streak).toVar();
+    const deep = smoothstep(0.5, -5, flow.w).toVar();
+    const edge = smoothstep(-1.6, 0.4, flow.w.add(noise2(p.mul(0.7)).mul(0.7))).toVar();
+    const froth = noise2(p.mul(1.1).sub(along.mul(time.mul(0.5)))).mul(0.5).add(noise2(p.mul(2.9)).mul(0.3)).toVar();
+    const pattern = grain.mul(0.75).add(froth.mul(0.55)).toVar();
+    // Patches of white water, more the faster it runs; lines of foam along the shore.
+    const least = mix(float(0.75), float(-0.12), smoothstep(1.3, 5, speed)).sub(edge.mul(0.12));
+    const white = smoothstep(least, least.add(0.3), pattern).mul(smoothstep(0.9, 0, flow.w)).mul(0.9).toVar();
+    white.assign(max(white, edge.mul(smoothstep(0.35, 0.8, pattern.add(speed.mul(0.12)))).mul(0.45)));
+    streamClear.assign(max(smoothstep(1, -2.6, flow.w).mul(0.94), white));
+    // A waterfall: strands of white, tearing as they drop, thin and ragged at its sides.
+    const falling = smoothstep(9, 16, speed).toVar();
+    If(falling.greaterThan(0.01), () => {
+      const drop = positionWorld.y.add(time.mul(8)).toVar();
+      const strands = noise2(vec2(across.mul(0.9), drop.mul(0.05))).mul(0.6).add(noise2(vec2(across.mul(2.7).add(9), drop.mul(0.16))).mul(0.4)).toVar();
+      const torn = noise2(vec2(across.mul(1.6), drop.mul(0.3))).toVar();
+      white.assign(mix(white, smoothstep(-0.75, 0.35, strands.add(torn.mul(0.35))).mul(0.85).add(0.1), falling));
+      streamClear.assign(mix(streamClear, smoothstep(0.6, -1.4, flow.w.add(strands.mul(2.2))).mul(smoothstep(-0.95, -0.35, strands.add(torn.mul(0.3))).mul(0.45).add(0.55)), falling));
+    });
+    streamDull.assign(mix(float(0.07), float(0.75), white));
+    tilt.assign(turns[0].ripple.add(turns[1].ripple).mul(speed.mul(0.03).add(0.05).min(0.16)));
+    return mix(mix(color(0x4f5b3e), color(0x123733), deep), color(0xe4ecec), white);
+  })();
+  stream.opacityNode = streamClear;
+  stream.roughnessNode = streamDull;
+  stream.normalNode = cameraViewMatrix.mul(vec4(vec3(tilt.x.negate(), 1, tilt.y.negate()).normalize(), 0)).xyz;
+}
+
+// The spray that hangs at the foot of a waterfall.
+const spray = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false });
+{
+  const at = uv().sub(0.5);
+  const billow = noise2(uv().mul(2.3).add(vec2(time.mul(0.07), time.mul(-0.23)))).add(noise2(uv().mul(5.1).add(vec2(time.mul(-0.11), time.mul(-0.4)))).mul(0.5));
+  spray.colorNode = mix(vec3(1.1, 1.17, 1.2), vec3(0.016, 0.02, 0.03), night);
+  spray.opacityNode = smoothstep(0.5, 0.08, at.length()).mul(billow.mul(0.5).add(0.6)).clamp(0, 1).mul(0.72);
+}
+
+/** Small meshes in the wall, guardrail and water materials, for compiling their shaders before any stream in. */
+export const barrierSamples = () => [stone, steel, stream].map((m) => {
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  if (m === stream) for (const [name, size] of [['flow', 4], ['run', 2]] as const) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * size), size));
+  return new THREE.Mesh(g, m);
+});
+
+export const spraySample = () => new THREE.Sprite(spray); // the same for a waterfall's
 
 function roadGeometry(m: RoadMesh): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -259,9 +372,8 @@ function roadGeometry(m: RoadMesh): THREE.BufferGeometry {
   g.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2));
   g.setAttribute('mark', new THREE.BufferAttribute(m.mark, 1));
-  const up = new Float32Array(m.position.length);
-  for (let i = 1; i < up.length; i += 3) up[i] = 1;
-  g.setAttribute('normal', new THREE.BufferAttribute(up, 3));
+  g.setAttribute('halfWidth', new THREE.BufferAttribute(m.half, 1));
+  g.computeVertexNormals();
   return g;
 }
 
@@ -277,6 +389,11 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       idle.push(w);
     };
   }
+  // Wet, a road mirrors what stands over it: sharply where water stands, smeared by the stones where it is only wet.
+  road.envNode = reflecting(skyLight, smoothstep(0.5, 0.3, roadDull).mul(wet), roadDull.sub(0.04).mul(14).min(4));
+  // The grade pushes a dim blue to a gaudy one, so the sky in the water is greyed a little by day.
+  const mirrored = reflecting(skyLight, streamDull.oneMinus().mul(0.95), 0.4) as THREE.Node<'vec3'>;
+  stream.envNode = mix(mirrored, vec3(luminance(mirrored)).mul(vec3(0.86, 1, 1.12)), night.oneMinus().mul(0.5));
   const loaded = new Map<string, Loaded>();
   const asked = new Map<string, number>(); // tiles being built, by the detail asked for
   const indices = new Map<number, THREE.BufferAttribute>(); // one shared index per resolution
@@ -299,23 +416,24 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
     geometry.setAttribute('position', new THREE.BufferAttribute(t.mesh.position, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(t.mesh.normal, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(t.mesh.color, 3));
-    geometry.setAttribute('cold', new THREE.BufferAttribute(t.mesh.cold, 1));
-    geometry.setAttribute('arid', new THREE.BufferAttribute(t.mesh.arid, 1));
-    geometry.setAttribute('town', new THREE.BufferAttribute(t.mesh.town, 1));
-    geometry.setAttribute('soil', new THREE.BufferAttribute(t.mesh.soil, 1));
+    geometry.setAttribute('lie', new THREE.BufferAttribute(t.mesh.lie, 4, true));
+    geometry.setAttribute('grown', new THREE.BufferAttribute(t.mesh.grown, 4, true));
     // Terrain receives shadows but casts none: with a low sun, hill shadows would end at the shadow map's edge.
     // Slopes facing away from the sun already darken through lighting.
     const terrain = new THREE.Mesh(geometry, ground);
     terrain.receiveShadow = true;
     const group = new THREE.Group().add(terrain);
+    let ribboned: THREE.Mesh | null = null;
+    let ribbonedWater: THREE.Mesh | null = null;
     group.position.set(x, 0, z);
     const owned = [geometry];
+    const falls: { x: number; z: number }[] = [];
     const body = t.collider ? physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, 0, z)) : null;
     if (t.collider && body) addTerrain(physics, t.collider, 0, 0, body);
     if (t.ribbon && t.ribbon.index.length > 0) {
       const ribbon = new THREE.Mesh(roadGeometry(t.ribbon), road);
       ribbon.receiveShadow = true;
-      group.add(ribbon);
+      group.add((ribboned = ribbon));
       owned.push(ribbon.geometry);
     }
 
@@ -335,6 +453,37 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
           .setTranslation(w[i], w[i + 1], w[i + 2])
           .setRotation({ x: 0, y: Math.sin(w[i + 3] / 2), z: 0, w: Math.cos(w[i + 3] / 2) });
         addFixed(physics, desc, body ?? undefined);
+      }
+    }
+
+    // The bridges' road surface holds the car.
+    if (t.decks && body) addFixed(physics, RAPIER.ColliderDesc.trimesh(t.decks.vertices, t.decks.index), body);
+
+    // Rivers and lakes.
+    if (t.water) {
+      const g = new THREE.BufferGeometry();
+      g.setIndex(new THREE.BufferAttribute(t.water.index, 1));
+      g.setAttribute('position', new THREE.BufferAttribute(t.water.position, 3));
+      g.setAttribute('flow', new THREE.BufferAttribute(t.water.flow, 4));
+      g.setAttribute('run', new THREE.BufferAttribute(t.water.run, 2));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(t.water.position.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      const mesh = new THREE.Mesh(g, stream);
+      mesh.receiveShadow = true;
+      const { level } = t.water;
+      water(mesh, () => level);
+      group.add((ribbonedWater = mesh));
+      owned.push(g);
+      const f = t.water.falls;
+      for (let i = 0; i < f.length; i += FALLS) {
+        const [x, y, z, half, drop, dx, dz] = f.subarray(i, i + FALLS);
+        for (const [on, side, size] of [[1, -0.5, 1], [3, 0.45, 1.15], [7, 0, 1.4]]) {
+          const s = new THREE.Sprite(spray);
+          s.renderOrder = 0.5; // over the water behind it
+          s.position.set(x + dx * on - dz * side * half, y + drop * 0.12 * size, z + dz * on + dx * side * half);
+          s.scale.set(half * 2.1 * size, (drop * 0.45 + 5) * size, 1);
+          group.add(s);
+        }
+        falls.push({ x: x + (t.cx + 0.5) * CHUNK, z: z + (t.cz + 0.5) * CHUNK });
       }
     }
 
@@ -367,10 +516,10 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       }
     }
 
-    // Plants: batched with the other tiles' (far tiles bring only their trees, as billboards); at full detail trunks
-    // and rocks get colliders.
+    // Plants: batched with the other tiles' (far tiles bring only their trees); at full detail trunks and rocks get
+    // colliders.
     const p = t.plants ?? new Float32Array();
-    if (p.length > 0) flora.set(key(t.cx, t.cz), x + origin.x, z + origin.z, p, t.lod > 0 ? FAR_BAND : ring(t.cx, t.cz) <= 1 ? NEAR : REST);
+    if (p.length > 0) flora.set(key(t.cx, t.cz), x + origin.x, z + origin.z, p);
     for (let i = 0; body && i < p.length; i += 6) {
       const shape = plantCollider(p[i + 5], p[i + 3]);
       if (!shape) continue;
@@ -426,12 +575,13 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
     const casters: THREE.Object3D[] = [];
     group.traverse((o) => {
       o.matrixAutoUpdate = false;
+      if (o !== ribboned && o !== ribbonedWater) o.layers.enable(MIRRORED);
       if (o.castShadow) casters.push(o);
     });
     scene.add(group);
     const stations = t.pois.filter((s) => s.kind === 'station').map(({ x: sx, z: sz, yaw }) => ({ x: sx, z: sz, yaw }));
     const pads = t.pois.filter((p) => p.pad > 0).map((p) => ({ x: p.x, z: p.z, r: p.pad }));
-    const made = { cx: t.cx, cz: t.cz, lod: t.lod, group, body, owned, homes, town, kit, stations, casters, surface: t.lod === 0 ? t.mesh : null, pads, corn: t.corn };
+    const made = { cx: t.cx, cz: t.cz, lod: t.lod, group, body, owned, homes, town, kit, stations, casters, surface: t.lod === 0 ? t.mesh : null, pads, corn: t.corn, falls };
     shade(made);
     return made;
   }
@@ -442,7 +592,6 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
   function shade(t: Loaded) {
     const near = ring(t.cx, t.cz) <= 1;
     for (const o of t.casters) o.castShadow = near;
-    if (t.lod === 0) flora.band(key(t.cx, t.cz), near ? NEAR : REST);
   }
 
   function remove(t: Loaded) {
@@ -461,6 +610,12 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
 
   let read: Loaded | undefined; // the tile `ground` read last: reads come in runs over one tile
   const api = {
+    /** m from (x, z) to the nearest waterfall in the tiles about. */
+    fall(x: number, z: number): number {
+      let d = Infinity;
+      for (const t of loaded.values()) for (const f of t.falls) d = Math.min(d, Math.hypot(f.x - x, f.z - z));
+      return d;
+    },
     /** Called with a full-detail tile's world box when it comes in. */
     landed: null as ((x0: number, z0: number, x1: number, z1: number) => void) | null,
     /**
@@ -481,7 +636,7 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       const b = a + RES + 1;
       const [p, q, r, wp, wq, wr] = fu + fv <= 1 ? [a, b, a + 1, 1 - fu - fv, fu, fv] : [b + 1, a + 1, b, fu + fv - 1, 1 - fu, 1 - fv];
       const at3 = (arr: Float32Array, k: number) => arr[p * 3 + k] * wp + arr[q * 3 + k] * wq + arr[r * 3 + k] * wr;
-      const at1 = (arr: Float32Array) => arr[p] * wp + arr[q] * wq + arr[r] * wr;
+      const at4 = (arr: Uint8Array, k: number) => (arr[p * 4 + k] * wp + arr[q * 4 + k] * wq + arr[r * 4 + k] * wr) / 255;
       const [nx, ny, nz] = [at3(s.normal, 0), at3(s.normal, 1), at3(s.normal, 2)];
       const n = Math.hypot(nx, ny, nz) || 1;
       out.y = at3(s.position, 1);
@@ -490,16 +645,25 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
       out.b = at3(s.color, 2);
       out.nx = nx / n;
       out.nz = nz / n;
-      out.cold = at1(s.cold);
-      let grow = (1 - at1(s.soil)) * ease(0.62, 0.82, ny / n) * ease(0.3, 0.08, at1(s.town)) * ease(0.6, 1.2, out.y) * ease(460, 400, out.y);
-      for (const pad of read.pads) if (Math.hypot(x - pad.x, z - pad.z) < pad.r) grow = 0;
+      out.cold = at4(s.lie, COLD);
+      out.arid = at4(s.lie, ARID);
+      out.verge = at4(s.grown, VERGE);
+      out.strand = at4(s.grown, STRAND);
+      out.soil = Math.max(at4(s.lie, SOIL), out.verge, ease(0.1, 0.3, out.strand));
+      out.wood = at4(s.grown, WOOD);
+      out.open = ease(0.3, 0.08, at4(s.lie, TOWN)) * ease(0.6, 1.2, out.y) * (1 - at4(s.grown, ICE));
+      for (const pad of read.pads) if (Math.hypot(x - pad.x, z - pad.z) < pad.r) out.open = 0;
+      let grow = out.open * (1 - out.soil) * ease(0.62, 0.82, ny / n) * ease(460, 400, out.y) * (1 - 0.75 * out.wood); // thin under trees
       const c = townAt.value; // a city's river bank is sand, as the ground shader draws it
       if (c.z >= 0) grow *= 1 - ease(c.z + 25, c.z - 5, Math.hypot(x - c.x, z - c.y)) * ease(c.w - 0.3, c.w - 1.2, out.y);
       out.grow = grow;
       return true;
     },
-    /** Keep tiles around world (px, pz) at the right detail; finished tiles go in for up to `budget` ms per call. */
-    update(px: number, pz: number, budget = 6) {
+    /**
+     * Keep tiles around world (px, pz) at the right detail, and plants round the `eye` (the camera, world x, z); finished
+     * tiles go in for up to `budget` ms per call.
+     */
+    update(px: number, pz: number, eye: { x: number; z: number }, budget = 6) {
       originXZ.value.set(origin.x, origin.z);
       const [was, wasZ] = [ccx, ccz];
       ccx = Math.floor(px / CHUNK);
@@ -521,7 +685,7 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
         loaded.set(k, place(t));
         if (t.lod === 0) api.landed?.(t.cx * CHUNK, t.cz * CHUNK, (t.cx + 1) * CHUNK, (t.cz + 1) * CHUNK);
       }
-      flora.update(performance.now());
+      flora.update(performance.now(), eye.x, eye.z);
       if (idle.length === 0) return;
       // Ask for what is missing or at the wrong detail, nearest first.
       const wanted: [number, number, number, number][] = [];

@@ -41,7 +41,8 @@ import {
 // @ts-expect-error: three ships no types for it
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { night } from './daylight.ts';
+import { night, skyLight } from './daylight.ts';
+import { mirrorable, reflecting, ripples, water as reflective } from './mirror.ts';
 import { noise2 } from './noise.ts';
 import { RAPIER, addFixed } from './physics.ts';
 import { piece } from './plants.ts';
@@ -615,9 +616,11 @@ const concrete = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 });
 concrete.colorNode = mix(color(0x7a756e), color(0x3c3936), step(0.82, fract(uv().x.mul(18))));
 // Lamp heads, barrage lights: warm, bright at night.
 const lights = new THREE.MeshBasicNodeMaterial();
+lights.userData.glows = true;
 lights.colorNode = color(WARM).mul(night.mul(4).add(0.5));
 // The expressway's sodium lamps.
 const sodium = new THREE.MeshBasicNodeMaterial();
+sodium.userData.glows = true;
 sodium.colorNode = color(0xff8a2a).mul(night.mul(5).add(0.4));
 // Banners on the lamp posts: maroon cloth with a gold ring and bar, lit at night.
 const banner = new THREE.MeshStandardNodeMaterial({ roughness: 0.8, side: THREE.DoubleSide });
@@ -630,10 +633,12 @@ const banner = new THREE.MeshStandardNodeMaterial({ roughness: 0.8, side: THREE.
 }
 // Aviation lights, blinking red.
 const beacons = new THREE.MeshBasicNodeMaterial();
+beacons.userData.glows = true;
 beacons.colorNode = color(0xff2a1a).mul(step(0.5, fract(time.mul(0.7))).mul(night.mul(5).add(1)));
 // The state broadcast on the towers' screens: rows of glyphs that change, scanlines, and now and then a burst of static
 // where someone hijacks it.
 const screen = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
+screen.userData.glows = true;
 {
   const cell = floor(uv().mul(vec2(22, 9)));
   const glyph = step(0.55, hash(cell.x.mul(17).add(cell.y.mul(131)).add(floor(time.mul(1.5)).mul(7))));
@@ -908,26 +913,21 @@ export function createCityView(physics: RAPIER.World, c: City, buildings: Blocks
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, shadows = true) => {
     const m = new THREE.Mesh(geometry, material);
     m.castShadow = m.receiveShadow = shadows;
+    if (material === water || material === still) reflective(m);
+    else mirrorable(m);
     group.add(m);
     return m;
   };
 
   /** The city's water: dark and glassy, a ripple in its gloss; `glint`: how much its ripples catch the city's lights at night. */
   const makeWater = (glint: number, swell = 1) => {
-    const water = new THREE.MeshStandardNodeMaterial({ roughness: 0.22, metalness: 0 });
+    const water = new THREE.MeshStandardNodeMaterial({ roughness: 0.12, metalness: 0 });
+    water.envNode = reflecting(skyLight, 0.9, 0.6);
     water.colorNode = mix(color(look.water[0]), color(look.water[1]), night); // murky by day, black at night
     const p = positionLocal.xz;
-    const near = smoothstep(240, 40, positionView.z.negate()); // ripples would alias into stripes further off
-    let nx: THREE.Node<'float'> = float(0);
-    let nz: THREE.Node<'float'> = float(0);
-    for (const [dx, dz, len, amp] of [[0.6, 0.8, 7, 0.02], [-0.9, 0.4, 3.3, 0.014], [0.2, -1, 1.7, 0.008]]) {
-      const k = (2 * Math.PI) / len;
-      const wave = cos(p.x.mul(dx * k).add(p.y.mul(dz * k)).sub(time.mul(Math.sqrt(9.81 * k) * 0.5))).mul(near);
-      nx = nx.sub(wave.mul(dx * k * amp * swell));
-      nz = nz.sub(wave.mul(dz * k * amp * swell));
-    }
-    water.normalNode = transformNormalToView(normalize(vec3(nx, 1, nz)));
-    if (glint) water.emissiveNode = mix(lampColour, mix(color(0xff4fa0), color(0x34f0d8), noise2(p.mul(0.05)).mul(0.5).add(0.5)), Math.min(1, look.neon * 0.5)).mul(smoothstep(0.03 * swell, 0.08 * swell, nx.abs().add(nz.abs()))).mul(night.mul(glint));
+    const tilt = ripples(p).mul(0.05 * swell).toVar();
+    water.normalNode = transformNormalToView(normalize(vec3(tilt.x.negate(), 1, tilt.y.negate())));
+    if (glint) water.emissiveNode = mix(lampColour, mix(color(0xff4fa0), color(0x34f0d8), noise2(p.mul(0.05)).mul(0.5).add(0.5)), Math.min(1, look.neon * 0.5)).mul(smoothstep(0.03 * swell, 0.08 * swell, tilt.x.abs().add(tilt.y.abs()))).mul(night.mul(glint));
     return water;
   };
   const water = makeWater(0); // the river: black, its own lamps and reflections on it
@@ -1460,6 +1460,7 @@ export function createCityView(physics: RAPIER.World, c: City, buildings: Blocks
       const h = 2.2 * r;
       put([new THREE.CylinderGeometry(0.07 * r, 0.13 * r, h, 14).translate(0, h / 2, 0)], concrete);
       const receiver = new THREE.MeshBasicNodeMaterial();
+      receiver.userData.glows = true;
       receiver.colorNode = color(0xfff2c8).mul(night.oneMinus().mul(6).add(0.6)); // it blazes by day, as the real ones do
       put([new THREE.CylinderGeometry(0.09 * r, 0.09 * r, 0.22 * r, 14).translate(0, h + 0.11 * r, 0)], receiver, false);
       const mirrors: THREE.BufferGeometry[] = [];

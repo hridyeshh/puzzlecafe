@@ -4,23 +4,26 @@ import { CHUNK } from './chunk.ts';
 import { FRONT } from './cities.ts';
 import type { Fields } from './fields.ts';
 import { hash, rand } from './hash.ts';
+import { newFlow } from './rivers.ts';
 import { laneOf } from './roads.ts';
 import type { World } from './world.ts';
 
-export type Biome = 'sea' | 'coast' | 'country' | 'mountains' | 'desert';
-export const BIOMES: Exclude<Biome, 'sea'>[] = ['coast', 'country', 'mountains', 'desert'];
+export type Biome = 'sea' | 'coast' | 'country' | 'rainforest' | 'mountains' | 'desert';
+export const BIOMES: Exclude<Biome, 'sea'>[] = ['coast', 'country', 'rainforest', 'mountains', 'desert'];
 
 export function biomeAt(f: Fields, x: number, z: number): Biome {
   const c = f.continent(x, z);
   if (c < 0) return 'sea';
   if (f.alpine(x, z) > 0.5) return 'mountains';
   if (f.arid(x, z) > 0.5) return 'desert';
+  if (f.jungle(x, z) > 0.5) return 'rainforest';
   return c < 0.18 ? 'coast' : 'country';
 }
 
 const WORDS: Record<Exclude<Biome, 'sea'>, [string[], string[]]> = {
   coast: [['Lavender', 'Olive', 'Cypress', 'Saffron', 'Lemon', 'Fig', 'Azure', 'Salt'], ['Coast', 'Bay', 'Shore', 'Riviera', 'Cove', 'Point']],
   country: [['Golden', 'Willow', 'Meadow', 'Hazel', 'Barley', 'Linden', 'Clover'], ['Hills', 'Vale', 'Downs', 'Fields', 'Hollow']],
+  rainforest: [['Emerald', 'Orchid', 'Monsoon', 'Jade', 'Parrot', 'Fern', 'Green'], ['Rainforest', 'Jungle', 'Wilds', 'Canopy', 'Forest']],
   mountains: [['Granite', 'Eagle', 'Silver', 'Frost', 'Pine', 'Cloud', 'High'], ['Peaks', 'Range', 'Pass', 'Ridge', 'Heights']],
   desert: [['Red', 'Amber', 'Copper', 'Sun', 'Dune', 'Ochre', 'Mirage'], ['Mesa', 'Flats', 'Sands', 'Basin', 'Canyon']],
 };
@@ -100,16 +103,57 @@ export function roadNear(world: World, x: number, z: number, keep = (_x: number,
  */
 export function findPlace(world: World, biome: Exclude<Biome, 'sea'>, x: number, z: number): { x: number; z: number; yaw: number } | null {
   const f = world.fields;
+  const there = (px: number, pz: number) => biomeAt(f, px, pz) === biome && (biome !== 'rainforest' || f.jungle(px, pz) > 0.95); // deep in it
   for (let ring = 0; ring <= 60; ring++) {
     for (let i = -ring; i <= ring; i++) {
       for (let j = -ring; j <= ring; j++) {
         if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
         const px = x + i * 1500;
         const pz = z + j * 1500;
-        if (biomeAt(f, px, pz) !== biome) continue;
-        const best = roadNear(world, px, pz, (rx, rz) => biomeAt(f, rx, rz) === biome);
+        if (!there(px, pz)) continue;
+        const best = roadNear(world, px, pz, there);
         if (best) return best;
       }
+    }
+  }
+  return null;
+}
+
+/** Waters worth a drive. */
+export type Sight = 'river' | 'lake' | 'waterfall' | 'glacier';
+export const SIGHTS: Sight[] = ['river', 'lake', 'waterfall', 'glacier'];
+
+/** The road by the nearest such sight to (x, z) that has one near enough to see it from, within 48 km. Null if none has. */
+export function findSight(world: World, sight: Sight, x: number, z: number): { x: number; z: number; yaw: number } | null {
+  const f = world.fields;
+  const flow = newFlow();
+  const reach = { river: 60, lake: 60, waterfall: 340, glacier: 420 }[sight]; // m from the road
+  /** Does nothing stand between a car at (ax, az) and the point `h` m high at (bx, bz)? */
+  const seen = (ax: number, az: number, bx: number, bz: number, h: number) => {
+    const eye = world.standAt(ax, az) + 3;
+    for (let k = 1; k < 14; k++) if (world.heightAt(ax + ((bx - ax) * k) / 16, az + ((bz - az) * k) / 16) > eye + ((h - eye) * k) / 16) return false;
+    return true;
+  };
+  for (let r = 6000, inner = 0; r <= 48000; inner = r, r *= 2) {
+    const { courses, lakes } = f.rivers.near(x - r, z - r, x + r, z + r);
+    const spots: [x: number, z: number, h: number][] = [];
+    if (sight === 'lake') for (const l of lakes) if (l.r > 120) spots.push([l.x, l.z, 0]);
+    for (const c of courses) {
+      if (sight === 'glacier') {
+        if (c.snout) spots.push([c.x[c.x.length - 1], c.z[c.z.length - 1], c.level[c.x.length - 1] + 5]);
+      } else if (sight !== 'lake' && !c.ice) {
+        for (let k = 0; k + 1 < c.x.length; k++) if (sight === 'waterfall' ? c.level[k] - c.level[k + 1] > 7 : k % 6 === 0 && c.half[k] > 9) spots.push([c.x[k + 1], c.z[k + 1], c.level[k + 1] + 0.3 * (c.level[k] - c.level[k + 1])]);
+      }
+    }
+    const far = spots.map((s) => [Math.hypot(s[0] - x, s[1] - z), s] as const).filter(([d]) => d > inner && d <= r).sort((a, b) => a[0] - b[0]);
+    for (const [, [sx, sz, h]] of far) {
+      const best = roadNear(world, sx, sz, (rx, rz) => {
+        if (sight === 'waterfall' || sight === 'glacier') return Math.hypot(rx - sx, rz - sz) < reach && seen(rx, rz, sx, sz, h);
+        const { bank, soft } = f.rivers.at(rx, rz, flow);
+        return bank > 12 && bank < reach && !!soft === (sight === 'lake');
+      });
+      if (!best) continue;
+      return sight === 'river' ? best : { ...best, yaw: Math.atan2(sx - best.x, sz - best.z) }; // drawn up to look at it
     }
   }
   return null;

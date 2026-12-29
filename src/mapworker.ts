@@ -1,7 +1,7 @@
 // Draws map tiles off the main thread: land and sea, then roads, on an OffscreenCanvas. The cafés and stations on a
 // tile go back as points, so the main thread can badge them at a constant size, and its farms by name.
 import { riverAt, urban, waterAt } from './world/cities.ts';
-import { COAST_C, type Sample, smoothstep } from './world/fields.ts';
+import { COAST_C, type Sample, newSample, smoothstep } from './world/fields.ts';
 import { regionsIn } from './world/places.ts';
 import type { PoiKind } from './world/pois.ts';
 import { ROAD_HALF } from './world/roads.ts';
@@ -37,6 +37,9 @@ const SNOW = [236, 238, 242];
 const DESERT = [222, 182, 126];
 const PAVING = [150, 140, 128]; // a city
 const RIVER = [26, 34, 44];
+const LAKE = [70, 134, 158]; // country rivers and lakes
+const JUNGLE = [46, 104, 62];
+const GLACIER = [206, 228, 240];
 const ICE = [214, 230, 238]; // a frozen lake
 const PAD = 120; // m of roads beyond the tile: strokes run on across its edge, and POIs see junctions out there
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
@@ -54,7 +57,7 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
   // high, desert) and hill-shaded from the north-west, so ranges read at a glance. One extra row and column of
   // heights lets each pixel shade against its neighbours.
   const n = px / 2;
-  const s: Sample = { c: 0, smooth: 0, detail: 0, peak: 0, alpine: 0, arid: 0 };
+  const s: Sample = newSample();
   const city = world.fields.cityAt(x0 + size / 2, z0 + size / 2, size); // the one this tile may show
   const river = { across: 0, past: 0 };
   const heights = new Float32Array((n + 1) * (n + 1));
@@ -62,11 +65,16 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
   for (let j = 0; j <= n; j++) {
     for (let i = 0; i <= n; i++) {
       world.fields.sample(x0 + (i - 0.5) * 2 * m, z0 + (j - 0.5) * 2 * m, s);
-      const h = s.c < 0 ? 0 : s.smooth + s.detail + s.peak;
+      const h = s.c < 0 ? 0 : s.ice > 0.5 ? s.top : s.smooth + s.detail + s.peak;
       heights[j * (n + 1) + i] = h;
       if (i === 0 || j === 0) continue;
       let rgb = s.c < 0 ? mix(SHALLOW, DEEP, Math.min(1, -s.c * 6)) : s.c < COAST_C * 0.4 ? SAND : mix(LOW, HIGH, Math.min(1, s.c * 1.5));
       if (s.c >= 0) rgb = mix(mix(mix(rgb, ALPINE, s.alpine), DESERT, s.arid), SNOW, smoothstep(430, 520, h));
+      if (s.c >= 0) {
+        rgb = mix(rgb, JUNGLE, s.jungle * 0.85);
+        rgb = mix(rgb, GLACIER, s.ice);
+        if (s.bank < Math.max(1, m * 0.9)) rgb = LAKE; // a river at least a pixel or two wide, however far out the map is
+      }
       // A city: paved where it is built up (open land in its outskirts and across the river), sand down to its river,
       // the river dark.
       const [wx, wz] = [x0 + (i - 0.5) * 2 * m, z0 + (j - 0.5) * 2 * m];

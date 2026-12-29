@@ -200,6 +200,7 @@ const STYLES: Record<string, CafeStyle> = {
   mountains: { walls: mat(0x6e4c31, 0.85), trim: mat(0x4a3322, 0.8), deck: wood, fascia: '#e6d3ad', roof: mat(0x45484f, 0.75) }, // lodge
   desert: { walls: mat(0xd8a26b, 0.95), trim: terracotta, deck: mat(0xc0764f, 0.9), fascia: '#f0dcc0', roof: null }, // diner
 };
+STYLES.rainforest = STYLES.mountains; // timber among the trees
 
 /**
  * A paperboxd bookstore café after the concept art: a pale stone front with a deep glass room of bookshelves and

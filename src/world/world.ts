@@ -3,10 +3,10 @@ import { APPROACH, type Blocks, FOOT, makeBlocks } from './blocks.ts';
 import type { City } from './cities.ts';
 import { type Area, CHUNK, type Grid, buildChunk, farAt, latticeDist, sampleGrid, shape, trees } from './chunk.ts';
 import { CORN_HALF, makeCornfields } from './corn.ts';
-import { COAST_C, type Sample, makeFields } from './fields.ts';
+import { COAST_C, type Sample, makeFields, newSample } from './fields.ts';
 import { placePois } from './pois.ts';
 import { makeVillages } from './villages.ts';
-import { LANE, type Near, RoadIndex, makeRoads, traceCoast } from './roads.ts';
+import { LANE, type Near, ROAD_HALF, RoadIndex, makeRoads, traceCoast } from './roads.ts';
 
 const MARGIN = 200; // m of roads and junctions loaded around a chunk
 const POI_MARGIN = 140; // m around a chunk within which its area places POIs
@@ -34,7 +34,7 @@ export function makeWorld(seed: number) {
     return made;
   }
 
-  const sample: Sample = { c: 0, smooth: 0, detail: 0, peak: 0, alpine: 0, arid: 0 };
+  const sample: Sample = newSample();
   const near: Near = { d: 0, h: 0 };
   /** Terrain height at x, z; equal to the chunk meshes at their vertices. */
   function heightAt(x: number, z: number): number {
@@ -42,6 +42,12 @@ export function makeWorld(seed: number) {
     const far = farAt(x, z, (gx, gz) => latticeDist(a.index, gx, gz));
     const pads = a.pois.filter((p) => p.pad > 0);
     return shape(fields.sample(x, z, sample), a.index.near(x, z, near), far, pads, x, z);
+  }
+
+  /** What a car stands on at x, z: a road's surface on it (on a bridge that is not the ground), else the ground. */
+  function standAt(x: number, z: number): number {
+    const { d, h } = area(Math.floor(x / CHUNK), Math.floor(z / CHUNK)).index.near(x, z, near);
+    return d < ROAD_HALF ? h : heightAt(x, z);
   }
 
   const villages = makeVillages(fields, area, heightAt);
@@ -128,6 +134,7 @@ export function makeWorld(seed: number) {
     fields,
     area,
     heightAt,
+    standAt,
     spawn,
     mapData,
     villages,

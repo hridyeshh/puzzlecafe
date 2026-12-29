@@ -1,7 +1,7 @@
 // Villages: clusters of houses on the hills behind the coast and in the countryside, off the roads, as in the concept
 // art. Pure: decided from the seed, the fields, the roads and POIs around them (through `area`) and the terrain.
 import { type Area, CHUNK } from './chunk.ts';
-import { type Fields, smoothstep } from './fields.ts';
+import { type Fields, newSample, smoothstep } from './fields.ts';
 import { hash, rand } from './hash.ts';
 import type { Near } from './roads.ts';
 
@@ -36,7 +36,7 @@ export function makeVillages(f: Fields, area: (cx: number, cz: number) => Area, 
   const near: Near = { d: 0, h: 0 };
   const areaAt = (x: number, z: number) => area(Math.floor(x / CHUNK), Math.floor(z / CHUNK));
   const roadDist = (x: number, z: number) => areaAt(x, z).index.near(x, z, near).d;
-  const sample = { c: 0, smooth: 0, detail: 0, peak: 0, alpine: 0, arid: 0 };
+  const sample = newSample();
   /** The land at x, z without the roads' levelling: enough to find a hill. */
   const land = (x: number, z: number) => {
     f.sample(x, z, sample);
@@ -54,7 +54,7 @@ export function makeVillages(f: Fields, area: (cx: number, cz: number) => Area, 
       const z = (j + 0.15 + 0.7 * rand(seed, i, j, 62 + 2 * k)) * CELL;
       const c = f.continent(x, z);
       if (c < 0.07 || f.alpine(x, z) > 0.3 || f.arid(x, z) > 0.3) continue;
-      if (f.cityAt(x, z, 400) || f.trackAt(x, z, 400)) continue; // not up against a city or a track
+      if (f.cityAt(x, z, 400) || f.trackAt(x, z, 400) || f.water(x, z) < 90 || f.jungle(x, z) > 0.5) continue; // not up against a city or a track, nor in a river or the rainforest
       let around = 0;
       for (let a = 0; a < 4; a++) around += land(x + Math.cos(a * 1.57) * 140, z + Math.sin(a * 1.57) * 140) / 4;
       const score = land(x, z) - around + 25 * (1 - smoothstep(0.07, 0.3, c));
@@ -76,7 +76,7 @@ export function makeVillages(f: Fields, area: (cx: number, cz: number) => Area, 
       const d = 5 + r(4) * 3;
       const foot = Math.hypot(w, d) / 2;
       if (houses.some((o) => Math.hypot(o.x - x, o.z - z) < 0.8 * (foot + Math.hypot(o.w, o.d) / 2) + 1)) continue;
-      if (f.continent(x, z) < 0.04 || roadDist(x, z) < CLEAR + foot) continue;
+      if (f.water(x, z) < 14 + foot || f.continent(x, z) < 0.04 || roadDist(x, z) < CLEAR + foot) continue;
       if (areaAt(x, z).pois.some((p) => Math.hypot(p.x - x, p.z - z) < (p.pad > 0 ? p.pad + 6 : 14) + foot)) continue;
       const gx = heightAt(x + 3, z) - heightAt(x - 3, z);
       const gz = heightAt(x, z + 3) - heightAt(x, z - 3);

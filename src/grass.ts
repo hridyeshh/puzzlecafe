@@ -26,8 +26,16 @@ export interface Ground {
   nx: number;
   nz: number;
   cold: number;
+  arid: number; // 0–1 each: desert, bare soil or gravel, under trees
+  soil: number;
+  verge: number; // 0–1: a road or its gravel shoulder
+  wood: number;
+  open: number; // 0–1: open land, not a city's paving, a pad or the water's edge
+  strand: number; // by water: a half at its edge, 1 out in it, 0 past its shore
   grow: number; // 0–1: how much grass the ground takes
 }
+
+export const newGround = (): Ground => ({ y: 0, r: 0, g: 0, b: 0, nx: 0, nz: 0, cold: 0, arid: 0, soil: 0, verge: 0, wood: 0, open: 0, strand: 0, grow: 0 });
 
 const BLADES = 12;
 /** One tuft about 1 m across (scaled per tuft): BLADES blades leaning out, each one triangle, with how far up (0–1)
@@ -111,7 +119,7 @@ export function createGrass(ground: (x: number, z: number, out: Ground) => boole
   mesh.receiveShadow = true; // solid, so only the blades in sight are shaded: shadows cost no more than on the ground
   mesh.matrixAutoUpdate = false;
 
-  const g: Ground = { y: 0, r: 0, g: 0, b: 0, nx: 0, nz: 0, cold: 0, grow: 0 };
+  const g = newGround();
   let i0 = Number.NaN; // the window's lowest cell
   let j0 = Number.NaN;
   let dirty = false;

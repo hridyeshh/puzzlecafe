@@ -13,8 +13,6 @@ const SOURCES = {
   leavesA: 'tree_small_02/tree_small_02_leaves_alpha_1k.jpg',
   fir: 'fir_tree_01/fir_tree_01_twig_diff_1k.jpg',
   firA: 'fir_tree_01/fir_tree_01_twig_alpha_1k.jpg',
-  grass: 'grass_medium_01/grass_medium_01_diff_1k.jpg',
-  grassA: 'grass_medium_01/grass_medium_01_alpha_1k.jpg',
   bark: 'pine_tree_01/pine_tree_01_bark_diff_1k.jpg',
 };
 const cache = `${tmpdir()}/puzzlecafe-plants`;
@@ -101,14 +99,44 @@ const png = await page.evaluate(async (uri) => {
     const a = (i / 16) * 6.28 + rnd() * 0.4;
     stamp(twig, 256 + Math.cos(a) * 55, 256 + Math.sin(a) * 55, 0.32 + rnd() * 0.08, a + Math.PI / 2, [162, 600], 0.8 + i * 0.015, leafCell);
   }
-  // Fir branch (512, 0, 512, 512): the big sprig, its stem at the bottom middle.
+  // Fir bough (512, 0, 512, 512): its stem at the bottom middle, sprigs down both sides, shorter toward the tip; a darker
+  // layer under a lighter one, so it reads as thick with needles.
   const sprig = sprite('fir', 'firA', [312, 402, 350, 400]);
-  stamp(sprig, 768, 508, 1.24, 0, [178, 398], 1, [512, 0, 512, 512]);
-  // Grass tufts (0, 512, 512, 256) and (512, 512, 512, 256): their roots 4 px above the cell's foot.
-  const tuftA = sprite('grass', 'grassA', [200, 758, 305, 134]);
-  const tuftB = sprite('grass', 'grassA', [598, 772, 240, 112]);
-  stamp(tuftA, 256, 764, 500 / 305, 0, [152, 134], 1, [0, 512, 512, 256]);
-  stamp(tuftB, 768, 764, 500 / 240, 0, [120, 112], 1, [512, 512, 512, 256]);
+  const firCell = [512, 0, 512, 512];
+  for (const [layer, shade] of [[0, 0.5], [1, 0.75], [2, 1.05]]) {
+    for (let i = 0; i < 17; i++) {
+      const t = (i + layer * 0.33 + rnd() * 0.3) / 17.5;
+      const side = i % 2 ? 1 : -1;
+      stamp(sprig, 768 - side * 8, 520 - t * 410, 0.52 * (1 - 0.6 * t) * (0.85 + rnd() * 0.3), side * (0.95 - 0.4 * t + (rnd() - 0.5) * 0.3), [178, 398], shade * (0.85 + rnd() * 0.2), firCell);
+      if (i % 3 === 0) stamp(sprig, 768, 530 - t * 380, 0.36, (rnd() - 0.5) * 0.5, [178, 398], shade * 0.95, firCell);
+    }
+    stamp(sprig, 768, 190 - layer * 20, 0.44, (rnd() - 0.5) * 0.2, [178, 398], shade, firCell);
+  }
+  // Hanging growth (0, 512, 256, 256): strands of leafy twigs down from the top, for willows and creepers.
+  const hangCell = [0, 512, 256, 256];
+  for (let i = 0; i < 15; i++) {
+    let x = 16 + ((i * 7) % 15) * 16 + rnd() * 8;
+    const long = 0.35 + 0.65 * rnd();
+    for (let y = -10 - rnd() * 20; y < 245 * long; y += 24 + rnd() * 12) {
+      x += (rnd() - 0.5) * 7;
+      stamp(twig, x, 512 + y, 0.06 + rnd() * 0.03, Math.PI + (rnd() - 0.5) * 1.1, [162, 600], 0.6 + (i / 15) * 0.5, hangCell);
+    }
+  }
+  // A small-leaved spray (256, 512, 256, 256), for birches: twigs fanning up from the foot.
+  const sprayCell = [256, 512, 256, 256];
+  for (let i = 0; i < 40; i++) {
+    const a = (((i * 0.7549) % 1) - 0.5) * 2.1;
+    const far = 20 + ((i * 0.5698) % 1) * 150;
+    stamp(twig, 384 + Math.sin(a) * far, 750 - Math.cos(a) * far, 0.085 + rnd() * 0.03, a + (rnd() - 0.5) * 1.2, [162, 600], 0.6 + (i / 40) * 0.45, sprayCell);
+  }
+  // Broad leaves (512, 512, 512, 256), for the rainforest: the same twigs large, in a dome.
+  const broadCell = [512, 512, 512, 256];
+  for (let i = 0; i < 44; i++) {
+    const a = (((i * 0.618) % 1) - 0.5) * Math.PI;
+    const far = 0.15 + 0.75 * (i / 44);
+    stamp(twig, 768 + Math.sin(a) * far * 190, 775 - Math.cos(a) * far * 130, 0.17 + rnd() * 0.05, a + (rnd() - 0.5) * 0.9, [162, 600], 0.5 + (i / 44) * 0.55, broadCell);
+  }
+  seed = 1234; // the scrub's own, whatever is drawn before it
   // Bark (0, 768, 256, 256), and plain (256, 768, 256, 256) for what is only painted.
   const bark = sprite('bark', null, [0, 0, 1024, 1024]);
   stamp(bark, 128, 896, 0.25, 0, [512, 512], 1, [0, 768, 256, 256]);
