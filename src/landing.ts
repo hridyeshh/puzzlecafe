@@ -69,7 +69,8 @@ const floats = (g: Game, spots: number[][]) => {
 const PLACES: Record<string, string> = {
   'Today’s drive': 'place=today', 'Where I left off': 'continue', Coast: '', Countryside: 'place=country', Mountains: 'place=mountains', Desert: 'place=desert',
   Prakashi: 'place=prakashi&t=19.5', Indrapuri: 'place=indrapuri&t=8', Saptadweep: 'place=saptadweep&t=20', Gulabgarh: 'place=gulabgarh&t=17',
-  Sutanuti: 'place=sutanuti&t=18.2', Udyanapuri: 'place=udyanapuri&t=19.6', Himmarg: 'place=himmarg&t=15', Airport: 'place=airport&t=17',
+  Sutanuti: 'place=sutanuti&t=18.2', Udyanapuri: 'place=udyanapuri&t=19.6', Himmarg: 'place=himmarg&t=15',
+  Kayalpuram: 'place=kayalpuram&t=17.4', Kurinji: 'place=kurinji&t=7.6', Lavanpur: 'place=lavanpur&t=18', Airport: 'place=airport&t=17',
   Motidweep: 'place=motidweep&t=10', Agnidweep: 'place=agnidweep&t=17.5', Stambha: 'place=stambha&t=16.5', 'Undersea tunnel': 'place=tunnel&t=11', Skyway: 'place=skyway-udyanapuri&t=18.6',
 };
 

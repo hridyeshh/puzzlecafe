@@ -2,9 +2,9 @@
 // Every third grid line is a highway (~3 km cells): straighter, unbroken, with shoulders; the rest are narrow local roads.
 import { BLOCK, type City, DAM, GHAT, plan, riverAt, themeOf, urban } from './cities.ts';
 import { COAST_C, type Fields, smoothstep } from './fields.ts';
-import { hash } from './hash.ts';
+import { hash, rand } from './hash.ts';
 import type { Isle } from './isles.ts';
-import { GRID } from './nodes.ts';
+import { GRID, MS, type Point, catmullRom } from './nodes.ts';
 import { type Airport, airportAt, airportRoads } from './airport.ts';
 import { skyway } from './skyway.ts';
 import { type Site, type Track, accessLane, circuit } from './tracks.ts';
@@ -15,10 +15,11 @@ export const LOCAL_HALF = 3.3; // m: narrow lanes, too narrow for edge lines
 export const LANE = ROAD_HALF / 2; // m from the centreline to the middle of a lane
 /** The middle of a lane on road `r`: LANE, or the middle of a local road's narrower lane. */
 export const laneOf = (r: { half: number }) => Math.min(LANE, r.half / 2);
-export const MS = 8; // m between road vertices, and the marching-squares step
 export const TRACK_HALF = 7; // m: a race circuit's half width
 const CELL = 32; // m buckets for nearest-road queries
 
+export const EARTH = 1;
+export const SETTS = 2;
 /** A road polyline as flat per-vertex arrays. */
 export interface Road {
   coast: boolean;
@@ -29,6 +30,7 @@ export interface Road {
   tube?: true; // a tunnel's road, along the seabed
   track?: true; // a race track's road (its circuit, perimeter or access lane): no cafés, stations or hoardings on it
   loop?: true; // closed: its last point repeats its first (a track's circuit)
+  made?: typeof EARTH | typeof SETTS; // of red earth or cut stones; of asphalt if it does not say
   id: number; // hash of the grid edge piece; 0 on the coast road
   half: number; // m from the centreline to the edge of the asphalt
   x: number[];
@@ -45,10 +47,19 @@ export interface Junction {
   half: number; // of the widest road meeting here
 }
 
-type Point = [number, number, number, number]; // x, z, unit tangent x, z
 
 function newRoad(coast: boolean, id: number, half: number, pass = false): Road {
   return { coast, pass, id, half, x: [], z: [], h: [], nx: [], nz: [] };
+}
+
+/** What a country lane is made of: some of red earth in the low, wet country, a few of cut stones; none by a city or in the desert. */
+function madeOf(f: Fields, r: Road): Road['made'] {
+  const k = r.x.length >> 1;
+  const [x, z] = [r.x[k], r.z[k]];
+  const u = rand(f.seed, r.id, 0, 193);
+  if (u > 0.36 || f.arid(x, z) > 0.25 || f.cityAt(x, z, 1500) || f.trackAt(x, z, 600)) return undefined;
+  if (u < 0.1) return SETTS;
+  return f.alpine(x, z) < 0.4 && (f.jungle(x, z) > 0.3 || f.continent(x, z) < 0.75) ? EARTH : undefined;
 }
 
 function add(f: Fields, r: Road, x: number, z: number, nx: number, nz: number) {
@@ -218,19 +229,6 @@ export function traceCoast(f: Fields, x0: number, z0: number, x1: number, z1: nu
   return roads;
 }
 
-export function catmullRom(p0: number[], p1: number[], p2: number[], p3: number[], t: number): Point {
-  const t2 = t * t;
-  const t3 = t2 * t;
-  const pos = (a: number, b: number, c: number, d: number) =>
-    0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (3 * b - a - 3 * c + d) * t3);
-  const der = (a: number, b: number, c: number, d: number) =>
-    0.5 * (c - a + 2 * (2 * a - 5 * b + 4 * c - d) * t + 3 * (3 * b - a - 3 * c + d) * t2);
-  const tx = der(p0[0], p1[0], p2[0], p3[0]);
-  const tz = der(p0[1], p1[1], p2[1], p3[1]);
-  const l = Math.hypot(tx, tz) || 1;
-  return [pos(p0[0], p1[0], p2[0], p3[0]), pos(p0[1], p1[1], p2[1], p3[1]), tx / l, tz / l];
-}
-
 /** A cubic Hermite curve from a, heading along unit (ta), to b, heading along unit (tb), every ~MS m; a left out. */
 function hermite(a: number[], ta: number[], b: number[], tb: number[]): Point[] {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -258,7 +256,16 @@ interface Edge {
 export function makeRoads(f: Fields) {
   const seed = f.seed;
   const edges = new Map<string, Edge>();
-  const { nodeAt, land, highway, exists, isJunction, around } = f.nodes;
+  const { nodeAt, land, highway, exists, isJunction, around, arms, straight, onward } = f.nodes;
+
+  /** How high the roads that end at sea-side node (i, j) meet: as high as one that runs on through it, if one does. */
+  function meeting(i: number, j: number): number {
+    const [x, z] = nodeAt(i, j);
+    const over = arms(i, j).find((e) => straight(i, j, e));
+    let [best, h] = [12, f.smooth(x, z)];
+    for (const r of over ? edge(over[0], over[1], over[2]).pieces : []) r.x.forEach((px, k) => Math.hypot(px - x, r.z[k] - z) < best && ([best, h] = [Math.hypot(px - x, r.z[k] - z), r.h[k]]));
+    return h;
+  }
 
   function buildEdge(i: number, j: number, dir: number): Edge {
     const di = 1 - dir;
@@ -280,19 +287,10 @@ export function makeRoads(f: Fields) {
       const steps = Math.ceil((Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 1.15) / MS);
       for (let s = 0; s <= steps; s++) pts.push(catmullRom(p0, p1, p2, p3, s / steps));
     }
-    // An edge toward a sea-side node runs on in a straight line until it reaches the coast road (or a city's ring).
-    const runOn = (from: Point, sign: number) => {
-      const out: Point[] = [];
-      for (let k = 1; k <= 100; k++) {
-        const x = from[0] + from[2] * sign * MS * k;
-        const z = from[1] + from[3] * sign * MS * k;
-        out.push([x, z, from[2], from[3]]);
-        if (f.open(x, z) < COAST_C) break;
-      }
-      return out;
-    };
-    if (!lb) pts = pts.concat(runOn(pts[pts.length - 1], 1));
-    if (!la) pts = runOn(pts[0], -1).reverse().concat(pts);
+    const sea = la ? [i + di, j + dj] : [i, j]; // its sea-side node, if it has one
+    const on = la && lb ? null : onward(i, j, dir);
+    const ends = on?.length === 0; // at that node
+    if (on) pts = la ? pts.concat(on) : on.reverse().concat(pts);
     const c = pts.map((p) => f.open(p[0], p[1]) - COAST_C);
     const cross = (a: Point, b: Point, ca: number): Point => {
       let lo = 0;
@@ -314,11 +312,20 @@ export function makeRoads(f: Fields) {
     let run: Point[] = [];
     let tees: Point[] = [];
     let fromNode = false;
-    const finish = (toNode: boolean) => {
+    let fromEnd = false; // or from a sea-side node it ends at
+    const finish = (toNode: boolean, toEnd = false) => {
       if (run.length > 1 && (fromNode || toNode)) {
         const r = newRoad(false, hash(seed, id, edge.pieces.length), half, pass !== null);
         for (const [x, z, tx, tz] of run) add(f, r, x, z, -tz, tx);
-        ease(f, r, [!fromNode, !toNode]);
+        if (fromEnd || toEnd) {
+          const h = (r.h[toEnd ? r.h.length - 1 : 0] = meeting(sea[0], sea[1]));
+          const meet = arms(sea[0], sea[1]);
+          const [a, b, d] = meet.find((e) => !straight(sea[0], sea[1], e))!; // the first that ends here speaks for all
+          const [x, z] = nodeAt(sea[0], sea[1]);
+          if (a === i && b === j && d === dir && meet.length > 1) edge.tees.push({ x, z, h, half: meet.some((e) => highway(e[0], e[1], e[2])) ? HIGHWAY_HALF : LOCAL_HALF });
+        }
+        ease(f, r, [!fromNode && !fromEnd, !toNode && !toEnd]);
+        if (half === LOCAL_HALF && !pass) r.made = madeOf(f, r);
         edge.pieces.push(r);
         edge.boxes.push([Math.min(...r.x), Math.min(...r.z), Math.max(...r.x), Math.max(...r.z)]);
         for (const [x, z] of tees) edge.tees.push({ x, z, h: f.smooth(x, z), half: Math.max(half, onRing(f.cities, x, z) ? HIGHWAY_HALF : ROAD_HALF) });
@@ -330,6 +337,7 @@ export function makeRoads(f: Fields) {
       if (c[k] >= 0) {
         if (run.length === 0) {
           fromNode = k === 0 && la;
+          fromEnd = k === 0 && !la && ends;
           if (k > 0) {
             const p = cross(pts[k - 1], pts[k], c[k - 1]);
             run.push(p);
@@ -344,7 +352,7 @@ export function makeRoads(f: Fields) {
         finish(false);
       }
     }
-    if (run.length > 0) finish(lb);
+    if (run.length > 0) finish(lb, la && ends);
     return edge;
   }
 

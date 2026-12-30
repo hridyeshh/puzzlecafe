@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PEAK, RAPIER, addFixed, addTerrain, type Car, createCar, createWorld, type Intent, keyedSteer, steerLock, tyre } from './physics.ts';
+import { PEAK, RAPIER, addFixed, addTerrain, addWalls, type Car, createCar, createWorld, type Intent, keyedSteer, steerLock, tyre } from './physics.ts';
 import { CHUNK, N, RES, STEP, colliderHeights } from './world/chunk.ts';
 import { CABLE, LAMP, POLE, posts } from './world/blocks.ts';
 import { makeWorld } from './world/world.ts';
@@ -277,5 +277,35 @@ test('a car at speed hits a street lamp, a power pole and a cable post rather th
       far = Math.max(far, car.body.translation().z);
     }
     assert.ok(far < 80, `kind ${kind}: the car got to z ${far.toFixed(1)}, past the post at 80`);
+  }
+});
+
+test('a car scraping along a guard rail slides on past the end of every piece of it', async () => {
+  const M = RES + 1;
+  for (const grade of [0, 0.084]) for (const bend of [0, 0.001, 0.04, -0.04]) for (const kmh of [40, 90]) {
+    const world = await createWorld();
+    const ramp = new Float32Array(M * M);
+    for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) ramp[i * M + j] = (j * STEP - CHUNK / 2) * grade;
+    addTerrain(world, ramp, 0, 0);
+    const pieces: number[] = [];
+    let [x, z, yaw] = [4.2, -110, 0];
+    for (let k = 0; k < 28; k++, yaw += bend) { // as barriers() makes them, 8 m each
+      const [dx, dz] = [Math.sin(yaw) * 4, Math.cos(yaw) * 4];
+      pieces.push(x + dx, (z + dz) * grade - 0.07, z + dz, yaw, 4, 0.93, 2 * dz * grade);
+      [x, z] = [x + 2 * dx, z + 2 * dz];
+    }
+    addWalls(world, Float32Array.from(pieces));
+    const car = createCar(world, 2.4, -100 * grade + 0.8, -100, 0.05);
+    const v = kmh / 3.6;
+    let worst = 0;
+    for (let t = 0; t < 200; t++) {
+      if (t === 20) car.body.setLinvel({ x: 0.05 * v, y: v * grade, z: v }, true);
+      const was = car.speed();
+      car.update({ steer: t < 20 ? 0 : 0.1, throttle: t < 20 ? 0 : 0.5, brake: 0 }, 1 / 60);
+      world.step();
+      if (t > 20) worst = Math.max(worst, was - car.speed());
+    }
+    assert.ok(worst < 2 && car.speed() > v / 2, `${kmh} km/h, bend ${bend}, grade ${grade}: lost ${worst.toFixed(1)} m/s at once, ${car.speed().toFixed(1)} left`);
+    world.free();
   }
 });

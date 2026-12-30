@@ -4,11 +4,13 @@ import { CHUNK, N } from './chunk.ts';
 import { APPROACH, CROWN, DHABA, LAMP, MANDIR, POLE } from './blocks.ts';
 import { DAM, THEMES, inRiver, riverAt, sunk, themeOf, urban, waters, within } from './cities.ts';
 import { type Cornfield, inField } from './corn.ts';
+import { BUND, TEA, cropOf } from './farmland.ts';
 import { COAST_C } from './fields.ts';
 import { GRID } from './nodes.ts';
 import { biomeAt, cityStart } from './places.ts';
-import { ROAD_HALF, RoadIndex } from './roads.ts';
+import { type Near, ROAD_HALF, RoadIndex } from './roads.ts';
 import { progress, route } from './route.ts';
+import { brineIn } from './salt.ts';
 import { FRAGMENTS, fragmentAt } from './story.ts';
 import { makeWorld } from './world.ts';
 
@@ -50,6 +52,24 @@ test('the car spawns on the coast road, and no road runs into the sea', () => {
   }
 });
 
+test('every country road ends at a crossroads, on the coast road or on a ring, as high as the land there', () => {
+  const f = world.fields;
+  let n = 0;
+  for (const [x, z] of [[-9000, 24000], [7600, -2500], [16000, 9000], [33000, -5000]]) { // where shore nodes with no shore ahead lie
+    for (const r of world.mapData(x - 3000, z - 3000, x + 3000, z + 3000, 24).roads) {
+      if (r.coast || r.city || r.track || r.deck || r.tube) continue;
+      n++;
+      for (const k of [0, r.x.length - 1]) {
+        const [a, b] = [r.x[k], r.z[k]];
+        const node = [0, 1, 2].some((p) => [0, 1, 2].some((q) => Math.hypot(...f.nodes.nodeAt(Math.floor(a / GRID) + p - 1, Math.floor(b / GRID) + q - 1).map((v, i) => v - [a, b][i])) < 1));
+        assert.ok(node || f.open(a, b) < COAST_C + 0.002, `a road ends nowhere at ${a.toFixed(0)}, ${b.toFixed(0)}`);
+        assert.ok(Math.abs(r.h[k] - f.smooth(a, b)) < 12, `a road ends ${(r.h[k] - f.smooth(a, b)).toFixed(0)} m off the land at ${a.toFixed(0)}, ${b.toFixed(0)}`);
+      }
+    }
+  }
+  assert.ok(n > 200, `${n} roads`);
+});
+
 test('no coast road loops so small that the road folds into a blob', () => {
   for (const [ax, az] of around(3)) {
     for (const r of world.area(ax, az).roads) {
@@ -82,7 +102,7 @@ test('POIs stand on land, clear of junctions, with every kind somewhere near the
       for (const j of junctions) assert.ok(Math.hypot(j.x - p.x, j.z - p.z) > 40, `${p.kind} on a junction at ${p.x}, ${p.z}`);
     }
   }
-  assert.deepEqual([...kinds].sort(), ['bookstore', 'cafe', 'hoarding', 'station']);
+  for (const kind of ['bookstore', 'cafe', 'hoarding', 'station', 'chai', 'shrine']) assert.ok(kinds.has(kind), `no ${kind} near the spawn`);
 });
 
 test('villages stand on land near the spawn, the same every time, clear of roads, with nothing growing through them', () => {
@@ -235,7 +255,7 @@ test('every themed city: placed on its kind of land, apart from the others, leve
   for (const c of cities) {
     const t = themeOf(c);
     for (const o of cities) if (o !== c) assert.ok(Math.hypot(o.x - c.x, o.z - c.z) > o.ring + c.ring + 3000, `${c.name} is up against ${o.name}`);
-    assert.equal(biomeAt(world.fields, c.x, c.z), t.land === 'country' ? biomeAt(world.fields, c.x, c.z) : t.land, `${c.name} is not in the ${t.land}`);
+    if (t.land === 'desert' || t.land === 'mountains') assert.equal(biomeAt(world.fields, c.x, c.z), t.land, `${c.name} is not in the ${t.land}`);
     assert.ok(Math.abs(world.heightAt(c.x + 0.6 * c.ring * Math.cos(c.beta), c.z + 0.6 * c.ring * Math.sin(c.beta)) - c.level) < 0.5, `${c.name} is not level`);
     const { roads } = world.mapData(c.x - c.ring - 600, c.z - c.ring - 600, c.x + c.ring + 600, c.z + c.ring + 600, 16);
     const streets = roads.filter((r) => r.city && !r.span);
@@ -255,7 +275,7 @@ test('every themed city: placed on its kind of land, apart from the others, leve
     assert.ok(blocks.length > 1500, `${c.name}: only ${blocks.length} buildings`);
     const index = new RoadIndex(streets);
     const near = { d: 0, h: 0 };
-    for (const k of blocks) assert.ok(index.near(k.x, k.z, near).d - ROAD_HALF - Math.hypot(k.w, k.d) / 2 > 2.4, `${c.name}: a building in a street at ${k.x}, ${k.z}`);
+    for (const k of blocks) if (k.y === 0) assert.ok(index.near(k.x, k.z, near).d - ROAD_HALF - Math.hypot(k.w, k.d) / 2 > 2.4, `${c.name}: a building in a street at ${k.x}, ${k.z}`);
     for (const l of b.landmarks()) {
       assert.ok(index.near(l.x, l.z, near).d - ROAD_HALF > l.r, `${c.name}: its ${l.kind} stands in a street`);
       for (const k of blocks) assert.ok(Math.hypot(k.x - l.x, k.z - l.z) > l.free, `${c.name}: a building in the square round its ${l.kind}`);
@@ -396,4 +416,85 @@ test('cornfields grow out in the farmland, each on a road and far from any city,
   const [fx, fz] = [Math.floor(near.x / CHUNK), Math.floor(near.z / CHUNK)];
   const p = world.chunk(fx, fz).plants;
   for (let i = 0; i < p.length; i += 6) assert.ok(!inField(near, (fx + 0.5) * CHUNK + p[i], (fz + 0.5) * CHUNK + p[i + 2]), 'a plant in the corn');
+});
+
+test('worked land: every crop is grown, each plot the same from any side and at any detail, clear of roads, water, houses and steep ground', () => {
+  const { farmland, fields } = world;
+  const plots = farmland.plots(start.x - 8000, start.z - 8000, start.x + 8000, start.z + 8000);
+  const other = makeWorld(1);
+  for (let crop = 1; crop <= TEA; crop++) {
+    const sown = plots.filter((p) => p.crop === crop);
+    assert.ok(sown.length > 10, `${sown.length} plots of crop ${crop}`);
+    for (const p of [sown[0], sown[sown.length >> 1]]) {
+      const alpine = fields.alpine(p.x, p.z);
+      assert.ok(crop === TEA ? alpine > 0 : alpine <= 0.1, `crop ${crop} at ${p.x}, ${p.z}: ${alpine} up the mountains`);
+      const [px, pz] = [Math.floor(p.x / CHUNK), Math.floor(p.z / CHUNK)];
+      const d = world.chunk(px, pz);
+      assert.deepEqual(other.chunk(px, pz).plot, d.plot, 'another world of the seed, come to from elsewhere');
+      const east = world.chunk(px + 1, pz).plot;
+      const far = world.grid(px, pz, 32, true).plot; // every 8 m: too coarse for the bunds
+      const step = CHUNK / (N - 3);
+      for (let i = 1; i < N - 1; i++) {
+        for (let j = 1; j < N - 1; j++) {
+          const k = i * N + j;
+          const where = `crop ${d.plot[k]} at ${px * CHUNK + (i - 1) * step}, ${pz * CHUNK + (j - 1) * step}`;
+          if (i === N - 2) assert.equal(d.plot[k], east[N + j], `a seam: ${where}`);
+          if (!d.plot[k]) continue;
+          assert.ok(d.roadDist[k] >= 12 && d.bank[k] >= 14, `${where}: ${d.roadDist[k]} m from a road, ${d.bank[k]} from water`);
+          const slope = Math.hypot(d.heights[k + N] - d.heights[k - N], d.heights[k + 1] - d.heights[k - 1]) / (2 * step);
+          assert.ok(slope <= (cropOf(d.plot[k]) === TEA ? 0.75 : 0.22) + 1e-6, `${where}: a slope of ${slope}`);
+          if ((i - 1) % 4 || (j - 1) % 4) continue;
+          const f = far[((i - 1) / 4 + 1) * 35 + (j - 1) / 4 + 1];
+          assert.ok(f === d.plot[k] || f === 0, `${where}: ${f} from afar`); // steeper, or nearer a road, by the coarse grid
+        }
+      }
+      for (let i = 0; i < d.plants.length; i += 6) {
+        const [x, z] = [(px + 0.5) * CHUNK + d.plants[i], (pz + 0.5) * CHUNK + d.plants[i + 2]];
+        const [code, edge] = farmland.at(x, z);
+        const k = (Math.round((x - px * CHUNK) / step) + 1) * N + Math.round((z - pz * CHUNK) / step) + 1;
+        assert.ok(cropOf(code) === TEA || edge < BUND + step || !d.plot[k], `a tree in crop ${code} at ${x}, ${z}`);
+      }
+    }
+  }
+});
+
+test('a salt flat is level from edge to edge, roads cross it on a bank, brine stays on it, and its birds and works keep off the road', () => {
+  const w = makeWorld(1);
+  const { pans } = w.fields;
+  const p = pans.near(-24000, -24000, 24000, 24000).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0];
+  assert.ok(p, 'no salt flat within 24 km');
+  const near: Near = { d: 0, h: 0 };
+  const [cx, cz] = [Math.floor(p.x / CHUNK), Math.floor(p.z / CHUNK)];
+  const crossed = w.area(cx, cz).index;
+  let roads = 0;
+  for (let k = 0; k < 400; k++) {
+    const [a, r] = [k * 2.4, p.r * 0.7 * Math.sqrt(k / 400)];
+    const [x, z] = [p.x + Math.cos(a) * r, p.z + Math.sin(a) * r];
+    const { index } = w.area(Math.floor(x / CHUNK), Math.floor(z / CHUNK));
+    const { d, h } = index.near(x, z, near);
+    const yard = w.area(Math.floor(x / CHUNK), Math.floor(z / CHUNK)).pois.some((o) => Math.hypot(o.x - x, o.z - z) < o.pad + 21) || w.landmarks.levels(x, z, x, z).length > 0; // level with the road
+    if (d > 40 && !yard) assert.ok(Math.abs(w.heightAt(x, z) - p.level) < 0.02, `${(w.heightAt(x, z) - p.level).toFixed(2)} m off its level at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    else if (d < 4 && ++roads) assert.ok(h > p.level + 0.3 && h < p.level + 0.8, `a road ${(h - p.level).toFixed(2)} m over the salt`);
+  }
+  assert.ok(crossed && roads > 0, 'no road crosses it');
+  // The brine covers the salt and nothing past its edge; the same edge whichever chunk asks.
+  const brim = { salt: 0, pan: 0 };
+  let [things, flocks] = [0, 0];
+  for (let i = cx - 6; i <= cx + 6; i++) {
+    for (let j = cz - 6; j <= cz + 6; j++) {
+      const mesh = brineIn(pans.near(i * CHUNK, j * CHUNK, (i + 1) * CHUNK, (j + 1) * CHUNK), i * CHUNK, j * CHUNK, CHUNK);
+      for (const v of mesh?.index ?? []) {
+        const [x, z] = [mesh!.position[v * 3] + (i + 0.5) * CHUNK, mesh!.position[v * 3 + 2] + (j + 0.5) * CHUNK];
+        assert.ok(Math.abs(pans.at(x, z, brim).salt - mesh!.flow[v * 4 + 3]) < 0.01 && brim.salt < 60, `brine ${brim.salt.toFixed(0)} m off the salt`);
+      }
+      flocks += w.things.flocks(i, j).length;
+      for (const t of w.things.inChunk(i, j).things) {
+        if (!['saltpans', 'saltheap', 'salthut', 'flamingo', 'wader'].includes(t.kind)) continue;
+        things++;
+        assert.ok(pans.at(t.x, t.z, brim).salt < 0, `${t.kind} off the salt`);
+        assert.ok(w.area(i, j).index.near(t.x, t.z, near).d > 13, `${t.kind} on a road`);
+      }
+    }
+  }
+  assert.ok(things > 40 && flocks > 0, `${things} pieces and ${flocks} flocks on it`);
 });

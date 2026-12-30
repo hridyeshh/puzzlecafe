@@ -1,5 +1,5 @@
 // Cities: few, big places at fixed spots in the endless world, each with its own twist (PLAN, Phase 3). The first is
-// Prakashi, a dystopian river city of light after Kashi; six more follow it, one per THEMES entry. A ring road closes
+// Prakashi, a dystopian river city of light after Kashi; the others follow it, one per THEMES entry. A ring road closes
 // each, and inland roads end on the ring in T-junctions as they end on the coast road. Inside: level ground; streets in
 // arcs and lanes running across them; in a river city a crescent river, held by barrages at both ends, with ghats
 // stepping down to it on the city's bank.
@@ -14,10 +14,13 @@ export interface Theme {
   id: string;
   name: string;
   tag: string; // a few words for the map
-  land: 'country' | 'desert' | 'mountains';
+  land: 'country' | 'desert' | 'mountains' | 'shore' | 'hills'; // the shore: the sea a kilometre or so off; the hills: where tea begins to grow
+  late: boolean; // placed after the race tracks and the airport, so that nothing that was there before it moves
   rings: number[]; // m: the biggest that fits somewhere, else a smaller one
   tol: number; // m the land may stand above or below the city's level and still be levelled
   river: boolean;
+  half: number; // m: half its river's width
+  salt: number; // m of salt flat all round it, beyond its ring; 0 for none
   drop: number; // m from the city's ground down to the water
   arc: number; // m: the radius its avenues curve about (big: a near-straight grid)
   deck: boolean; // an expressway on stilts over the river
@@ -28,6 +31,9 @@ export interface Theme {
   shrine: number; // the prop kind of its street shrines
   shrines: number; // their share of the built-up cells
   floors: number; // times an ordinary building's floors
+  tiled: number; // the share of its buildings under a pitched roof, tiles or tin
+  huts: number; // the share of its outlying houses that are round huts under thatch
+  quay: number; // the share of its riverfront left open between the first avenue and the water
   tanks: number; // 0–1: black water tanks, wooden water towers, aerials and dishes on the roofs
   signs: number; // times the neon blade signs
   roof: number; // a prop kind on some roofs (gardens, solar panels, wind towers, flags), -1 for none
@@ -36,6 +42,7 @@ export interface Theme {
   laundry: number; // share of street walls with a line of washing
   weather: string; // the weather it keeps to, '' for the country's own
   green: number; // 0–1: trees along its streets and between its buildings
+  tree: '' | 'palm' | 'pine'; // which they are for the most part, '' for the country's own
   water: '' | 'canals' | 'lakes' | 'ice' | 'well'; // what water it has off its river (see `waters`)
   span: number; // the prop kind strung across its narrow streets (cables, prayer flags), -1 for none
   spans: number; // their share of the places one could hang
@@ -45,8 +52,8 @@ export interface Theme {
   skyway: boolean; // a road that winds up round its towers (skyway.ts)
 }
 const theme = (t: Partial<Theme> & Pick<Theme, 'id' | 'name' | 'tag'>): Theme => ({
-  land: 'country', rings: [1500, 1300], tol: 60, river: false, drop: 11, arc: 2200, deck: false, old: false, towers: 120, tall: 30, crown: -1, shrine: 6, shrines: 0.01,
-  floors: 1, tanks: 1, signs: 1, roof: -1, roofs: 0, screens: 0, laundry: 0, weather: '', green: 0, water: '', span: -1, spans: 0, canopy: false, wall: 0, rail: false, skyway: false, ...t,
+  land: 'country', late: false, rings: [1500, 1300], tol: 60, river: false, half: 140, salt: 0, drop: 11, arc: 2200, deck: false, old: false, towers: 120, tall: 30, crown: -1, shrine: 6, shrines: 0.01,
+  floors: 1, tiled: 0, huts: 0, quay: 0, tanks: 1, signs: 1, roof: -1, roofs: 0, screens: 0, laundry: 0, weather: '', green: 0, tree: '', water: '', span: -1, spans: 0, canopy: false, wall: 0, rail: false, skyway: false, ...t,
 });
 // The prop kinds are blocks.ts's (numbers here, as blocks.ts imports this file).
 export const THEMES: Theme[] = [
@@ -57,6 +64,9 @@ export const THEMES: Theme[] = [
   theme({ id: 'sutanuti', name: 'Sutanuti', tag: 'the city in fog', river: true, deck: true, towers: 60, tall: 10, crown: 7, floors: 0.9, signs: 1.6, laundry: 0.2, weather: 'fog', span: 17, spans: 0.35 }),
   theme({ id: 'udyanapuri', name: 'Udyanapuri', tag: 'the garden city', rings: [1600, 1300], arc: 5200, towers: 220, tall: 26, crown: 9, shrines: 0.004, floors: 1.2, tanks: 0.2, signs: 0.5, roof: 8, roofs: 0.4, screens: 0.35, green: 0.8, water: 'lakes', rail: true, skyway: true }),
   theme({ id: 'himmarg', name: 'Himmarg', tag: 'the snow road', land: 'mountains', rings: [900, 750], tol: 110, arc: 2600, towers: 0, shrine: 12, shrines: 0.03, floors: 0.55, tanks: 0.1, signs: 0, roof: 11, roofs: 0.5, weather: 'snow', water: 'ice', span: 18, spans: 0.6 }),
+  theme({ id: 'kayalpuram', name: 'Kayalpuram', tag: 'the harbour of spices', land: 'shore', late: true, rings: [1000], tol: 72, river: true, half: 170, drop: 2.4, arc: 2600, towers: 0, floors: 0.55, tiled: 0.86, quay: 0.62, tanks: 0.25, signs: 0.25, laundry: 0.14, green: 0.75, tree: 'palm', water: 'canals', span: 17, spans: 0.12 }),
+  theme({ id: 'kurinji', name: 'Kurinji', tag: 'the city in the tea', land: 'hills', late: true, rings: [1050, 900], tol: 140, arc: 1700, towers: 0, floors: 0.55, tiled: 0.94, tanks: 0.15, signs: 0.4, laundry: 0.12, weather: 'cloudy', green: 0.85, tree: 'pine', water: 'lakes', span: 17, spans: 0.1 }),
+  theme({ id: 'lavanpur', name: 'Lavanpur', tag: 'the white city on the salt', land: 'desert', late: true, rings: [950, 800], tol: 70, salt: 1500, arc: 6000, towers: 0, shrine: 13, shrines: 0.012, floors: 0.45, huts: 0.7, tanks: 0.1, signs: 0, laundry: 0.12, water: 'well', span: 25, spans: 0.6 }),
 ];
 export const themeOf = (c: City) => THEMES.find((t) => t.id === c.kind)!;
 
@@ -83,10 +93,10 @@ export interface Probe {
   continent(x: number, z: number): number;
   alpine(x: number, z: number): number;
   arid(x: number, z: number): number;
+  tea(x: number, z: number): number;
   base(x: number, z: number): number; // the land's height roads would sit on
 }
 
-const HALF = 140;
 const NEAR = 1 / 3; // of the ring's radius, from the city's middle to the near bank
 export const GHAT = 36; // m of steps from the city's ground down into the river
 const BED = 4; // m of water over the riverbed
@@ -112,26 +122,29 @@ export const wrap = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.
 /**
  * The cities of this seed, one per theme, each at the first spot, ringing out from the origin, where the whole of it fits
  * on land of its kind, well clear of the coast road and of the cities before it, and not too steep to level (it levels
- * its own ground, to the land's average there); the biggest that fits, else a smaller one. A theme that fits nowhere
- * within reach is left out.
+ * its own ground, to the land's average there or, for a harbour, its lowest); the biggest that fits, else a smaller one. A theme that fits nowhere
+ * within reach is left out. `late`: only those that are placed late, well clear of what is `there` by then and only
+ * where the land is `free` for r m around.
  */
-export function placeCities(seed: number, p: Probe): City[] {
+export function placeCities(seed: number, p: Probe, late?: { there: { x: number; z: number; ring: number }[]; free(x: number, z: number, r: number): boolean }): City[] {
   const out: City[] = [];
   THEMES.forEach((t, n) => {
+    if (t.late !== !!late) return;
     const s = n * 1000; // each theme its own rolls; the first keeps Prakashi's
     const turn = rand(seed, s, 0, 90) * Math.PI * 2;
     for (const ring of t.rings) {
-      for (let dist = n ? 7000 : 5000; dist <= (n ? 70000 : 40000); dist += 1000) {
-        const count = Math.ceil((2 * Math.PI * dist) / 2000); // spots about 2 km apart round each circle
+      for (let dist = n ? 7000 : 5000; dist <= (n ? 70000 : 40000); dist += late ? 500 : 1000) {
+        const count = Math.ceil((2 * Math.PI * dist) / (late ? 700 : 2000)); // m between the spots round each circle: closer for the late ones, which have less room left
         for (let k = 0; k < count; k++) {
           const a = turn + (k * 2 * Math.PI) / count;
           const [x, z] = [Math.cos(a) * dist, Math.sin(a) * dist];
-          if (out.some((o) => Math.hypot(o.x - x, o.z - z) < o.ring + ring + 2 * FADE + 2500)) continue;
+          if (late && !late.free(x, z, ring + REACH)) continue;
+          if ([...(late?.there ?? []), ...out].some((o) => Math.hypot(o.x - x, o.z - z) < o.ring + ring + 2 * FADE + 2500 + 1.5 * t.salt)) continue;
           const level = fit(p, x, z, ring, t);
           if (level === null) continue;
           const toward = rand(seed, s + k, dist, 91) * Math.PI * 2; // the river's side of the city
           // With no river the arc passes just outside the ring, and only gives the avenues their curve.
-          const [half, span0] = t.river ? [HALF, -1] : [0, 0];
+          const [half, span0] = t.river ? [t.half, -1] : [0, 0];
           const off = t.river ? NEAR * ring + half + t.arc : ring + 40 + t.arc;
           const [ox, oz] = [x + Math.cos(toward) * off, z + Math.sin(toward) * off];
           const reach = ring - BARRAGE;
@@ -149,23 +162,27 @@ export function placeCities(seed: number, p: Probe): City[] {
 /** The level a city of radius `ring` at (x, z) would have, or null if it does not fit there. */
 function fit(p: Probe, x: number, z: number, ring: number, t: Theme): number | null {
   const heights: number[] = [];
-  for (const r of [0, ring / 2, ring, ring + CHECK]) {
-    for (let k = 0; k < (r ? 12 : 1); k++) {
-      const [sx, sz] = [x + Math.cos((k * Math.PI) / 6) * r, z + Math.sin((k * Math.PI) / 6) * r];
+  const round = (r: number) => Array.from({ length: r ? 12 : 1 }, (_, k): [number, number] => [x + Math.cos((k * Math.PI) / 6) * r, z + Math.sin((k * Math.PI) / 6) * r]);
+  // Near enough to the sea to be a harbour, and not so near that the land it levels runs into it.
+  if (t.land === 'shore' && (!round(ring + 1600).some(([a, b]) => p.continent(a, b) < 0) || round(ring + REACH).some(([a, b]) => p.continent(a, b) < 0.02))) return null;
+  if (t.land === 'hills' && round(ring + 700).filter(([a, b]) => p.tea(a, b) > 0.5).length < 3) return null;
+  for (const r of [0, ring / 2, ring, ring + CHECK, ...(t.salt ? [ring + t.salt, 1.4 * (ring + t.salt) + 400] : [])]) {
+    for (const [sx, sz] of round(r)) {
       const [alpine, arid] = [p.alpine(sx, sz), p.arid(sx, sz)];
       if (p.continent(sx, sz) < 0.12) return null;
-      if (t.land === 'mountains' ? alpine < 0.6 : alpine > 0.25) return null;
+      if (t.land === 'mountains' ? alpine < 0.6 : alpine > (t.land === 'hills' ? 0.8 : 0.25)) return null;
       if (t.land === 'desert' ? arid < 0.6 : arid > 0.35) return null;
       heights.push(p.base(sx, sz));
     }
   }
-  const level = heights.reduce((a, b) => a + b, 0) / heights.length;
-  return level >= 15 && heights.every((h) => Math.abs(h - level) <= t.tol) ? level : null;
+  // A harbour lies as low as the lowest land about it; the others at the middle of theirs.
+  const level = t.land === 'shore' ? Math.max(8, Math.min(...heights) - 4) : heights.reduce((a, b) => a + b, 0) / heights.length;
+  return (t.land === 'shore' ? level <= 35 : level >= 15) && heights.every((h) => Math.abs(h - level) <= t.tol) ? level : null;
 }
 
 /** The city (x, z) is in or near: within `reach` m of its ring. Cities stand kilometres apart, so at most one. */
 export function cityNear(cities: City[], x: number, z: number, reach: number): City | null {
-  for (const c of cities) if (Math.hypot(x - c.x, z - c.z) < c.ring + reach) return c;
+  for (const c of cities) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.ring + reach) ** 2) return c; // not hypot: every sample of the ground asks
   return null;
 }
 /** As far out as a city changes the land. */
@@ -188,6 +205,13 @@ export function inRiver(c: City, x: number, z: number): boolean {
   if (!c.river) return false;
   riverAt(c, x, z, at);
   return at.past < 0 && at.across > -c.half && at.across < c.half - GHAT + 3;
+}
+
+/** Is (x, z) on the steps down to the city's river? */
+export function onGhats(c: City, x: number, z: number): boolean {
+  if (!c.river) return false;
+  riverAt(c, x, z, at);
+  return at.past < 0 && at.across > c.half - GHAT && at.across < c.half;
 }
 
 /**

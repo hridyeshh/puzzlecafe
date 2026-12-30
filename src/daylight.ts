@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn,
+  If,
   cameraPosition,
   color,
   densityFogFactor,
@@ -17,6 +18,7 @@ import {
   positionView,
   positionWorld,
   rangeFogFactor,
+  select,
   smoothstep,
   time,
   uniform,
@@ -28,7 +30,8 @@ import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { deep, throughWater } from './deep.ts';
 import { cloudCoarse, cloudWhole, noiseSharp } from './noise.ts';
 import { mirrorable } from './mirror.ts';
-import { cover, damp, mist, wet } from './weather.ts';
+import { SODIUM, indoors } from './tunnelview.ts';
+import { cover, damp, dust, mist, vale, valeFloor, wet } from './weather.ts';
 import { mulberry32 } from './world/hash.ts';
 
 /** 0 by day, 1 at night. Windows, posters and headlights glow with it. */
@@ -46,6 +49,7 @@ const NOON = new THREE.Color(0xfff4e6);
 const WARM = new THREE.Color(0xffa860);
 const MOON = new THREE.Color(0x9fb6ff);
 const BLUE = new THREE.Color(0x8fe0ee);
+const SKYLIT = new THREE.Color(0xcfe3ff);
 const DOME = 0x16294a; // the night dome's colour at the horizon
 // The day sky as seen in C3, (146, 186, 224) at the horizon to (64, 132, 226) overhead, as scene colours at exposure 1.
 const SKY = [[0.156, 0.4012, 1.1299], [0.0497, 0.3673, 1.8824], [0.0042, 0.2905, 1.8564], [0.0318, 0.1831, 0.9829]];
@@ -161,9 +165,22 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
     const around = pmremTexture(env.texture, behind, float(0.5)).min(vec3(1.4));
     const horizon = vec3(...SKY[0]).div(exposure);
     const sky = mix(around, mix(horizon, vec3(luminance(horizon)).mul(vec3(0.9, 0.94, 1)), smoothstep(0.15, 1, cover).mul(0.85)), blueness);
-    const tint = mix(mix(sky, mix(color(DOME), color(0x6a5f96), twilight), night.mul(0.95)), mix(smogDay, smogNight, night), smog.mul(0.55));
+    const plain = mix(mix(sky, mix(color(DOME), color(0x6a5f96), twilight), night.mul(0.95)), mix(smogDay, smogNight, night), smog.mul(0.55)).toVar();
+    const tint = mix(plain, vec3(1.3, 0.98, 0.62).mul(luminance(plain)), dust.mul(0.8));
+    // Mist lying in a valley is thickest on its floor and thins out upward (by e every 20 m); what lies between the eye and
+    // a place is summed along the way there.
+    const lying = Fn(() => {
+      const through = float(1).toVar();
+      If(vale.greaterThan(0.004), () => {
+        const [from, to] = [cameraPosition.y, positionWorld.y].map((y) => y.sub(valeFloor).max(0).div(20).toVar());
+        const [near, far] = [from.negate().exp().toVar(), to.negate().exp().toVar()];
+        const mean = select(to.sub(from).abs().lessThan(0.02), near, near.sub(far).div(to.sub(from)));
+        through.assign(positionView.length().mul(vale).mul(mean).mul(-0.009).exp());
+      });
+      return through;
+    })();
     const fogged = max(densityFogFactor(haze.add(smog.mul(0.0008))), rangeFogFactor(opts.fogFar * 0.8, opts.fogFar));
-    const clear = positionView.length().mul(-AIR).exp().mul(fogged.oneMinus());
+    const clear = positionView.length().mul(-AIR).exp().mul(fogged.oneMinus()).mul(lying);
     // How much of a solid thing's light is its own goes over 1 in its alpha, for the bloom to find lamps by (main.ts).
     const alpha = Fn((_: unknown, builder: THREE.NodeBuilder) => {
       const m = builder.material as THREE.MeshStandardNodeMaterial;
@@ -176,7 +193,7 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
     scene.fogNode = vec4(mix(mix(tint, output.rgb, clear), throughWater(output.rgb as THREE.Node<'vec3'>), deep), alpha);
   }
 
-  const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b4b36, 0.25);
+  const hemi = new THREE.HemisphereLight(SKYLIT, 0x5b4b36, 0.25);
   const light = new THREE.DirectionalLight();
   light.castShadow = true;
   light.shadow.mapSize.set(opts.shadowSize, opts.shadowSize);
@@ -200,8 +217,8 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
     get pace() {
       return pace;
     },
-    /** Set the scene for `hours` (0–24), centred on the camera at `eye`, shadows around `focus`. */
-    update(hours: number, eye: THREE.Vector3, focus: THREE.Vector3) {
+    /** Set the scene for `hours` (0–24), centred on the camera at `eye`, shadows around `focus`; `wash`: how near a tunnel's lamp the car is, 0–1. */
+    update(hours: number, eye: THREE.Vector3, focus: THREE.Vector3, wash = 0) {
       const elevation = THREE.MathUtils.degToRad(62) * Math.sin(((hours - 6) / 24) * Math.PI * 2);
       const azimuth = Math.PI + ((hours - 12) / 24) * Math.PI * 2;
       sunDir.set(Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth));
@@ -224,12 +241,17 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
       // Clouds take the sunlight by day and a pink afterglow in twilight.
       sunTint.value.copy(light.color).multiplyScalar(day * 1.6 + 0.04).add(WARM.clone().multiplyScalar(twilight.value * 0.5));
       hemi.intensity = 0.25 * day + 0.12 * night.value + 0.25 * twilight.value + 0.3 * day * cover.value; // blue hour, and grey days, are lit by the sky
-      haze.value = 0.00045 * low * day + 0.0012 * mist.value + 0.0004 * wet.value + 0.0007 * damp.value;
+      haze.value = 0.00045 * low * day + 0.0012 * mist.value + 0.0004 * wet.value + 0.0007 * damp.value + 0.0012 * dust.value;
       scene.environmentIntensity = 0.25 * day + 0.08;
       // Under the sea the sun comes down soft and blue, and the tunnels are lit.
       light.intensity *= 1 - 0.55 * deep.value;
       light.color.lerp(BLUE, 0.7 * deep.value);
       hemi.intensity += (0.8 - hemi.intensity) * deep.value;
+      // In a mountain tunnel the sky's light stays outside, and the lamps' passes over the car.
+      hemi.color.copy(SKYLIT).lerp(SODIUM, indoors.value);
+      hemi.intensity += (0.9 * wash - hemi.intensity) * indoors.value;
+      haze.value *= 1 - indoors.value;
+      scene.environmentIntensity *= 1 - 0.9 * indoors.value;
       // A high sun makes the sky far brighter, so exposure comes down as it climbs.
       renderer.toneMappingExposure = exposure.value = 0.9 - 0.4 * ss(sunDir.y, 0.15, 0.85) + night.value * 0.5;
 

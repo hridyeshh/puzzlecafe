@@ -11,17 +11,24 @@ export const wet = uniform(0); // rain: falling, and the road shining
 export const snow = uniform(0); // snowfall
 export const mist = uniform(0); // thick haze
 export const damp = uniform(0); // 0–1: the rainforest's own steam, in any weather
+export const vale = uniform(0); // 0–1: mist lying in the valleys, early and late
+export const valeFloor = uniform(0); // m up, the floor of the valley the camera is in or over
+export const dust = uniform(0); // 0–1: sand on the wind
+export const mirage = uniform(0); // 0–1: how hot the road is: far down it the sky shows, as if it were wet
 export const snowCover = uniform(0); // snow lying on the ground, building while it snows and melting after
 export const grassTint = uniform(new THREE.Color(1, 1, 1)); // the season's colour on the ground
 export const autumn = uniform(0); // broadleaf trees, bushes and grass turning orange and red
 export const winter = uniform(0); // snow lying inland
+export const spate = uniform(0.6); // 0–1: how full the rivers run: low and clear in the cold months, high and brown in the rains
+/** m a river stands over its usual level when it runs so full; still water keeps to its own. */
+export const riverRise = () => (spate.value - 0.6) * 0.6;
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
 const SEASON_LOOK = [
-  { tint: [0.8, 1.08, 0.72], autumn: 0, winter: 0 }, // spring: fresh green
-  { tint: [1, 1, 1], autumn: 0, winter: 0 }, // summer: the golden coast as it is
-  { tint: [1.12, 0.93, 0.72], autumn: 1, winter: 0 },
-  { tint: [0.9, 0.92, 0.95], autumn: 0.35, winter: 1 },
+  { tint: [0.8, 1.08, 0.72], autumn: 0, winter: 0, rivers: 0.4 }, // spring: fresh green
+  { tint: [1, 1, 1], autumn: 0, winter: 0, rivers: 0.66 }, // summer: the golden coast as it is, and the rains
+  { tint: [1.12, 0.93, 0.72], autumn: 1, winter: 0, rivers: 0.5 },
+  { tint: [0.9, 0.92, 0.95], autumn: 0.35, winter: 1, rivers: 0.1 },
 ];
 
 type Kind = 'clear' | 'cloudy' | 'fog' | 'rain' | 'snow';
@@ -54,6 +61,7 @@ export function createWeather(scene: THREE.Scene, start: string | null, season: 
   let kind: Kind = (KINDS as string[]).includes(start ?? '') ? (start as Kind) : 'clear';
   let left = SPELL;
   let held = ''; // the weather the city the car is in keeps to
+  let first = true;
   // Start already in it, rather than fading in.
   [cover.value, wet.value, snow.value, mist.value] = [LOOK[kind].cover, LOOK[kind].wet, LOOK[kind].snow, LOOK[kind].mist];
   snowCover.value = kind === 'snow' ? 0.8 : 0;
@@ -133,6 +141,10 @@ export function createWeather(scene: THREE.Scene, start: string | null, season: 
       grassTint.value.setRGB(...(a.tint.map((v, i) => v + (b.tint[i] - v) * blend) as [number, number, number]));
       autumn.value = a.autumn + (b.autumn - a.autumn) * blend;
       winter.value = a.winter + (b.winter - a.winter) * blend;
+      // Rain takes a few minutes to come down off the hills, and longer to run away.
+      const full = Math.min(1, a.rivers + (b.rivers - a.rivers) * blend + 0.4 * (first ? LOOK[kind].wet : wet.value));
+      spate.value += (full - spate.value) * (first ? 1 : Math.min(1, dt / (full > spate.value ? 70 : 200)));
+      first = false;
       left -= dt;
       if (left <= 0) {
         const odds = ODDS[biome === 'sea' ? 'coast' : biome];

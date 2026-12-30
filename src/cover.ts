@@ -21,7 +21,7 @@ const drift = new SimplexNoise({ random: mulberry32(SALT) }); // where flowers g
 
 /** What stands at world (x, z) on ground g, and how big; `lying`: how deep snow lies where it does; r(n) is the cell's n-th random number. */
 function choose(x: number, z: number, g: Ground, lying: number, r: (n: number) => number): [kind: number, size: number] | null {
-  if (g.open <= 0) return null;
+  if (g.open <= 0 || g.crop) return null; // a crop is weeded
   const roll = r(3);
   const steep = 1 - Math.sqrt(Math.max(0, 1 - g.nx * g.nx - g.nz * g.nz));
   // Stones: a few anywhere, more on scree, gravel and in the desert.

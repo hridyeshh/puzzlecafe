@@ -1,10 +1,11 @@
 // Draws map tiles off the main thread: land and sea, then roads, on an OffscreenCanvas. The cafés and stations on a
 // tile go back as points, so the main thread can badge them at a constant size, and its farms by name.
-import { riverAt, urban, waterAt } from './world/cities.ts';
+import { riverAt, themeOf, urban, waterAt } from './world/cities.ts';
 import { COAST_C, type Sample, newSample, smoothstep } from './world/fields.ts';
 import { regionsIn } from './world/places.ts';
-import type { PoiKind } from './world/pois.ts';
+import { type PoiKind, isStop } from './world/pois.ts';
 import { ROAD_HALF } from './world/roads.ts';
+import { PAINTS } from './world/wonderland.ts';
 import { type World, makeWorld } from './world/world.ts';
 
 /** A tile to draw: world corner (x0, z0), `m` metres per pixel, `px` pixels a side, the coast traced every `step` m. */
@@ -41,8 +42,12 @@ const LAKE = [70, 134, 158]; // country rivers and lakes
 const JUNGLE = [46, 104, 62];
 const GLACIER = [206, 228, 240];
 const ICE = [214, 230, 238]; // a frozen lake
+const SALT = [240, 236, 228]; // a salt flat
+const LAGOON = [122, 204, 200]; // the shallows about a landscape in the sea
 const PAD = 120; // m of roads beyond the tile: strokes run on across its edge, and POIs see junctions out there
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
+/** A landscape's colours as the map has them: a shade lighter than its ground. */
+const PAINTED = PAINTS.map(({ ground }) => ground.map((v) => Math.min(245, 280 * v ** 0.45)));
 
 let world: World | null = null;
 
@@ -65,23 +70,27 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
   for (let j = 0; j <= n; j++) {
     for (let i = 0; i <= n; i++) {
       world.fields.sample(x0 + (i - 0.5) * 2 * m, z0 + (j - 0.5) * 2 * m, s);
-      const h = s.c < 0 ? 0 : s.ice > 0.5 ? s.top : s.smooth + s.detail + s.peak;
+      const land = s.c < 0 ? 0 : s.ice > 0.5 ? s.top : s.smooth + s.detail + s.peak;
+      const h = s.own ? Math.max(0, land + (s.lift - land) * s.own) : land;
       heights[j * (n + 1) + i] = h;
       if (i === 0 || j === 0) continue;
       let rgb = s.c < 0 ? mix(SHALLOW, DEEP, Math.min(1, -s.c * 6)) : s.c < COAST_C * 0.4 ? SAND : mix(LOW, HIGH, Math.min(1, s.c * 1.5));
       if (s.c >= 0) rgb = mix(mix(mix(rgb, ALPINE, s.alpine), DESERT, s.arid), SNOW, smoothstep(430, 520, h));
       if (s.c >= 0) {
+        rgb = mix(rgb, SALT, 1 - smoothstep(-40 - m, m, s.salt));
         rgb = mix(rgb, JUNGLE, s.jungle * 0.85);
         rgb = mix(rgb, GLACIER, s.ice);
-        if (s.bank < Math.max(1, m * 0.9)) rgb = LAKE; // a river at least a pixel or two wide, however far out the map is
-      }
+        if (s.tint) rgb = mix(rgb, PAINTED[s.paint], 0.8 * s.tint);
+        if (Math.min(s.bank, s.tarn) < Math.max(1, m * 0.9)) rgb = LAKE; // a river at least a pixel or two wide, however far out the map is
+      } else if (s.own) rgb = mix(rgb, LAGOON, s.own * smoothstep(-9, -0.5, s.lift));
       // A city: paved where it is built up (open land in its outskirts and across the river), sand down to its river,
-      // the river dark.
+      // the river dark; the later cities' lagoon and lakes are open water like any other.
       const [wx, wz] = [x0 + (i - 0.5) * 2 * m, z0 + (j - 0.5) * 2 * m];
       if (city && Math.hypot(wx - city.x, wz - city.z) < city.ring + 20) {
         const water = waterAt(city, wx, wz);
-        if (water) rgb = water.kind === 'ice' ? ICE : RIVER;
-        else if (h < city.water) rgb = RIVER;
+        const wet = themeOf(city).late ? LAKE : RIVER;
+        if (water) rgb = water.kind === 'ice' ? ICE : wet;
+        else if (h < city.water) rgb = wet;
         else if (h < city.level - 0.5) rgb = riverAt(city, wx, wz, river).across < 0 ? SAND : PAVING;
         else rgb = mix(rgb, PAVING, smoothstep(0.15, 0.4, urban(city, wx, wz)));
       }
@@ -106,6 +115,7 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
   // Roads: local ones first, then highways (wider, warm yellow), the coast road, race circuits (red) on top.
   const { roads, pois } = world.mapData(x0 - PAD, z0 - PAD, x0 + size + PAD, z0 + size + PAD, step);
   const dpr = px / 256;
+  const brim = { salt: Infinity, pan: 0 };
   g.lineCap = g.lineJoin = 'round';
   for (const [tier, colour, width] of [[0, '#eee8da', 2.2], [1, '#f2cf72', 3.4], [2, '#fff6e2', 3.4], [3, '#ff5d6c', 3.4]] as const) {
     g.strokeStyle = colour;
@@ -115,6 +125,19 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
       if (r.tube) continue;
       if ((r.loop ? 3 : r.coast ? 2 : r.half > ROAD_HALF ? 1 : 0) !== tier) continue;
       r.x.forEach((x, k) => (k ? g.lineTo : g.moveTo).call(g, (x - x0) / m, (r.z[k] - z0) / m));
+    }
+    g.stroke();
+    if (tier) continue;
+    // Local roads would not show on the white of a salt flat: there they are brown.
+    g.strokeStyle = '#a99a80';
+    g.beginPath();
+    for (const r of roads) {
+      if (r.tube || r.loop || r.coast || r.half > ROAD_HALF) continue;
+      for (let k = 1; k < r.x.length; k++) {
+        if (world.fields.pans.at(r.x[k], r.z[k], brim).salt > 0) continue;
+        g.moveTo((r.x[k - 1] - x0) / m, (r.z[k - 1] - z0) / m);
+        g.lineTo((r.x[k] - x0) / m, (r.z[k] - z0) / m);
+      }
     }
     g.stroke();
   }
@@ -145,7 +168,7 @@ self.onmessage = (e: MessageEvent<MapJob>) => {
 
   // Each café and station belongs to the one tile it stands in.
   const places = pois
-    .filter((p) => p.kind !== 'hoarding' && p.x >= x0 && p.x < x0 + size && p.z >= z0 && p.z < z0 + size)
+    .filter((p) => p.kind !== 'hoarding' && !isStop(p.kind) && p.x >= x0 && p.x < x0 + size && p.z >= z0 && p.z < z0 + size)
     .map(({ kind, x, z }) => ({ kind, x, z }));
   const regions = regionsIn(world.fields, x0, z0, x0 + size, z0 + size);
   const farms = e.data.farms ? world.farms(x0, z0, x0 + size, z0 + size) : [];

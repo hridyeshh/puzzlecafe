@@ -15,6 +15,7 @@ import {
   float,
   floor,
   fract,
+  fwidth,
   hash,
   length,
   max,
@@ -33,6 +34,7 @@ import {
   transformNormalToView,
   uniform,
   uv,
+  varying,
   vec2,
   vec3,
   vec4,
@@ -45,10 +47,10 @@ import { night, skyLight } from './daylight.ts';
 import { Faces } from './deckwork.ts';
 import { mirrorable, reflecting, ripples, water as reflective } from './mirror.ts';
 import { noise2 } from './noise.ts';
-import { RAPIER, addFixed } from './physics.ts';
+import { RAPIER, addFixed, addWalls } from './physics.ts';
 import { piece } from './plants.ts';
 import { loadModel } from './props.ts';
-import { AERIAL, BUNTING, type Blocks, CABLE, CANOPY, CROWN, DHABA, DISH, DOME, FLAGS, GARDEN, KINDS, LAMP, LAUNDRY, MANDIR, MANDIR_FOOT, MAST, PAD, PALACE, POLE, POOL, SCREEN, SIGN, STUPA, TANK, TOMB, WATER_TOWER, WINDCATCHER } from './world/blocks.ts';
+import { AERIAL, BUNTING, type Blocks, CABLE, CANOPY, CROWN, DHABA, DISH, DOME, FLAGS, GARDEN, HUT, KINDS, LAMP, LAUNDRY, MANDIR, MANDIR_FOOT, MAST, PAD, PALACE, POLE, POOL, SCREEN, SIGN, STUPA, TANK, TOMB, TORAN, WATER_TOWER, WINDCATCHER } from './world/blocks.ts';
 import { BLOCK, type City, DAM, GHAT, type Water, cityGround, plan, themeOf, urban, viaduct, waters } from './world/cities.ts';
 import { mulberry32 } from './world/hash.ts';
 import { skyway } from './world/skyway.ts';
@@ -58,7 +60,7 @@ const SINK = 4; // m the walls reach below the ground, where a coarse tile's gro
 const FLOOR = 3.2; // m, as in world/blocks.ts
 const BAY = 2.4; // m between windows
 
-/** A box from y = 0 to 1 and x, z from -0.5 to 0.5: four walls and a roof, each face with its own normal. */
+/** A box from y = 0 to 1 and x, z from -0.5 to 0.5, each face with its own normal: four walls, a roof, and the underside, which only shows under a pitched roof's eaves. */
 function shape() {
   const pos: number[] = [];
   const nor: number[] = [];
@@ -73,6 +75,7 @@ function shape() {
   face([1, 0, 0], [[0.5, 0, 0.5], [0.5, 0, -0.5], [0.5, 1, -0.5], [0.5, 1, 0.5]]);
   face([-1, 0, 0], [[-0.5, 0, -0.5], [-0.5, 0, 0.5], [-0.5, 1, 0.5], [-0.5, 1, -0.5]]);
   face([0, 1, 0], [[-0.5, 1, 0.5], [0.5, 1, 0.5], [0.5, 1, -0.5], [-0.5, 1, -0.5]]);
+  face([0, -1, 0], [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5]]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -85,9 +88,10 @@ const ATTRIBUTES = ['position', 'normal'];
  * How each city is drawn (its theme's id): eight wall colours, picked by a building's 0–1 tone (the first four are the
  * old or plain ones, the rest stand further out); how much neon; how much of its walls are ribbon glass rather than
  * arched windows; its paving (lawns, in the garden cities); its river by day and at night; its haze by day and at
- * night, and how thick; the colour of its street lamps; how many of its balconies carry planters.
+ * night, and how thick; the colour of its street lamps; how many of its balconies carry planters; its flat roofs, and the
+ * four colours of its pitched ones, of tiles or (`tin`) of corrugated sheet.
  */
-interface Look { walls: number[]; neon: number; glass: number; paving: number; water: [number, number]; smog: [number, number]; haze: number; lamp: number; green: number }
+interface Look { walls: number[]; neon: number; glass: number; paving: number; water: [number, number]; smog: [number, number]; haze: number; lamp: number; green: number; flat?: number; roofs?: number[]; tin?: true }
 export const LOOKS: Record<string, Look> = {
   prakashi: { walls: [0xc9a77a, 0xc58b4e, 0xd2a08c, 0xd6cdbb, 0x8e5038, 0x6c7a9c, 0x8c8780, 0x5f5650], neon: 1, glass: 0, paving: 0x6e675f, water: [0x18241f, 0x030407], smog: [0x8a7a9a, 0x3a2c55], haze: 1, lamp: 0xff9a3a, green: 0 },
   indrapuri: { walls: [0xe6dccb, 0xd9c9a8, 0xb5573f, 0xefe9dc, 0xc9b89a, 0x9fb7a0, 0xdfe3e0, 0xa9b0a8], neon: 0.1, glass: 0.5, paving: 0x748c5c, water: [0x2a4a40, 0x061014], smog: [0xc8cfa4, 0x25352c], haze: 0.3, lamp: 0xffe2b0, green: 0.8 },
@@ -96,6 +100,12 @@ export const LOOKS: Record<string, Look> = {
   sutanuti: { walls: [0xd8cfae, 0xc9b77f, 0xb9c2a8, 0xe0d8c4, 0x9c4a3a, 0x7f8f86, 0xa8a08c, 0x5c5a52], neon: 1.4, glass: 0, paving: 0x5f5d58, water: [0x4a4a3c, 0x0a0a0c], smog: [0xb09a78, 0x3a2f24], haze: 1, lamp: 0xffb060, green: 0 },
   udyanapuri: { walls: [0xcfd8dc, 0xa9bcc6, 0xe4e8e6, 0x8fa7b3, 0xb7c9c2, 0x7d98a8, 0xdde4e2, 0x9aa9ad], neon: 0.4, glass: 1, paving: 0x6d8762, water: [0x2f5550, 0x06121a], smog: [0xa8c0b0, 0x1f3040], haze: 0.35, lamp: 0xdff0ff, green: 0.5 },
   himmarg: { walls: [0xece7dc, 0xe4dccb, 0xd9cfba, 0xf2efe8, 0xcbbfa6, 0xe8e0d0, 0x9c3b2e, 0xd6ccb8], neon: 0, glass: 0, paving: 0x8c8273, water: [0x5a7a88, 0x0a141c], smog: [0xcfd8e4, 0x1c2638], haze: 0, lamp: 0xffd9a0, green: 0 },
+  // Limewash, mustard, indigo and rose under old clay tiles gone black with the rains; the green lagoon.
+  kayalpuram: { walls: [0xe9e2d0, 0xd9a647, 0x7d9bb0, 0xf0eadc, 0xcf8f7c, 0xa3b894, 0xc98f52, 0x9a5f46], neon: 0.25, glass: 0, paving: 0x8f7d63, water: [0x2c4a42, 0x050c10], smog: [0xc8caae, 0x262c30], haze: 0.3, lamp: 0xffc070, green: 0.15, roofs: [0x93502f, 0x7a4433, 0x5e4639, 0xa3633f] },
+  // A hill station's bungalows and shops, stone below and painted boards above, under sheets of painted tin.
+  kurinji: { walls: [0xe8e0cf, 0xc9d2c4, 0xd9bd92, 0xe4dcc8, 0xa9bac0, 0xb98a68, 0x8a9a84, 0x8f6d55], neon: 0.3, glass: 0, paving: 0x77806a, water: [0x35524a, 0x060e12], smog: [0xc4ccc8, 0x26303a], haze: 0.5, lamp: 0xffd090, green: 0.45, roofs: [0x7d463a, 0x55705f, 0x7f8486, 0x5f7280], tin: true },
+  // Everything washed with lime, roofs and all, against the sun.
+  lavanpur: { walls: [0xf4efe4, 0xefe6d4, 0xf7f3ea, 0xeadfca, 0xe6d3b4, 0xf2ead9, 0xdcbf98, 0xf5f0e6], neon: 0, glass: 0, paving: 0xd9cdb8, water: [0x4a6a68, 0x081014], smog: [0xe6ded2, 0x2a2c3a], haze: 0.12, lamp: 0xffd9a0, green: 0, flat: 0xd8cdb8 },
 };
 // The look of the city the car is in or nearest: cities stand kilometres apart, so one at a time.
 const WALLS = Array.from({ length: 8 }, () => uniform(new THREE.Color()));
@@ -103,6 +113,9 @@ const neonAmount = uniform(1);
 const glassAmount = uniform(0);
 const greenAmount = uniform(0);
 const lampColour = uniform(new THREE.Color());
+const flatRoof = uniform(new THREE.Color());
+const ROOFS = Array.from({ length: 4 }, () => uniform(new THREE.Color()));
+const tinned = uniform(0);
 /** Draw buildings as city `kind`'s. */
 export function setCityLook(kind: string) {
   const look = LOOKS[kind] ?? LOOKS.prakashi;
@@ -111,6 +124,9 @@ export function setCityLook(kind: string) {
   glassAmount.value = look.glass;
   greenAmount.value = look.green;
   lampColour.value.setHex(look.lamp);
+  flatRoof.value.setHex(look.flat ?? 0x4a4541);
+  look.roofs?.forEach((hex, i) => ROOFS[i].value.setHex(hex));
+  tinned.value = look.tin ? 1 : 0;
   return look;
 }
 setCityLook('prakashi');
@@ -120,25 +136,36 @@ const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.88 });
   const at = attribute('iAt', 'vec4'); // x, y, z, yaw
   const size = attribute('iSize', 'vec4'); // w, h, d, style
   const p = attribute('position', 'vec3');
-  const local = vec3(p.x.mul(size.x), p.y.mul(size.y.add(SINK)).sub(SINK), p.z.mul(size.z));
+  const n = attribute('normal', 'vec3');
+  // The style: a 0–1 tone, plus ROOM for a stair room on a roof (plain walls, a door), TIER for a tower's upper tier or
+  // ROOF for a pitched roof.
+  const kind = floor(size.w.div(2));
+  const style = size.w.sub(kind.mul(2));
+  const [isRoom, isTier, isRoof] = [step(0.5, kind).mul(step(kind, 1.5)), step(1.5, kind).mul(step(kind, 2.5)), step(2.5, kind)];
+  // A pitched roof is the box with its top drawn in to a ridge along its longer side: as long as the house where it ends in
+  // gables, shorter where it slopes down on all four sides. `run`: how far in each side leans.
+  const gabled = step(hash(style.mul(91.7)), 0.45);
+  const wide = step(size.z, size.x);
+  const ridge = mix(max(vec2(size.x.sub(size.z), size.z.sub(size.x)), vec2(0)), vec2(size.x.mul(wide), size.z.mul(wide.oneMinus())), gabled);
+  const across = mix(size.xz, ridge, isRoof.mul(p.y));
+  const sink = isRoof.oneMinus().mul(SINK);
+  const local = vec3(p.x.mul(across.x), p.y.mul(size.y.add(sink)).sub(sink), p.z.mul(across.y));
+  const run = abs(n.x).mul(size.x.sub(ridge.x)).add(abs(n.z).mul(size.z.sub(ridge.y))).mul(0.5);
+  const leaning = mix(n, vec3(n.x.mul(size.y), n.y.add(run), n.z.mul(size.y)).normalize(), isRoof);
   const yaw = (v: THREE.Node<'vec3'>) => vec3(v.x.mul(cos(at.w)).add(v.z.mul(sin(at.w))), v.y, v.z.mul(cos(at.w)).sub(v.x.mul(sin(at.w))));
   material.positionNode = Fn(() => {
-    normalLocal.assign(yaw(normalLocal));
+    normalLocal.assign(yaw(leaning));
     return yaw(local).add(at.xyz);
   })();
 
-  const n = attribute('normal', 'vec3');
-  // The style: a 0–1 tone, plus ROOM for a stair room on a roof (plain walls, a door) or TIER for a tower's upper tier.
-  const kind = floor(size.w.div(2));
-  const style = size.w.sub(kind.mul(2));
-  const [isRoom, isTier] = [step(0.5, kind).mul(step(kind, 1.5)), step(1.5, kind)];
   const roof = step(0.5, n.y);
-  const along = mix(local.x, local.z, step(0.5, abs(n.x))).add(style.mul(7)); // m along the wall
-  const up = local.y;
+  const spot = varying(local);
+  const along = mix(spot.x, spot.z, step(0.5, abs(n.x))).add(style.mul(7)); // m along the wall
+  const up = spot.y;
   const storey = floor(up.div(FLOOR));
   const bay = floor(along.div(BAY));
   const [u, v] = [fract(along.div(BAY)), fract(up.div(FLOOR))];
-  const wall = roof.oneMinus().mul(step(up, size.y.sub(0.7))).mul(isRoom.oneMinus()); // below the parapet
+  const wall = roof.oneMinus().mul(step(up, size.y.sub(0.7))).mul(isRoom.oneMinus()).mul(isRoof.oneMinus()); // below the parapet
   // Windows with arched heads, as in the havelis (a tier's start a floor up the tower, so it has them from its foot), a
   // sill under each; shops on the ground floor.
   const [cu, cv] = [u.sub(0.51).div(0.21), v.sub(0.62).div(0.18)];
@@ -150,7 +177,7 @@ const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.88 });
   const sill = opening.mul(step(abs(cu), 1.3)).mul(step(0.24, v)).mul(step(v, 0.3));
   const shop = wall.mul(isTier.oneMinus()).mul(step(storey, 0.5)).mul(step(0.08, fract(along.div(4)))).mul(step(fract(along.div(4)), 0.92)).mul(step(0.25, up)).mul(step(up, 2.7));
   const slab = opening.mul(step(1, storey)).mul(step(v, 0.07)); // floor edges and balcony slabs
-  const door = isRoom.mul(step(0.5, n.z)).mul(step(abs(local.x), 0.5)).mul(step(up, 2.1));
+  const door = isRoom.mul(step(0.5, n.z)).mul(step(abs(spot.x), 0.5)).mul(step(up, 2.1));
   // Walls: sandstone, ochre, pale rose and weathered cream in the old city; brick, an indigo wash, grey concrete and soot
   // further out. Darker toward the street, and streaked with grime down from the roofs.
   const tone = mix(
@@ -165,8 +192,20 @@ const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.88 });
   const tuft = hash(floor(along.div(0.42)).mul(1.31).add(storey.mul(17.7)));
   const planter = opening.mul(step(1, storey)).mul(step(v, tuft.mul(0.16).add(0.07))).mul(step(hash(storey.mul(5.3).add(bay.mul(3.1)).add(style.mul(211))), greenAmount.mul(0.75)));
   const leaf = mix(color(0x2a5f30), color(0x5f9a40), tuft);
-  material.colorNode = mix(mix(mix(mix(mix(body, color(0x161b20), pane), leaf, planter), color(0x3b3632), shop), color(0x2c4846), door), color(0x4a4541), roof);
-  material.roughnessNode = mix(float(0.88), float(0.25), pane);
+  // A pitched roof: courses of clay tiles, each lipped over the next, or ribs of sheet running down it; blackened and
+  // streaked by the rains. Boards close its gables, and the eaves are dark beneath.
+  const slope = up.mul(run.div(size.y).pow(2).add(1).sqrt()); // m up it
+  const near = smoothstep(0.1, 0.025, max(fwidth(along), fwidth(slope))); // is a tile more than a few pixels?
+  const own = hash(style.mul(619.3));
+  const dye = mix(mix(ROOFS[0], ROOFS[1], step(0.4, own)), mix(ROOFS[2], ROOFS[3], step(0.82, own)), step(0.62, own));
+  const tiles = smoothstep(0.62, 1, fract(slope.div(0.36))).mul(0.42).add(abs(sin(along.mul(Math.PI / 0.27))).oneMinus().mul(0.3));
+  const ribs = sin(along.mul((Math.PI * 2) / 0.3)).mul(0.13).add(smoothstep(0.96, 1, fract(slope.div(2.4))).mul(0.35));
+  const stain = noise2(vec2(along.mul(0.42), slope.mul(0.16)).add(style.mul(53)));
+  const covering = mix(dye.mul(mix(tiles, ribs, tinned).mul(near).oneMinus()), dye.mul(mix(color(0x5a5a4e), color(0x8a5a3c), tinned)).add(0.012), smoothstep(0, 0.7, stain).mul(0.75));
+  const boards = mix(color(0x4f3b2b), tone, 0.35).mul(step(0.86, fract(along.div(0.22))).mul(near).mul(-0.5).add(1));
+  const pitched = mix(mix(covering, boards, step(run, 0.01)), color(0x2b211a), step(n.y, -0.5));
+  material.colorNode = mix(mix(mix(mix(mix(mix(body, color(0x161b20), pane), leaf, planter), color(0x3b3632), shop), color(0x2c4846), door), flatRoof, roof), pitched, isRoof);
+  material.roughnessNode = mix(mix(float(0.88), float(0.25), pane), float(0.5), isRoof.mul(tinned));
   // Night: rooms lit warm, a few with cold tube lights, a few flickering; shops lit; a neon strip under some roofs.
   const room = hash(storey.mul(37).add(bay.mul(11)).add(style.mul(9973)));
   const lamp = mix(color(0xffaf5a), color(0xcfeeff), step(0.88, hash(room.mul(7.31))));
@@ -396,6 +435,28 @@ const KIT: Record<number, THREE.BufferGeometry> = {
   // across a mountain town's streets.
   [CABLE]: span(0x3a3029, 6, 7, 0.026, [0xff8a1e, 0xffc233, 0xd8322a]),
   [BUNTING]: span(0x6b5a48, 2, 20, 0.036, [0x2f6fd0, 0xf2f2ee, 0xd8322a, 0x2f9a4a, 0xf0c020]),
+  // A toran: pennants of mirror-work and embroidery hung side by side across the street.
+  [TORAN]: span(0x6b5a48, 1, 18, 0.046, [0xc8322a, 0xf0a020, 0x2f7f6a, 0xd8508f, 0x2f5fa8, 0xf2e6c8]),
+  // A bhunga: a round mud house of the salt country, limewashed, painted round and set with bits of mirror, its thatch
+  // tied down in rings.
+  [HUT]: kit(
+    [
+      piece(new THREE.CylinderGeometry(3.3, 3.5, 0.7, 16), 0xd6c4a4, 0, 0, 0),
+      piece(new THREE.CylinderGeometry(2.7, 2.75, 2.2, 16), 0xf6f0e2, 0, 1.4, 0),
+      ...[[0.62, 0xa23b2a], [2.12, 0xc77a2c], [2.3, 0x2f5f8a]].map(([y, hex]) => piece(new THREE.CylinderGeometry(2.78, 2.79, 0.14, 16, 1, true), hex, 0, y, 0)),
+      ...Array.from({ length: 13 }, (_, k) => {
+        const a = ((k + 1.5) * Math.PI * 2) / 15; // round the wall but for the door
+        return piece(new THREE.BoxGeometry(0.34, 0.34, 0.08).rotateZ(Math.PI / 4).rotateY(a), [0xa23b2a, 0x2f5f8a, 0xc77a2c][k % 3], Math.sin(a) * 2.72, 1.36, Math.cos(a) * 2.72);
+      }),
+      piece(new THREE.BoxGeometry(1.25, 1.95, 0.16), 0x2f5f8a, 0, 1.25, 2.68),
+      piece(new THREE.BoxGeometry(0.95, 1.75, 0.2), 0x3a2519, 0, 1.2, 2.7),
+      piece(new THREE.CylinderGeometry(1.5, 3.55, 1.7, 16, 1), 0xa58752, 0, 3.05, 0),
+      piece(new THREE.ConeGeometry(1.62, 1.5, 16), 0x9a7a45, 0, 4.55, 0),
+      ...[[2.9, 2.75], [2.2, 3.35]].map(([r, y]) => piece(new THREE.CylinderGeometry(r - 0.02, r + 0.1, 0.09, 16, 1, true), 0x6f5532, 0, y, 0)),
+      piece(new THREE.ConeGeometry(0.16, 0.6, 6), 0x7a5c34, 0, 5.4, 0),
+    ],
+    (y, x, z) => (z > 2.7 && Math.abs(x) < 0.5 && y < 2.2 ? 9 : z > 2.4 && Math.abs(x) < 1.4 && y < 2.6 ? 0.25 : 0),
+  ),
   // A street lamp: a post, an arm out over the road, a head that glows at night.
   [LAMP]: kit(
     [piece(new THREE.CylinderGeometry(0.07, 0.1, 7, 6), 0x3a3d42, 0, 3.5, 0), piece(new THREE.BoxGeometry(0.08, 0.08, 2), 0x3a3d42, 0, 7, 0.95), piece(new THREE.BoxGeometry(0.34, 0.1, 0.6), 0xfff0cf, 0, 6.9, 1.75)],
@@ -444,7 +505,7 @@ const KIT: Record<number, THREE.BufferGeometry> = {
   ),
 };
 /** m each kind stands tall per unit of its size, for culling. */
-const REACH_UP: Record<number, number> = { [SIGN]: 1, [CROWN]: 4, [MANDIR]: 1, [DOME]: 3, [STUPA]: 1, [TOMB]: 1, [SCREEN]: 1, [LAUNDRY]: 1, [CABLE]: 1, [BUNTING]: 1, [POLE]: 0.25, [POOL]: 0.1 };
+const REACH_UP: Record<number, number> = { [SIGN]: 1, [CROWN]: 4, [MANDIR]: 1, [DOME]: 3, [STUPA]: 1, [TOMB]: 1, [SCREEN]: 1, [LAUNDRY]: 1, [CABLE]: 1, [BUNTING]: 1, [TORAN]: 1, [POLE]: 0.25, [POOL]: 0.1 };
 // Placed by per-instance attributes rather than InstancedMesh, as the plants are, so every tile shares one shader.
 const kitMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
 const neonMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 0.5 });
@@ -525,7 +586,7 @@ export function propMeshes(records: Float32Array): THREE.Mesh[] {
     geometry.instanceCount = count;
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (low + high) / 2, 0), Math.hypot(reach + 10, (high - low) / 2));
     const mesh = new THREE.Mesh(geometry, own ? own[1] : kitMaterial);
-    mesh.castShadow = [WATER_TOWER, CROWN, MANDIR, DOME, STUPA, TOMB, GARDEN, CANOPY, DHABA].includes(kind); // tanks, aerials and signs: many and small
+    mesh.castShadow = [WATER_TOWER, CROWN, MANDIR, DOME, STUPA, TOMB, GARDEN, CANOPY, DHABA, HUT].includes(kind); // tanks, aerials and signs: many and small
     mesh.receiveShadow = true;
     meshes.push(mesh);
   }
@@ -1013,12 +1074,13 @@ export function createCityView(physics: RAPIER.World, c: City, buildings: Blocks
     const wet = smoothstep(c.water + 0.6, c.water - 0.2, positionLocal.y);
     ghatStone.colorNode = mix(color(0xb99c76).mul(tone), color(0x3f362c), wet.mul(0.75)).mul(mix(float(0.74), float(1), tread));
     // At night the palaces' windows and the lamps light the steps warm, more toward the top; oil lamps, one in about
-    // eight 2 m cells of a step, above the water.
+    // eight 2 m cells of a step, above the water. A quay open to the avenue has neither windows over it nor oil lamps.
+    const bare = themeOf(c).quay > 0;
     const cell = floor(u.div(2));
     const here = step(0.88, hash(cell.mul(7.7).add(stair.mul(131.3)))).mul(tread).mul(step(c.water + 0.3, positionLocal.y));
     const spot = smoothstep(0.32, 0.1, length(vec2(fract(u.div(2)).sub(0.5).mul(2), fract(v.div(run)).sub(0.5).mul(run))));
     const glow = smoothstep(c.water, c.level, positionLocal.y).mul(0.1).add(0.03);
-    ghatStone.emissiveNode = color(WARM).mul(spot.mul(here).mul(6).add(glow)).mul(night);
+    ghatStone.emissiveNode = color(WARM).mul(bare ? glow.mul(0.06) : spot.mul(here).mul(6).add(glow)).mul(night);
     add(f.geometry(), ghatStone);
 
     // The parapet along the ghats' top, solid, so no car goes down them into the river.
@@ -1026,6 +1088,7 @@ export function createCityView(physics: RAPIER.World, c: City, buildings: Blocks
     const m = Math.ceil((2 * c.span * (c.arc + c.half)) / 6);
     const [ra, rb] = [c.arc + c.half + 0.15, c.arc + c.half + 0.55];
     const [lo, hi] = [c.level - 0.3, c.level + 0.9];
+    const pieces: number[] = [];
     for (let k = 0; k < m; k++) {
       const [a0, a1] = [-c.span + (2 * c.span * k) / m, -c.span + (2 * c.span * (k + 1)) / m];
       wall.quad(P(a1, ra, lo), P(a0, ra, lo), P(a0, ra, hi), P(a1, ra, hi));
@@ -1033,8 +1096,9 @@ export function createCityView(physics: RAPIER.World, c: City, buildings: Blocks
       wall.quad(P(a0, ra, hi), P(a1, ra, hi), P(a1, rb, hi), P(a0, rb, hi));
       const mid = (a0 + a1) / 2;
       const [x, , z] = P(mid, (ra + rb) / 2, 0);
-      box(0.3, 0.75, ((a1 - a0) * (ra + rb)) / 4 + 0.05, x, c.level + 0.3, z, -(c.beta + mid));
+      pieces.push(x, c.level + 0.3, z, -(c.beta + mid), ((a1 - a0) * (ra + rb)) / 4, 0.75, 0);
     }
+    addWalls(physics, pieces, body);
     add(wall.geometry(), ghatStone);
   }
 

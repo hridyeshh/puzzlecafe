@@ -7,7 +7,7 @@ import * as THREE from 'three/webgpu';
 import { abs, color, fract, mix, step, texture, uv, vec2 } from 'three/tsl';
 import { BRANDS } from './brands.ts';
 import { night } from './daylight.ts';
-import { RAPIER, addFixed } from './physics.ts';
+import { RAPIER, addFixed, addWalls } from './physics.ts';
 import { type Prop, canvasTexture, kit, makeProp, posterMaterial } from './props.ts';
 import { TRACK_HALF } from './world/roads.ts';
 import { type Track, accessLane, circuit, indexAt, kerbs, layoutOf, paddock } from './world/tracks.ts';
@@ -136,14 +136,15 @@ export function createTrackView(physics: RAPIER.World, t: Track, origin: { x: nu
     }
     k0.add(material, g, 0, 0, 0);
   }
-  /** A box `w` wide, `h` tall from height y, between two points on the ground, with a collider. */
+  const walls: Record<number, number[]> = {}; // pieces for their colliders, by how wide they are
+  /** A box `w` wide, `h` tall, between two points on the ground, with a collider. */
   function wall(material: THREE.Material, a: [number, number], b: [number, number], w: number, h: number) {
     const [mx, mz] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (l < 0.01) return;
     const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
     k0.add(material, new THREE.BoxGeometry(w, h, l + 0.05), mx, y0 + h / 2, mz, yaw);
-    solid(w / 2, h / 2, l / 2, mx, y0 + h / 2, mz, yaw);
+    (walls[w] ??= []).push(mx, y0 + h / 2, mz, yaw, l / 2, h / 2, 0);
   }
   /** A prop from props.ts baked into the track's meshes at (x, z), its front (+z) turned by `yaw`, with its colliders. */
   function bake(prop: Prop, x: number, z: number, yaw: number) {
@@ -190,6 +191,7 @@ export function createTrackView(physics: RAPIER.World, t: Track, origin: { x: nu
       else wall(steel, a, b, 0.3, 0.9);
     }
   }
+  for (const [w, pieces] of Object.entries(walls)) addWalls(physics, pieces, body, Number(w) / 2);
 
   // The start/finish: a chequered line, a gantry over it, and grid boxes on the straight before it.
   {

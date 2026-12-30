@@ -5,6 +5,7 @@ import { FRONT } from './cities.ts';
 import type { Fields } from './fields.ts';
 import { hash, rand } from './hash.ts';
 import { newFlow } from './rivers.ts';
+import { type Pan, edgeOf } from './salt.ts';
 import { LANE, laneOf } from './roads.ts';
 import { skyway } from './skyway.ts';
 import type { World } from './world.ts';
@@ -28,6 +29,12 @@ const WORDS: Record<Exclude<Biome, 'sea'>, [string[], string[]]> = {
   mountains: [['Granite', 'Eagle', 'Silver', 'Frost', 'Pine', 'Cloud', 'High'], ['Peaks', 'Range', 'Pass', 'Ridge', 'Heights']],
   desert: [['Red', 'Amber', 'Copper', 'Sun', 'Dune', 'Ochre', 'Mirage'], ['Mesa', 'Flats', 'Sands', 'Basin', 'Canyon']],
 };
+const SALT = [['White', 'Moon', 'Mirror', 'Pearl', 'Chalk', 'Flamingo', 'Bright'], ['Rann', 'Salt Flats', 'Salt Pan']];
+/** A salt flat's name. */
+export function saltName(f: Fields, p: Pan): string {
+  const h = hash(f.seed, Math.round(p.x), Math.round(p.z), 44);
+  return `${SALT[0][h % SALT[0].length]} ${SALT[1][(h >>> 8) % SALT[1].length]}`;
+}
 const CELL = 9000; // m: regions are cells about this big, around a jittered centre each
 
 /** A region's centre: one per CELL cell, jittered. */
@@ -47,6 +54,10 @@ export function regionAt(f: Fields, x: number, z: number): { id: string; name: s
   if (link) return { id: `isle ${link.isle.id} ${link.l.kind}`, name: `${link.isle.name} ${LINKS[link.l.kind]}`, biome: 'coast', x: link.isle.x, z: link.isle.z };
   const isle = f.isles.at(x, z, 250);
   if (isle) return { id: `isle ${isle.id}`, name: isle.name, biome: 'coast', x: isle.x, z: isle.z };
+  const pan = f.pans.on(x, z);
+  if (pan) return { id: `salt ${pan.id}`, name: saltName(f, pan), biome: 'desert', x: pan.x, z: pan.z };
+  const wonder = f.wonders.by(x, z);
+  if (wonder) return { id: `wonder ${wonder.id}`, name: wonder.name, biome: wonder.site === 'open' ? biomeAt(f, x, z) : 'coast', x: wonder.x, z: wonder.z };
   const ci = Math.floor(x / CELL);
   const cj = Math.floor(z / CELL);
   let best: [number, number, number, number] = [0, 0, 0, 0];
@@ -75,9 +86,10 @@ export function regionsIn(f: Fields, x0: number, z0: number, x1: number, z1: num
       const [px, pz] = centre(f.seed, i, j);
       if (px < x0 || px >= x1 || pz < z0 || pz >= z1) continue;
       const r = regionAt(f, px, pz);
-      if (r.name && !r.id.startsWith('city') && !r.id.startsWith('isle')) out.push({ name: r.name, x: px, z: pz }); // the map names cities itself
+      if (r.name && !/^(city|isle|salt|wonder)/.test(r.id)) out.push({ name: r.name, x: px, z: pz }); // the map names cities and landscapes itself
     }
   }
+  for (const p of f.pans.near(x0, z0, x1, z1)) if (p.x >= x0 && p.x < x1 && p.z >= z0 && p.z < z1) out.push({ name: saltName(f, p), x: p.x, z: p.z + (p.town ? 0.75 * p.r : 0) }); // clear of the city on it
   return out;
 }
 
@@ -113,8 +125,10 @@ export function roadNear(world: World, x: number, z: number, keep = (_x: number,
  */
 export function findPlace(world: World, biome: Exclude<Biome, 'sea'>, x: number, z: number): { x: number; z: number; yaw: number } | null {
   const f = world.fields;
-  const there = (px: number, pz: number) => biomeAt(f, px, pz) === biome && (biome !== 'rainforest' || f.jungle(px, pz) > 0.95); // deep in it
-  for (let ring = 0; ring <= 60; ring++) {
+  return nearest(world, (px, pz) => biomeAt(f, px, pz) === biome && (biome !== 'rainforest' || f.jungle(px, pz) > 0.95), x, z, 60); // deep in it
+}
+function nearest(world: World, there: (x: number, z: number) => boolean, x: number, z: number, rings: number) {
+  for (let ring = 0; ring <= rings; ring++) {
     for (let i = -ring; i <= ring; i++) {
       for (let j = -ring; j <= ring; j++) {
         if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
@@ -129,14 +143,23 @@ export function findPlace(world: World, biome: Exclude<Biome, 'sea'>, x: number,
   return null;
 }
 
-/** Waters worth a drive. */
-export type Sight = 'river' | 'lake' | 'waterfall' | 'glacier';
-export const SIGHTS: Sight[] = ['river', 'lake', 'waterfall', 'glacier'];
+/** Waters worth a drive, the salt flats they dried out of, and the mountains they never came to. */
+export type Sight = 'river' | 'lake' | 'waterfall' | 'glacier' | 'salt' | 'highdesert';
+export const SIGHTS: Sight[] = ['river', 'lake', 'waterfall', 'glacier', 'salt', 'highdesert'];
 
 /** The road by the nearest such sight to (x, z) that has one near enough to see it from, within 48 km. Null if none has. */
 export function findSight(world: World, sight: Sight, x: number, z: number): { x: number; z: number; yaw: number } | null {
   const f = world.fields;
   const flow = newFlow();
+  if (sight === 'highdesert') return nearest(world, (px, pz) => f.tawny(px, pz) > 0.85, x, z, 32);
+  if (sight === 'salt') {
+    const pans = f.pans.near(x - 48000, z - 48000, x + 48000, z + 48000).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    for (const p of pans) {
+      const best = Math.hypot(p.x - x, p.z - z) < 48000 && roadNear(world, p.x + (p.town ? p.town + 450 : 0), p.z, (rx, rz) => edgeOf(p, rx, rz) < -150);
+      if (best) return best;
+    }
+    return null;
+  }
   const reach = { river: 60, lake: 60, waterfall: 340, glacier: 420 }[sight]; // m from the road
   /** Does nothing stand between a car at (ax, az) and the point `h` m high at (bx, bz)? */
   const seen = (ax: number, az: number, bx: number, bz: number, h: number) => {
@@ -178,6 +201,14 @@ export function isleStart(world: World, id: string, by: 'bridge' | 'tunnel' = 'b
   const s = l.s[k + 1] - l.s[k];
   const [dx, dz] = [(l.x[k + 1] - l.x[k]) / s, (l.z[k + 1] - l.z[k]) / s];
   return { x: l.x[k] - dz * LANE, z: l.z[k] + dx * LANE, yaw: Math.atan2(dx, dz), h: l.h[k] };
+}
+
+/** Where travelling to landscape `id` starts: on the road, a little way before it comes into view. Null if this world has not got it. */
+export function wonderStart(world: World, id: string): { x: number; z: number; yaw: number } | null {
+  const w = world.fields.wonders.list.find((o) => o.id === id);
+  if (!w) return null;
+  const [x, z] = world.fields.wonders.front(w);
+  return roadNear(world, x, z, (rx, rz) => Math.hypot(rx - x, rz - z) > 130, [x, z]) ?? roadNear(world, x, z);
 }
 
 /** Where travelling to the skyway of city `kind` starts (of any that has one, if it is not given): on its way up, clear of the street. */

@@ -5,7 +5,7 @@ import { type Goal, type Kind, dayNumber, todaysKind } from './travel.ts';
 import { CHUNK } from './world/chunk.ts';
 import { rand } from './world/hash.ts';
 import { GRID } from './world/nodes.ts';
-import { type Biome, biomeAt, findSight, regionAt, roadNear } from './world/places.ts';
+import { type Biome, biomeAt, findSight, regionAt, roadNear, saltName } from './world/places.ts';
 import { directions, progress } from './world/route.ts';
 import type { World } from './world/world.ts';
 import { skyway } from './world/skyway.ts';
@@ -91,11 +91,12 @@ export function todaysDrive(world: World, day: string): Drive | null {
 export interface Find {
   kind: Kind;
   name: string;
+  of?: string; // a landmark's own kind
   x: number;
   z: number;
 }
 
-/** What a car at (x, z), `y` m up, going `speed` m/s has come upon: an island, a tunnel's glass, the top of a skyway, the city or the airport it is in, a waterfall in sight, the crest of a pass under it, a café it has stopped at. */
+/** What a car at (x, z), `y` m up, going `speed` m/s has come upon: a landscape, a landmark, a salt flat, an island, a tunnel's glass, the top of a skyway, the city or the airport it is in, a waterfall in sight, the crest of a pass under it, a café it has stopped at. */
 export function found(world: World, x: number, z: number, speed: number, y = 0): Find[] {
   const f = world.fields;
   const out: Find[] = [];
@@ -108,6 +109,11 @@ export function found(world: World, x: number, z: number, speed: number, y = 0):
   if (isle) out.push({ kind: 'island', name: isle.name, x: isle.x, z: isle.z });
   const under = f.isles.on(x, z);
   if (under?.l.kind === 'tunnel' && under.h < -14) out.push({ kind: 'tunnel', name: `${under.isle.name} Undersea Tunnel`, x: under.l.x[0], z: under.l.z[0] });
+  const sight = f.wonders.by(x, z);
+  if (sight) out.push({ kind: 'landscape', name: sight.name, x: sight.x, z: sight.z });
+  for (const l of world.landmarks.known(x, z, 420)) if (l.name && Math.hypot(l.x - x, l.z - z) < l.r + 200) out.push({ kind: 'landmark', name: l.name, of: l.kind, x: l.x, z: l.z }); // seen from the road by it
+  const pan = f.pans.on(x, z);
+  if (pan) out.push({ kind: 'salt', name: saltName(f, pan), x: pan.x, z: pan.z });
   const port = f.airport;
   if (port && Math.hypot(port.x - x, port.z - z) < port.ring - 60) add('airport', port.x, port.z); // in by its lane, past the ring road
   for (const c of f.rivers.near(x - 200, z - 200, x + 200, z + 200).courses) {

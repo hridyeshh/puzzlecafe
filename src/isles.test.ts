@@ -1,12 +1,14 @@
-// The islands, their bridges and tunnels, the cities' skyways, and the bridges over rivers: placed soundly, and a car gets
+// The islands, their bridges and tunnels, the cities' skyways, the bridges over rivers, and the country's own tunnels and
+// viaducts: placed soundly, and a car gets
 // over every one of them both ways, on the very colliders the tiles bring and between the walls and piers drawn round them.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAutodrive } from './autodrive.ts';
 import { createIsleView } from './isleview.ts';
-import { RAPIER, addFixed, addTerrain, createCar, createWorld, steerLock } from './physics.ts';
+import { RAPIER, addFixed, addTerrain, addWalls, createCar, createWorld, steerLock } from './physics.ts';
 import { addSkyway } from './skywayview.ts';
 import { CHUNK, colliderHeights } from './world/chunk.ts';
+import { crownOf, shedAt } from './world/earthworks.ts';
 import { inland } from './world/isles.ts';
 import { isleStart, skywayStart } from './world/places.ts';
 import { directions } from './world/route.ts';
@@ -39,8 +41,8 @@ async function drive(l: Line, kmh: number, back: boolean, name: string, solids?:
         const d = built.get(`${cx},${cz}`) ?? world.chunk(cx, cz);
         built.set(`${cx},${cz}`, d);
         const body = physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation((cx + 0.5) * CHUNK - ox, 0, (cz + 0.5) * CHUNK - oz));
-        addTerrain(physics, colliderHeights(d.heights), 0, 0, body);
-        for (const { boxes: b } of [d.wall, d.rail]) for (let q = 0; q < b.length; q += 6) addFixed(physics, RAPIER.ColliderDesc.cuboid(0.3, b[q + 5], b[q + 4]).setTranslation(b[q], b[q + 1], b[q + 2]).setRotation({ x: 0, y: Math.sin(b[q + 3] / 2), z: 0, w: Math.cos(b[q + 3] / 2) }), body);
+        addTerrain(physics, colliderHeights(d.cut ?? d.heights), 0, 0, body);
+        for (const { boxes } of [d.wall, d.rail]) addWalls(physics, boxes, body);
         if (d.decks.index.length) addFixed(physics, RAPIER.ColliderDesc.trimesh(d.decks.vertices, d.decks.index), body);
       }
     }
@@ -159,6 +161,59 @@ test('river bridges hold a car where a side road meets them, and where the river
     assert.ok(cut.length, `no road at ${x}, ${z}`);
     for (const l of cut) for (const back of [false, true]) await drive(l, 70, back, 'a river bridge');
   }
+});
+
+const country = world.mapData(-3000, -3000, 3000, 3000, 32).roads;
+const works = country.flatMap((r) => world.works.of(r) ?? []);
+
+test('tunnels go through hills and viaducts over valleys, and the roads and stops about them keep their ground', () => {
+  assert.ok(works.some((w) => w.bores.length) && works.some((w) => w.opens.length));
+  const without = makeWorld(1);
+  without.works.learn(country.map((r) => [r.id, null]));
+  const kept = (x: number, z: number, what: string) => assert.ok(Math.abs(world.heightAt(x, z) - without.heightAt(x, z)) < 0.05, `the ground of ${what} at ${x}, ${z} has moved`);
+  for (const w of works) {
+    w.x.forEach((x, k) => {
+      const [z, h, s] = [w.z[k], w.h[k], w.s[k]];
+      const bore = w.bores.find(([from, to]) => s > from + 1 && s < to - 1);
+      const open = w.opens.find(([from, to]) => s > from + 8 && s < to - 8);
+      if (bore) assert.ok(world.heightAt(x, z) > h + crownOf(w.half) + 1 && Math.abs(world.heightAt(x, z, h + 2) - h) < 0.1, `${w.name}: no hill over ${x}, ${z}`);
+      else if (open) assert.ok(world.heightAt(x, z) < h - 0.2, `${w.name}: no valley under ${x}, ${z}`);
+      else if (![...w.opens, ...w.bores].some(([from, to]) => s >= from && s <= to)) assert.ok(Math.abs(world.heightAt(x, z) - h) < 0.5, `${w.name}: off the ground at ${x}, ${z}`);
+      assert.ok(Math.abs(world.standAt(x, z, h) - h) < 0.1, `${w.name}: a car stands off its road at ${x}, ${z}`);
+    });
+    const [x0, z0, x1, z1] = w.box;
+    for (const r of country) {
+      if (r.id !== w.id && !r.deck && !world.works.of(r)) r.x.forEach((x, k) => x > x0 && x < x1 && r.z[k] > z0 && r.z[k] < z1 && kept(x, r.z[k], 'another road'));
+    }
+    for (const v of world.villages.near(x0, z0, x1, z1, 0)) for (const h of v.houses) kept(h.x, h.z, 'a village');
+    for (const l of world.landmarks.near(x0, z0, x1, z1)) kept(l.x, l.z, l.kind);
+    for (const p of world.area(Math.floor(w.x[20] / CHUNK), Math.floor(w.z[20] / CHUNK)).pois) kept(p.x, p.z, p.kind);
+  }
+  // Told to a world on another thread, they are the same there without being worked out.
+  const other = makeWorld(1);
+  other.works.learn(JSON.parse(JSON.stringify(world.works.told(country))));
+  assert.deepEqual(other.works.on(country), works);
+});
+
+for (const back of [false, true]) test(`a car drives through a mountain tunnel and over a viaduct${back ? ', and back' : ''}`, async () => {
+  const [long] = works.filter((w) => w.bores.length).sort((a, b) => b.bores[0][1] - b.bores[0][0] - (a.bores[0][1] - a.bores[0][0]));
+  const [high] = works.filter((w) => w.opens.length);
+  for (const w of [long, high]) await drive(w, 80, back, w.name);
+});
+
+const pass = world.mapData(2000, 2000, 4000, 4000, 32).roads.find((r) => r.pass && world.works.of(r)?.sheds.length)!;
+for (const back of [false, true]) test(`a car drives over a pass, through the gallery on each face of it${back ? ', and back' : ''}`, async () => {
+  const w = world.works.of(pass)!;
+  const part = (v: number[]) => v.slice(w.first - 5, w.first + w.x.length + 5);
+  await drive({ x: part(pass.x), z: part(pass.z), h: part(pass.h) }, 30, back, 'a pass with galleries');
+});
+
+test('a gallery keeps the rain off its road, and off nothing else', () => {
+  const w = world.works.of(pass)!;
+  const dry = w.x.filter((x, k) => world.works.sheltered(x, w.z[k]));
+  const under = w.s.filter((s) => shedAt(w, s));
+  assert.ok(w.sheds.length === 2 && under.length > 8 && dry.length - under.length >= 0 && dry.length - under.length <= 2, `${dry.length} points dry, ${under.length} under a roof`); // the roof's end is a point too
+  w.x.forEach((x, k) => assert.ok(!world.works.sheltered(x + w.nx[k] * 12, w.z[k] + w.nz[k] * 12) || shedAt(w, w.s[k]) === undefined, `dry beside the road at ${x}, ${w.z[k]}`));
 });
 
 test('the GPS leads over the sea and back', () => {

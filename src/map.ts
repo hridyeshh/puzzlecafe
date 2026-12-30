@@ -1,19 +1,20 @@
 // The map (M): sea, land, roads, paperboxd cafés and petrol stations, the cities, the farms, your pins and the GPS's
 // route. Workers draw it in tiles that are kept as bitmaps, so dragging and zooming only move pictures around.
-// Around it: a panel of places on the left (the cities, the nearest of each kind of country, your pins; a drawer on a
+// Around it: a panel of places on the left (the cities and the landscapes by each, the nearest of each kind of country, your pins; a drawer on a
 // narrow screen), zoom and back-to-the-car buttons, and a card for the point last clicked with what can be done there:
 // route to it, jump to it, pin it. Drag pans; the wheel, a pinch, + and - zoom; the arrows pan; 0 goes back to the car.
 // Pins are stickynotes sticky notes in its four highlighter colours, kept in this browser.
 // While the map is up the drive waits, unless autodrive is on: then the car's marker moves along (see main.ts).
 import type { MapJob, MapTile } from './mapworker.ts';
 import { dayKey, dayOf } from './progress.ts';
+import { lineOf, places as found } from './journal.ts';
 import type { Drive } from './today.ts';
 import { type Stamp, stamps } from './travel.ts';
 import { themeOf } from './world/cities.ts';
 import { airportStart } from './world/airport.ts';
 import { CORN_HALF } from './world/corn.ts';
 import { type Site, circuit, trackStart } from './world/tracks.ts';
-import { BIOMES, type Biome, SIGHTS, biomeAt, findPlace, findSight, isleStart, regionAt, roadNear, skywayStart } from './world/places.ts';
+import { BIOMES, type Biome, SIGHTS, biomeAt, findPlace, findSight, isleStart, regionAt, roadNear, skywayStart, wonderStart } from './world/places.ts';
 import type { World } from './world/world.ts';
 
 const COUNTRY: Record<Exclude<Biome, 'sea'>, string> = { coast: 'Coast', country: 'Countryside', rainforest: 'Rainforest', mountains: 'Mountains', desert: 'Desert' };
@@ -24,6 +25,7 @@ const TILE = 256; // screen pixels a side
 const KEEP = matchMedia('(any-pointer: fine)').matches ? 120 : 40; // tiles kept, up to 1 MB each on a high-density screen; fewer on a phone
 const SEA = '#4a8ca0';
 const HALO = 'rgba(12, 14, 18, 0.72)'; // behind whatever is written or drawn over the map
+const STAR = 20; // px above a place that its star stands if it has been found: clear of its name or badge
 const CITY = '#ffe2a8'; // the cities' names: lamplight
 // The stickynotes extension's highlighter swatches.
 const INKS = { yellow: '#f2d14b', pink: '#ef8fb7', blue: '#86b6ea', green: '#93cf8c' };
@@ -49,6 +51,8 @@ export interface MapActions {
   routeTo(to: { x: number; z: number } | null): void;
   /** Switch autodrive on or off. */
   toggleAuto(): void;
+  /** Put up the journal, over the map. */
+  journal(): void;
 }
 
 /** localStorage, which can be missing or full (private windows): then pins last the visit. */
@@ -87,7 +91,8 @@ const STAMPS: Record<Stamp['kind'], [string, string]> = {
   today: ['Day’s drive', 'days’ drives'], waterfall: ['Waterfall', 'waterfalls'], pass: ['Mountain pass', 'passes'], city: ['City', 'cities'],
   cafe: ['Café', 'cafés'], lake: ['Lake', 'lakes'], glacier: ['Glacier', 'glaciers'], airport: ['Airport', 'airport'],
   balloons: ['Balloons at dawn', 'balloons'], train: ['Beat the train', 'trains beaten'], fair: ['Village fair', 'fairs'],
-  island: ['Island', 'islands'], tunnel: ['Undersea tunnel', 'tunnels'], skyway: ['Skyway', 'skyways'],
+  island: ['Island', 'islands'], tunnel: ['Undersea tunnel', 'tunnels'], skyway: ['Skyway', 'skyways'], landscape: ['Landscape', 'landscapes'], landmark: ['Landmark', 'landmarks'],
+  salt: ['Salt flat', 'salt flats'],
 };
 
 export function createMap(world: World, actions: MapActions, today: Drive | null) {
@@ -111,10 +116,11 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
     '<section class="going" hidden><h3>Route</h3><p><span class="left"></span><button type="button" class="chip clear">Clear</button></p></section>' +
     '<section class="today" hidden><h3>Today’s drive</h3><ul class="rows"></ul></section>' +
     '<section><h3>Cities</h3><ul class="rows cities"></ul></section>' +
+    '<section class="sights"><h3>Landscapes</h3></section>' +
     '<section><h3>Islands and sky roads</h3><ul class="rows wonders"></ul></section>' +
     '<section><h3>Tracks and airport</h3><ul class="rows tracks"></ul></section>' +
     '<section><h3>Nearest</h3><div class="chips"></div></section>' +
-    '<section class="log"><h3>Travel log</h3><p></p><ul class="rows"></ul></section>' +
+    '<section class="log"><h3>Travel log</h3><p></p><ul class="rows"></ul><div class="chips"><button type="button" class="chip diary" title="Every place found, and what the cities have told you (J)">Open the journal</button></div></section>' +
     '<section><h3>Your pins</h3><div class="inks" role="group" aria-label="Colour of new pins"></div><ul class="rows pins"></ul><p class="empty"></p></section>' +
     '</div>' +
     '<footer><ul class="legend"></ul><p class="hint"></p></footer>' +
@@ -135,6 +141,10 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
     item.appendChild(el('i', '', letters)).style.background = fill;
     item.append(name);
   }
+  const star = $('.legend').appendChild(el('li'));
+  star.appendChild(el('b', '', '★')).style.color = ACCENT;
+  star.append('found');
+  $('.diary').addEventListener('click', () => actions.journal());
 
   const pins = load<Pin[]>('puzzlecafe.pins', []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.yaw) && p.ink in INKS);
   let ink = load<Ink>('puzzlecafe.ink', 'yellow');
@@ -152,6 +162,7 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
   let path: [number, number][] = []; // the GPS's route, as drawn: along the roads
   let picked: Pick | null = null;
   let farms: MapTile['farms'] = []; // on the tiles last drawn, for clicks
+  let been: Stamp[] = []; // the places found, as the log stood when the map opened
   let listed = { x: NaN, z: NaN }; // where the car was when the panel's distances were last written
 
   // The panel is docked over the map's left on a wide screen, and a drawer on a narrow one.
@@ -204,12 +215,12 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
 
   /** Today's drive, and the travel log's latest: as they stand when the map opens. */
   let logRows: { s: { x: number; z: number }; away: HTMLElement }[] = [];
+  const stampTag = (s: Stamp) => `${STAMPS[s.kind]?.[0] ?? 'Stamp'} · ${dayOf(s.day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+  const stampPick = (s: Stamp): Pick => ({ x: s.x, z: s.z, title: s.name, note: `${lineOf(world, s)}\n${stampTag(s)} · ${far(s.x, s.z)} away`, road: roadNear(world, s.x, s.z) });
   function listLog() {
     const log = stamps();
-    const rows = log.slice(-8).reverse().map((s) => {
-      const tag = `${STAMPS[s.kind]?.[0] ?? 'Stamp'} · ${dayOf(s.day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
-      return { s, ...row(s.name, tag, () => goTo({ x: s.x, z: s.z, title: s.name, note: `${tag} · ${far(s.x, s.z)} away`, road: roadNear(world, s.x, s.z) }, 2)) };
-    });
+    been = found(world);
+    const rows = log.slice(-8).reverse().map((s) => ({ s, ...row(s.name, stampTag(s), () => goTo(stampPick(s), 2)) }));
     $('.log .rows').replaceChildren(...rows.map((r) => r.li));
     const count = Object.entries(STAMPS).map(([kind, [, many]]) => [log.filter((s) => s.kind === kind).length, many] as const).filter(([n]) => n > 0);
     $('.log p').textContent = count.length ? count.map(([n, many]) => `${many[0].toUpperCase()}${many.slice(1)} ${n}`).join(' · ') : 'Waterfalls, passes and cities you drive to are stamped here, and cafés you stop at.';
@@ -232,6 +243,21 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
     $('.cities').append(r.li);
     return { c, away: r.away };
   });
+  // The landscapes, folded up under the city each is by.
+  const sightRows = world.fields.cities.flatMap((c) => {
+    const by = world.fields.wonders.list.filter((o) => o.city === c.kind).sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z));
+    if (!by.length) return [];
+    const fold = $('.sights').appendChild(el('details'));
+    const head = fold.appendChild(el('summary', '', `By ${c.name}`));
+    head.appendChild(el('span', 'far', String(by.length)));
+    const list = fold.appendChild(el('ul', 'rows'));
+    return by.map((t) => {
+      const r = row(t.name, capital(t.tag), () => goTo({ x: t.x, z: t.z, title: t.name, note: `${capital(t.tag)} · ${far(t.x, t.z)} away`, road: wonderStart(world, t.id), place: t.id }, 2));
+      list.append(r.li);
+      return { t, away: r.away };
+    });
+  });
+  $('.sights').hidden = sightRows.length === 0;
   // The islands, by their bridges and by the tunnel; and the cities' skyways.
   const wonderRows: { t: { x: number; z: number }; away: HTMLElement }[] = [];
   const wonder = (name: string, tag: string, at: { x: number; z: number }, road: Pick['road'], place: string) => {
@@ -269,7 +295,7 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
 
   for (const biome of [...BIOMES, ...SIGHTS]) {
     const sight = SIGHTS.find((s) => s === biome);
-    const name = sight ? sight[0].toUpperCase() + sight.slice(1) : COUNTRY[biome as (typeof BIOMES)[number]];
+    const name = sight === 'salt' ? 'Salt flat' : sight === 'highdesert' ? 'High desert' : sight ? sight[0].toUpperCase() + sight.slice(1) : COUNTRY[biome as (typeof BIOMES)[number]];
     const b = $('.chips').appendChild(el('button', 'chip', name));
     const kind = name.toLowerCase();
     b.title = `Find the nearest ${kind}`;
@@ -309,7 +335,7 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
   function refresh() {
     listed = { x: car.x, z: car.z };
     for (const r of cityRows) r.away.textContent = far(r.c.x, r.c.z);
-    for (const r of [...wonderRows, ...trackRows]) r.away.textContent = far(r.t.x, r.t.z);
+    for (const r of [...sightRows, ...wonderRows, ...trackRows]) r.away.textContent = far(r.t.x, r.t.z);
     for (const r of logRows) r.away.textContent = far(r.s.x, r.s.z);
     for (const r of pinRows) r.away.textContent = far(r.p.x, r.p.z);
     $('.going').hidden = path.length === 0;
@@ -331,6 +357,8 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
   function pickAt(x: number, z: number): Pick {
     const pin = pins.find((p) => Math.hypot(p.x - x, p.z - z) < 14 * ZOOMS[zoom]);
     if (pin) return pinPick(pin);
+    const star = been.find((s) => Math.hypot(s.x - x, s.z - STAR * ZOOMS[zoom] - z) < 11 * ZOOMS[zoom]);
+    if (star) return stampPick(star);
     const farm = ZOOMS[zoom] <= FARM_ZOOM && farms.find((f) => Math.hypot(f.x - x, f.z - z) < Math.max(CORN_HALF, 40 * ZOOMS[zoom]));
     if (farm) return { x: farm.x, z: farm.z, title: farm.name, note: `Farm · ${far(farm.x, farm.z)} away`, road: roadNear(world, farm.x, farm.z) };
     const near = roadNear(world, x, z);
@@ -338,7 +366,8 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
     const [px, pz] = road ? [road.x, road.z] : [x, z];
     const kind = biomeAt(world.fields, px, pz);
     const city = world.fields.cityAt(px, pz, 0);
-    const what = city ? capital(themeOf(city).tag) : kind === 'sea' ? 'Sea' : COUNTRY[kind];
+    const sight = world.fields.wonders.at(px, pz, 60);
+    const what = city ? capital(themeOf(city).tag) : sight ? capital(sight.tag) : kind === 'sea' ? 'Sea' : COUNTRY[kind];
     return { x: px, z: pz, title: nameAt(px, pz) || (kind === 'sea' ? 'Open sea' : 'Open country'), note: `${what} · ${far(px, pz)} away${road ? '' : '. No road here to drive to.'}`, road };
   }
 
@@ -493,30 +522,45 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
       if (ZOOMS[zoom] <= 12) badge(x, y, fill, label, dpr);
       else dot(x, y, fill, dpr);
     }
-    // The farms, close in: only their names, over the road through each.
-    if (ZOOMS[zoom] <= FARM_ZOOM) for (const f of farms) write(f.name, ox + f.x / m, oy + f.z / m, `italic 600 ${13 * dpr}px ui-serif, Georgia, serif`, INK, 4 * dpr);
-    // Region names when zoomed out.
-    if (ZOOMS[zoom] >= 12) for (const r of regions) write(r.name, ox + r.x / m, oy + r.z / m, `600 ${16 * dpr}px ui-serif, Georgia, serif`, INK, 5 * dpr);
-    // The race tracks: a badge at each, named when close enough to care.
+    // The names, those that matter most first: each is left out where it would run into one already there.
+    const taken: [number, number, number, number][] = [];
+    const name = (text: string, x: number, y: number, font: string, ink: string, casing: number) => {
+      g.font = font;
+      const box = g.measureText(text);
+      const [a, up, down] = [box.width / 2 + 3 * dpr, box.actualBoundingBoxAscent + 2 * dpr, box.actualBoundingBoxDescent + 2 * dpr];
+      if (x + a < 0 || x - a > w || y + down < 0 || y - up > h || taken.some((t) => x - a < t[2] && x + a > t[0] && y - up < t[3] && y + down > t[1])) return;
+      taken.push([x - a, y - up, x + a, y + down]);
+      write(text, x, y, font, ink, casing);
+    };
+    // A star over each place found, and its names keep off them.
+    for (const s of been) {
+      const [x, y, r] = [ox + s.x / m, oy + s.z / m - STAR * dpr, 9 * dpr];
+      if (x < -r || x > w + r || y < -r || y > h + r) continue;
+      taken.push([x - r, y - r, x + r, y + r]);
+      write('★', x, y, `${17 * dpr}px system-ui, sans-serif`, ACCENT, 4 * dpr);
+    }
+    // The cities' at every zoom, and what each is known for when close enough to care.
+    for (const city of world.fields.cities) {
+      const [x, y] = [ox + city.x / m, oy + city.z / m];
+      const size = ZOOMS[zoom] >= 12 ? 22 : 19;
+      name(city.name, x, y, `700 ${size * dpr}px ui-serif, Georgia, serif`, CITY, 6 * dpr);
+      if (ZOOMS[zoom] <= 24) name(themeOf(city).tag, x, y + (size * 0.5 + 11) * dpr, `600 ${12 * dpr}px system-ui, sans-serif`, INK, 4 * dpr);
+    }
+    // The race tracks and the airport: a badge at each, named when close enough to care.
     for (const t of [...world.fields.tracks, ...(airport ? [airport] : [])]) {
       const [x, y] = [ox + t.x / m, oy + t.z / m];
       if (x < -100 * dpr || x > w + 100 * dpr || y < -100 * dpr || y > h + 100 * dpr) continue;
       const [fill, label] = t === airport ? BADGES.airport : BADGES.track;
       if (ZOOMS[zoom] <= 24) {
         badge(x, y, fill, label, dpr);
-        write(t.name, x, y + 22 * dpr, `600 ${12 * dpr}px system-ui, sans-serif`, INK, 4 * dpr);
+        name(t.name, x, y + 22 * dpr, `600 ${12 * dpr}px system-ui, sans-serif`, INK, 4 * dpr);
       } else dot(x, y, fill, dpr);
     }
-    // The islands' names.
-    if (ZOOMS[zoom] <= 48) for (const i of world.fields.isles.list) write(i.name, ox + i.x / m, oy + i.z / m, `600 ${16 * dpr}px ui-serif, Georgia, serif`, INK, 5 * dpr);
-    // The cities' names at every zoom, and what each is known for when close enough to care.
-    for (const city of world.fields.cities) {
-      const [x, y] = [ox + city.x / m, oy + city.z / m];
-      if (x < -300 * dpr || x > w + 300 * dpr || y < -100 * dpr || y > h + 100 * dpr) continue;
-      const size = ZOOMS[zoom] >= 12 ? 22 : 19;
-      write(city.name, x, y, `700 ${size * dpr}px ui-serif, Georgia, serif`, CITY, 6 * dpr);
-      if (ZOOMS[zoom] <= 24) write(themeOf(city).tag, x, y + (size * 0.5 + 11) * dpr, `600 ${12 * dpr}px system-ui, sans-serif`, INK, 4 * dpr);
-    }
+    // The islands', the landscapes' when close in, the regions' when zoomed out, and the farms' closest in, each over the road through it.
+    if (ZOOMS[zoom] <= 48) for (const i of world.fields.isles.list) name(i.name, ox + i.x / m, oy + i.z / m, `600 ${16 * dpr}px ui-serif, Georgia, serif`, INK, 5 * dpr);
+    if (ZOOMS[zoom] <= 24) for (const o of world.fields.wonders.list) name(o.name, ox + o.x / m, oy + o.z / m, `italic 600 ${14 * dpr}px ui-serif, Georgia, serif`, INK, 4 * dpr);
+    if (ZOOMS[zoom] >= 12) for (const r of regions) name(r.name, ox + r.x / m, oy + r.z / m, `600 ${16 * dpr}px ui-serif, Georgia, serif`, INK, 5 * dpr);
+    if (ZOOMS[zoom] <= FARM_ZOOM) for (const f of farms) name(f.name, ox + f.x / m, oy + f.z / m, `italic 600 ${13 * dpr}px ui-serif, Georgia, serif`, INK, 4 * dpr);
     // The GPS's route from the car on, cased so it reads over a highway's yellow.
     if (path.length) {
       g.lineJoin = g.lineCap = 'round';
@@ -745,12 +789,12 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
   addEventListener('resize', draw);
 
   // Keys, while the map is up: its own, and of the drive's only those in PASS reach it (main.ts hears them after this).
-  const PASS = ['KeyM', 'Escape', 'KeyQ', 'KeyV'];
+  const PASS = ['KeyM', 'Escape', 'KeyQ', 'KeyV', 'KeyJ'];
   const PAN: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   addEventListener(
     'keydown',
     (e) => {
-      if (root.hidden) return;
+      if (root.hidden || (e.target instanceof Element && e.target.closest('#journal'))) return; // nor while the journal is up over it
       if (!PASS.includes(e.code)) e.stopPropagation();
       const pan = PAN[e.code];
       if (pan) {
@@ -790,6 +834,8 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
       pop.hidden = true;
       if (document.activeElement instanceof HTMLElement && root.contains(document.activeElement)) document.activeElement.blur();
     },
+    /** With the map open: go to the place `s` stamps. */
+    find: (s: Stamp) => goTo(stampPick(s), 2),
     /** Esc: put away the innermost thing that is open: the card, the drawer, then the map. */
     back() {
       if (picked) show(null);

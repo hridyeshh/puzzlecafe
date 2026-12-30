@@ -1,7 +1,7 @@
 // The one railway: a viaduct beside the longest unbroken stretch of highway near the start, so that a train can be raced
 // from the road (train.ts). It passes over the roads it meets. Pure: the seed decides it, and it changes no land.
 import type { Fields } from './fields.ts';
-import { GRID } from './nodes.ts';
+import { GRID, nodePoint } from './nodes.ts';
 
 const OFF = 15; // m from the highway's middle to the railway's
 const DECK = 8.4; // m the rails are over the road, about
@@ -18,23 +18,41 @@ export interface Railway {
   length: number; // m; its points are STEP apart
 }
 
-/** `between`: the road between two neighbouring grid nodes, as points (roads.ts). */
-export function makeRailway(f: Fields, between: (ax: number, az: number, bx: number, bz: number) => [number, number][]): Railway | null {
-  const { nodeAt, land, exists } = f.nodes;
+/** The highway it runs beside: grid line `m`, along z (`dir` 1) or x, over `n` squares on from square `from`. */
+export interface RailLine {
+  dir: number;
+  m: number;
+  from: number;
+  n: number;
+}
+/** The longest run of highway over `land` whose nodes, but for the last, are `clear`; null if none is long enough. (A
+ * highway stands wherever its nodes do: nodes.ts.) */
+export function railLine(seed: number, land: (x: number, z: number) => boolean, clear: (x: number, z: number) => boolean): RailLine | null {
   let best = { n: 8, dir: 0, m: 0, from: 0 }; // at least this long
   for (let m = -REACH; m <= REACH; m += 3) {
     for (const dir of [0, 1]) {
+      const node = (k: number) => (dir ? nodePoint(seed, m, k) : nodePoint(seed, k, m));
       let run = 0;
       for (let k = -FAR; k <= FAR; k++) {
-        const [i, j] = dir ? [m, k] : [k, m];
-        const [x, z] = nodeAt(i, j);
-        const clear = land(i, j) && land(i + 1 - dir, j + dir) && exists(i, j, dir) && f.alpine(x, z) < 0.35 && !f.cityAt(x, z, 900) && !f.trackAt(x, z, 900);
-        run = clear ? run + 1 : 0;
+        run = land(...node(k)) && land(...node(k + 1)) && clear(...node(k)) ? run + 1 : 0;
         if (run > best.n) best = { n: run, dir, m, from: k - run + 1 };
       }
     }
   }
-  if (best.n === 8) return null;
+  return best.n === 8 ? null : best;
+}
+/** m from (x, z) to the line, about. */
+export function offLine(l: RailLine, x: number, z: number): number {
+  const [along, across] = l.dir ? [z, x] : [x, z];
+  const past = Math.max((l.from + 0.5) * GRID - along, along - (l.from + l.n + 0.5) * GRID, 0);
+  return Math.hypot(past, across - (l.m + 0.5) * GRID);
+}
+
+/** `between`: the road between two neighbouring grid nodes, as points (roads.ts). */
+export function makeRailway(f: Fields, between: (ax: number, az: number, bx: number, bz: number) => [number, number][]): Railway | null {
+  const { nodeAt } = f.nodes;
+  const best = f.rail;
+  if (!best) return null;
   const node = (k: number) => (best.dir ? nodeAt(best.m, k) : nodeAt(k, best.m));
   const road: [number, number][] = [];
   for (let k = best.from; k < best.from + best.n; k++) {

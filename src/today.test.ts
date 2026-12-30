@@ -2,9 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAutodrive } from './autodrive.ts';
+import { lineOf } from './journal.ts';
 import { found, todaysDrive } from './today.ts';
-import { type Stamp, has, todaysKind } from './travel.ts';
+import { A, type Stamp, has, todaysKind } from './travel.ts';
 import { directions } from './world/route.ts';
+import { MARKS } from './world/landmarks.ts';
 import { makeWorld } from './world/world.ts';
 
 const world = makeWorld(1);
@@ -41,6 +43,28 @@ test("finds: what a day's drive ends at is there to be found, and a café only b
   assert.ok(cafes > 0);
   assert.ok(found(world, -518, 914, 20).some((f) => f.kind === 'waterfall'));
   assert.deepEqual(found(world, -20, 1368, 20), []); // a country road
+});
+
+test('the journal: a landmark and a salt flat are found from beside them, and there is a line on every place', () => {
+  const marks = world.landmarks.near(-6000, -6000, 6000, 6000).filter((l) => l.name);
+  assert.ok(marks.length > 8, `${marks.length} landmarks`);
+  for (const l of marks) {
+    assert.ok(found(world, l.x + l.r + 150, l.z, 20).some((f) => f.kind === 'landmark' && f.name === l.name && f.of === l.kind), `${l.name} is not found`);
+    assert.ok(!found(world, l.x + l.r + 260, l.z, 20).some((f) => f.name === l.name), `${l.name} is found from afar`);
+  }
+  const pan = world.fields.pans.near(-20_000, -20_000, 20_000, 0).find((p) => !p.town)!;
+  assert.ok(found(world, pan.x, pan.z, 20).some((f) => f.kind === 'salt'));
+  const at = { name: '', day: DAYS[0], x: 0, z: 0 };
+  const { cities, wonders, isles } = world.fields;
+  const all: Stamp[] = [
+    ...cities.map((c): Stamp => ({ ...at, kind: 'city', name: c.name })),
+    ...wonders.list.map((o): Stamp => ({ ...at, kind: 'landscape', name: o.name })),
+    ...isles.list.map((i): Stamp => ({ ...at, kind: 'island', name: i.name })),
+    ...MARKS.map((of): Stamp => ({ ...at, kind: 'landmark', of })),
+    ...(Object.keys(A) as Stamp['kind'][]).filter((kind) => !['city', 'landscape', 'landmark'].includes(kind)).map((kind): Stamp => ({ ...at, kind })),
+  ];
+  for (const s of all) for (const x of [0, 1, -2, 5]) assert.match(lineOf(world, { ...s, x }), /^[A-Z].+\.$/, `${s.kind} ${s.name}${s.of ?? ''}`);
+  assert.equal(lineOf(world, { ...at, kind: 'landmark', of: 'gone' }), ''); // of a kind the world no longer has
 });
 
 test('the log: a place once, a drive once a day', () => {

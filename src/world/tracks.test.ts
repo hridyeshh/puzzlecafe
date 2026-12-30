@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { REACH } from './cities.ts';
 import { CHUNK } from './chunk.ts';
 import { makeFields } from './fields.ts';
-import { MS, makeRoads } from './roads.ts';
+import { MS } from './nodes.ts';
+import { makeRoads } from './roads.ts';
 import { LAYOUTS, type Track, circuit, createLaps, crossed, indexAt, kerbs, layoutOf, paddock, placeTracks, trackStart } from './tracks.ts';
 import { makeWorld } from './world.ts';
 
@@ -55,7 +56,7 @@ test('the same seed places the same tracks, clear of cities and each other, on l
 });
 
 test('no land, no tracks', () => {
-  assert.deepEqual(placeTracks(1, { continent: () => -1, alpine: () => 0, arid: () => 0, base: () => 0 }, []), []);
+  assert.deepEqual(placeTracks(1, { continent: () => -1, alpine: () => 0, tea: () => 0, arid: () => 0, base: () => 0 }, []), []);
 });
 
 const world = makeWorld(1);

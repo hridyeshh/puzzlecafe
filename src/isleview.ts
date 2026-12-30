@@ -7,7 +7,7 @@ import { attribute, color, float, mix, normalLocal, normalView, positionLocal, p
 import { night } from './daylight.ts';
 import { Faces, deckwork } from './deckwork.ts';
 import { noise2 } from './noise.ts';
-import { RAPIER, addFixed } from './physics.ts';
+import { RAPIER, addWalls } from './physics.ts';
 import { canvasTexture, kit } from './props.ts';
 import { mulberry32 } from './world/hash.ts';
 import { type Isle, type Link, ROOFED, TUBE, inland } from './world/isles.ts';
@@ -320,18 +320,18 @@ export function createIsleView(physics: RAPIER.World, i: Isle, world: World, ori
     for (const [m, f] of [[concrete, wall], [concrete, quay], [tiled, inner], [guide, led], [stone, side], [rib, ribs], [strip, glow], [concrete, kerb]] as const) k.add(m, f.geometry(), 0, 0, 0);
     // The walls the car meets, the length of it: along the glass at the kerb, else at the concrete.
     const [a, b] = [ends[0].wall, ends[1].wall];
+    const walls: number[] = [];
     for (let j = a; j < b; j += 2) {
       const n = Math.min(b, j + 2);
       const glassy = j >= from && n <= to;
       for (const e of [-1, 1]) {
         const d = e * ((glassy ? ROAD_HALF + 0.9 : TUBE.half) + 0.3);
         const [p, q] = [V(j, d, l.h[j]), V(n, d, l.h[n])];
-        const [dx, dy, dz] = [q.x - p.x, q.y - p.y, q.z - p.z];
-        const flat = Math.hypot(dx, dz);
-        const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.atan2(dy, flat), Math.atan2(dx, dz), 0, 'YXZ'));
-        addFixed(physics, RAPIER.ColliderDesc.cuboid(0.3, 2.6, Math.hypot(flat, dy) / 2 + 0.1).setTranslation((p.x + q.x) / 2, (p.y + q.y) / 2 + 2, (p.z + q.z) / 2).setRotation(turn), body);
+        const [dx, dz] = [q.x - p.x, q.z - p.z];
+        walls.push((p.x + q.x) / 2, (p.y + q.y) / 2 + 2, (p.z + q.z) / 2, Math.atan2(dx, dz), Math.hypot(dx, dz) / 2, 2.6, q.y - p.y);
       }
     }
+    addWalls(physics, walls, body);
     reef(l, r, from, to);
   }
 

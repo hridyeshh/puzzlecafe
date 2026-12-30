@@ -5,6 +5,7 @@
 // only let it play after a gesture, so it resumes on the first key or click.
 
 import type { Call } from './birds.ts';
+import { EARTH, SETTS } from './world/roads.ts';
 
 export function createAudio() {
   let ctx: AudioContext | null = null;
@@ -13,6 +14,10 @@ export function createAudio() {
   let engineB: OscillatorNode;
   let engineTone: BiquadFilterNode;
   let engineGain: GainNode;
+  let caveGain: GainNode;
+  let crunchGain: GainNode;
+  let drumGain: GainNode;
+  let drumming: OscillatorNode;
   let windTone: BiquadFilterNode;
   let windGain: GainNode;
   let waveGain: GainNode;
@@ -79,6 +84,16 @@ export function createAudio() {
     engineTone.connect(engineGain).connect(master);
     engineA.start();
     engineB.start();
+    // In a tunnel the engine comes back off the walls, duller each time.
+    caveGain = c.createGain();
+    caveGain.gain.value = 0;
+    const [there, dull, back] = [c.createDelay(0.5), c.createBiquadFilter(), c.createGain()];
+    there.delayTime.value = 0.11;
+    dull.type = 'lowpass';
+    dull.frequency.value = 900;
+    back.gain.value = 0.62;
+    engineGain.connect(caveGain).connect(there).connect(dull).connect(back).connect(there);
+    dull.connect(master);
 
     windTone = c.createBiquadFilter();
     windTone.type = 'bandpass';
@@ -88,6 +103,28 @@ export function createAudio() {
     const white = noise(c, false);
     hiss = white.buffer!;
     white.connect(windTone).connect(windGain).connect(master);
+    // Tyres on loose earth: the same hiss, low and rough. On cut stones: deep noise let through once a stone.
+    const crunch = c.createBiquadFilter();
+    crunch.type = 'bandpass';
+    crunch.frequency.value = 620;
+    crunch.Q.value = 0.4;
+    crunchGain = c.createGain();
+    crunchGain.gain.value = 0;
+    white.connect(crunch).connect(crunchGain).connect(master);
+    const thud = c.createBiquadFilter();
+    thud.type = 'lowpass';
+    thud.frequency.value = 210;
+    const beatGain = c.createGain();
+    beatGain.gain.value = 0.3;
+    drumming = c.createOscillator();
+    drumming.type = 'triangle';
+    const swing = c.createGain();
+    swing.gain.value = 0.3;
+    drumming.connect(swing).connect(beatGain.gain);
+    drumming.start();
+    drumGain = c.createGain();
+    drumGain.gain.value = 0;
+    noise(c, true).connect(thud).connect(beatGain).connect(drumGain).connect(master);
     // Rain: the same hiss, high-passed, louder as it rains.
     const rainTone = c.createBiquadFilter();
     rainTone.type = 'highpass';
@@ -405,8 +442,9 @@ export function createAudio() {
       muted = !muted;
       if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.5, ctx.currentTime, 0.1);
     },
-    /** `speed` m/s, `throttle` 0–1, `sea` 0–1 how near the water is, `rain` 0–1. */
-    update(speed: number, throttle: number, sea: number, rain: number, stream = 0) {
+    /** `speed` m/s, `throttle` 0–1, `sea` 0–1 how near the water is, `rain` 0–1, `stream` 0–1 how near running water is,
+     * `closed` 0–1 how far inside a tunnel, `under` what the car drives on (world.underfoot). */
+    update(speed: number, throttle: number, sea: number, rain: number, stream = 0, closed = 0, under = 0) {
       if (!ctx) return;
       const t = ctx.currentTime;
       const v = Math.abs(speed);
@@ -419,10 +457,17 @@ export function createAudio() {
       engineTone.frequency.setTargetAtTime(300 + throttle * 900 + rev * 300, t, 0.08);
       engineGain.gain.setTargetAtTime(0.05 + throttle * 0.07 + Math.min(v / 40, 1) * 0.03, t, 0.1);
       windTone.frequency.setTargetAtTime(500 + v * 25, t, 0.2);
+      // The tyres: a crunch on earth and grass, a drumming on cut stones, one beat to each course of them.
+      const quick = Math.min(1, v / 14);
+      crunchGain.gain.setTargetAtTime(quick * (under === EARTH ? 0.16 : under < 0 ? 0.07 : 0), t, 0.08);
+      drumGain.gain.setTargetAtTime(under === SETTS ? quick * 1.3 : 0, t, 0.05);
+      drumming.frequency.setTargetAtTime(Math.min(70, 1 + v / 0.34), t, 0.05);
+      caveGain.gain.setTargetAtTime(closed * 0.8, t, 0.15);
+      const out = 1 - 0.92 * closed; // what comes in from outside
       windGain.gain.setTargetAtTime(Math.min((v / 35) ** 2, 1) * 0.12, t, 0.2);
-      waveGain.gain.setTargetAtTime(sea * 0.35, t, 0.5);
-      rainGain.gain.setTargetAtTime(rain * 0.08, t, 1);
-      streamGain.gain.setTargetAtTime(stream * 1.1, t, 0.4);
+      waveGain.gain.setTargetAtTime(sea * 0.35 * out, t, 0.5);
+      rainGain.gain.setTargetAtTime(rain * 0.08 * out, t, closed > 0 ? 0.25 : 1);
+      streamGain.gain.setTargetAtTime(stream * 1.1 * out, t, 0.4);
     },
     /** Chase mode and nitro, each 0–1: how near the nearest police car and the helicopter are, and the boost. */
     chase(siren: number, rotor: number, nitro: number) {

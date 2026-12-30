@@ -1530,8 +1530,128 @@ Notes:
 - Placed by seed. Seed 1, the shared world, has all six links; on some other seeds an island gets no road.
 - Everything is shaped in code; no models. The bridges, towers and huts could each be replaced by a picked one.
 
+### Phase 12: a lived-in country (built 2026-12-30, awaiting review)
+From two reviews the user brought, 2026-12-30 ("consider these two reviews and let's build this"): the world should feel
+like a place that was there before the player and goes on after them. Roads stay empty; nothing is a mission.
+- [x] 12.1 Roadside life: ten kinds of stop beside the cafés and stations (`pois.ts`, `world/things.ts`): dhabas with string
+  lights and lorries, tea stalls, bus shelters, shrines (chortens in the mountains, chhatris in the desert), markets,
+  overlooks with a stickynotes board, lorry lay-bys, check posts, drive-in cinemas, great banyans. Kilometre stones that
+  count down to the next city, power lines, a gate over each road into a city.
+- [x] 12.2 Village life: a water tower, well, hand pumps, haystacks, a cattle shed and its cows, washing, swings, street
+  lamps, name boards on the road, lanes and yards trodden bare; paperboxd's book-drop at some.
+- [x] 12.3 Landmarks (`world/landmarks.ts`, shapes in `landmarkpieces.ts`), one in most 2.6 km squares, seen from the road
+  and drawn to the fog: hill forts, lighthouses with turning beams, wind farms, observatories, radio telescopes, cliff
+  monasteries, solar towers in their mirrors, brick kilns, closed mills, abandoned hill stations (a hotel, a stopped big
+  wheel, two street lamps still lit), palaces on lakes by a causeway, temples in the rainforest, square stepwells, masts.
+- [x] 12.4 Roads: avenues of banyan and flame trees over the road; lit, named tunnels through hills and viaducts over
+  valleys (`world/earthworks.ts`); open-sided rock galleries on the passes; village lanes of red earth and of cut stones;
+  dust and spray from the tyres (`trail.ts`), a sound for each surface and an echo in tunnels.
+- [x] 12.5 Country and weather: farmland round the villages and on the plains (wheat, mustard, paddy, ploughed land,
+  stubble, cane, pulses) with tractors, scarecrows, tube wells and haystacks; tea on the green foothills, its estates as
+  landmarks; mist in the valleys at dawn, in the evening and after rain; dust on a desert's wind; hot roads that shimmer;
+  salt flats (`world/salt.ts`), named and on the map: a crust in plates, brine that mirrors the sky (all over after rain),
+  salt works, flamingos that fly up in front of the car; a cold desert in the dry mountains (after Ladakh and Spiti:
+  bare violet and ochre slopes, chortens, mani walls); mangroves on muddy shores; a fishing coast (boats drawn up, nets,
+  racks of drying fish, cheena nets) and dhows, trawlers and freighters under way, lit at night (`seapieces.ts`);
+  butterflies by day and fireflies on summer nights (`flies.ts`); rivers that run low and stony in the dry season and
+  brown and full in the rains.
+- [x] 12.6 Cities, three (`world/cities.ts`, `late` in their themes; what stands about them in `world/towns.ts`, its shapes
+  in `townpieces.ts`), each with its own houses, five or four stories and a card on the front page's list:
+  - Kayalpuram, the harbour of spices (after Kochi): a lagoon with an open quay, cheena nets, houseboats, a ferry, spice
+    stalls, a basilica, and a port with cranes and containers across the water.
+  - Kurinji, the city in the tea (after Shillong and Munnar): pines in the streets, lakes with swan boats and a bandstand,
+    a church whose clock is slow, a tea factory.
+  - Lavanpur, the white city on the salt (after Kutch): round huts, embroidered gates, a clock palace, camels and a camp of
+    tents and fires out on the salt.
+- [x] 12.7 The journal (J, or its button in the map's travel log): every place found, by day, with a line on each
+  (`journal.ts`), above what the cities have told you; a click shows the place on the map, where a gold star stands over
+  each. Landmarks and salt flats are found now too, from the road beside them. The drive waits while it is open, unless
+  autodrive has the car.
+- [x] 12.8 The world's most beautiful landscapes, each by the existing city whose country suits it (the user, 2026-12-30,
+  while 12.5 was being built: "Add all these as a part of the existing cities where it fits", with U.S. News' gallery "The
+  51 Most Beautiful Landscapes in the World"). 52 places (`WONDERS` in `world/wonders.ts`; their ground, water and pieces
+  in `world/wonderland.ts`), named in the world's own manner, 0.3 to 5 km from their city's ring, seen from the road:
+  - Gulabgarh (desert): Haathi Buttes (Monument Valley), Gulab Canyon (Grand Canyon), Sandhya Rock (Uluru), Lal Tibba
+    (Sossusvlei), Chandni Wadi (Wadi Rum), Chhatri Stones (Bisti Badlands), Sona Parvat (Mount Toubkal).
+  - Himmarg (snow mountains): Mahashikhar (Denali), Neelam Jheel (Lake Louise), Trikona (K2 and the Trango Towers), Teen
+    Behnein (Grand Teton), Teen Stambh (Torres del Paine), Phoolon ki Ghati (Valley of Flowers), Himkalash (Mount
+    Rainier), Vyas Shila (Pulpit Rock), Naag Shikhar (Mount Pilatus), Panna Taal (Lake Tahoe), Rajat Taal (Queenstown),
+    Barf Khadi (Glacier Bay).
+  - Sutanuti (fog, a cold coast): Sanyasi Rock (Skellig Michael), Daitya Setu (Giant's Causeway), Naag Tat (Rhossili Bay),
+    Kaal Shringa (Vestrahorn), Mukut Parvat (Kirkjufell), Devdar Dweep (Mount Desert Island), Nav Bhoomi (Terra Nova),
+    Teen Ghati (Three Gorges).
+  - Saptadweep (monsoon): Naag Khadi (Ha Long Bay), Keel Rock (James Bond Island), Megh Stambh (Zhangjiajie), Megh Garjan
+    (Victoria Falls), Harita River (Li River), Yugal Shikhar (the Pitons), Jal Kanth (Milford Sound), Geru Canyon (Waimea
+    Canyon), Godhika Dweep (Komodo), Hansti Dhara (Laughing Waters), Jharna Marg (Road to Hana).
+  - Prakashi (ghats): Shwetpuri (Santorini), Shwet Ghat (Scala dei Turchi), Neel Lagoon (Ölüdeniz).
+  - Udyanapuri (gardens): Sopan Taal (Plitvice), Jamuni Khet (the Luberon), Indradhanush Kund (Yellowstone).
+  - Indrapuri (sea, airport): Lehar Atoll (Laamu), Pravaal Reef (Great Barrier Reef), Shankh Tat (Whitehaven), Aaram Tat
+    (Grace Bay), Rangoli Atoll (Rangiroa), Sui Dweep (Funafuti), Resham Caye (Silk Caye), Tara Giri (Mauna Kea).
+  - Already here: Salar de Uyuni (12.5's salt flats, Flamingo Rann the nearest to Gulabgarh) and the Hawai'i Volcanoes
+    (Agnidweep).
+  The page itself would not open to the tools; the list is Yahoo's copy of its 2018 edition and the names that searches
+  confirm on the July 2026 one. At most one entry (said to be in Brazil) may be missing: ask the user.
+
+Notes:
+- Everything put down is a `Thing`: a kind, a place, a way it faces, a size and a number of its own. A kind is one shape
+  built from flat-coloured solids (`shape.ts`), one material draws them all, and each kind is one draw however many tiles
+  it stands in (`things.ts`). A new kind is a function in `pieces.ts` and a word in `KINDS`.
+- Lamps are not lights: the light they throw is worked out as a shape is made (`Shape.lamp`) and laid on the ground as a
+  pool. Beacons, a lighthouse's beams and smoke are one draw each. Shapes are made in `shapeworker.ts` as the game loads.
+- A landmark levels its own ground (`Level`) at every detail; villages are chosen before it and never move for it. Placing
+  one takes some 40 ms, so the workers do it and tell the main thread with each tile (`told`).
+- Nothing the world had before has moved: cities, roads, cafés, villages, farms and six days of Today's drive compared
+  on seed 1, 28 km square.
+- Cost on the M4 Air at Medium (2880×1620): 0.1 to 0.2 ms of a 6 to 9 ms frame at a dhaba, a village at night, an avenue,
+  a fort, a wind farm and a hill station (12.1 to 12.3); tiles take 30 ms to build (24 before). All of 12.1 to 12.5 so far
+  against the commit before it, same spots, turn about: +0.5 ms by farmland and on a village lane, +0.3 at a tunnel's mouth,
+  −0.9 in a tunnel, −0.4 in a gallery; farmland and mist by themselves nothing that could be measured; +0.35 ms of script.
+- Works: where a tunnel or viaduct is chosen the land beside the road does not fade as it does elsewhere, so the road goes
+  through the hill or over the valley. Choosing takes ~17 ms a road, so the workers do it and tell the main thread.
+- Farmland (`world/farmland.ts`) is one code a grid point: the crop, its shade, and by its sign which way its rows run. The
+  ground shader draws the rows (`ROWS` in `terrain.ts`, the fourth part of a tile's colour; its negative values are free,
+  meant for salt) and `grass.ts` the blades on them.
+- The ground is drawn in the mirror's pass too, so its material must never read the mirror (WebGPU refuses the frame):
+  flooded paddies reflect the sky alone.
+- Mist lies on a valley's floor and thins upward (`lying` in `daylight.ts`); `layOf` and `airs` in `main.ts` say where and
+  when, and set the dust and the shimmer.
+- Salt flats: the one thing that changed the old world. Heights within 1.4 km of a flat come to its level: 135 of 5411
+  roads near seed 1's start stand at other heights (on the same courses, less steep than before), and 8 of Phase 12's own
+  landmarks beside them moved. Everything else is where it was (compared 2026-12-30, seed 1, 28 km square).
+- The new cities are placed after the tracks, the airport and the railway (a second pass of `placeCities`): the seven old
+  ones, their streets and houses, the tracks, islands, railway and farms are where they were, and all that went or came
+  lies within 3 km of a new one (seed 1). Today's drive picks among ten cities now, so its city days changed (5 of the 28
+  from 2026-12-31).
+- A new city costs what an old one does: 6.0 to 6.5 ms a frame at Medium against Prakashi's 6.3 to 7.0, turn about.
+- A landscape's ground may lie at most 20 m over the road before it (`RISE` in `wonders.ts`): from farther down one saw
+  only the bank it stood on.
+- Old flaws found on the way and fixed, all there before Phase 12:
+  - Ground farther than some 90 m was white noise instead of texture (unset derivatives in `surface()`, `streaming.ts`: a
+    TSL variable first used inside a branch is set only there). The fix gives back 0.2 ms.
+  - On WebGL2 far trees never showed: three makes a target's mipmaps before it resolves its samples (`plants.ts`).
+  - Some 60 roads of seed 1 ran on past a node by the sea, found no coast ahead and ended nowhere, a few in a wall of 120%
+    and more. How a road goes on from such a node is now in one place (`onward` in `nodes.ts`), for the roads and for the
+    landscapes that look for a place beside them: it ends at the node if other roads meet there, else bends to the coast.
+- Landscapes (12.8) stand in the road-free middles of the grid's squares, in the sea or on the shore; found from the grid's
+  nodes alone, so every thread knows them from the start and no road, river, village or field moves.
+- Checked 2026-12-30: works, lanes, crops and tyre dust on WebGL2 and in rain, autumn and snow; phones only as a small
+  touch screen at Low on the Mac. What that turned up, all fixed: snow now lies on lanes but for their wheel tracks, and no
+  slush lies where no snow does; nothing grows up through a gallery's pavement; and the walls (next line).
+- A car scraping along a rail, wall or parapet used to stop dead at the joints between its pieces (166 of 341 test runs;
+  now 0 of 324). Their colliders are the two upright faces alone, welded, one mesh a run (`addWalls` in `physics.ts`, for
+  every row of wall in the game). Rows of boxes catch a car at each end; Rapier's internal-edge flag does not cure that
+  while the pieces have tops or ends.
+- Cost of all of Phase 12 against the commit before it, same spots, turn about (Medium, before the far ground's fix gave
+  back 0.2 ms): +0.1 ms in the cold desert, +0.8 by the ships, +0.9 on a salt flat, +1.0 at Haathi Buttes and Megh Garjan,
+  +1.3 to 1.6 at the start, +1.8 at Neelam Jheel. Autodrive with PAFE and echo live holds 60 fps at night in the woods
+  and in Kurinji. The land's plan (cities, tracks, landscapes) takes some 290 ms to work out on each thread (170 before).
+- Checked 2026-12-30, on WebGL2 too: the three cities by day and night, rivers, cold desert, mangroves, boats, flies, far
+  woods and ground; the map; 154 tests.
+- Not checked: the new sounds by ear; a real phone.
+- Everything is shaped in code, for the user to judge; any piece could be replaced by a picked model.
+
 ### Not planned
-Photo mode, tunnels through mountains, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
+Photo mode, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by
 decision (the chase mode's police are the one exception, and only when it is on).
 
 ## Next steps

@@ -218,6 +218,9 @@ Indian cities under fictional names, each with its own twist; all in the world a
 | Sutanuti | Kolkata | Foggy retro-futurism: trams on overhead wires, neon Bangla signs |
 | Udyanapuri | Bengaluru ("garden city") | The traffic jam has moved into the sky: drone lanes overhead |
 | Himmarg | Ladakh ("snow road") | Passes strung with prayer flags, monasteries on crags, frozen lakes |
+| Kayalpuram | Kochi | The harbour of spices: a lagoon of houseboats and cheena nets, a port across the water |
+| Kurinji | Shillong and Munnar | A hill town in the tea: pines, swan boats on its lakes, a church clock that runs slow |
+| Lavanpur | Kutch | A white town on the salt: round huts, a clock palace, a camp of tents and fires |
 
 ---
 

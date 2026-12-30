@@ -1,13 +1,18 @@
 // The noise fields everything else is built from: continentalness (land and sea), the road-safe height, and hills.
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
-import { type City, REACH, cityFade, cityGap, cityGround, cityNear, placeCities } from './cities.ts';
+import { type City, REACH, cityFade, cityGap, cityGround, cityNear, placeCities, themeOf } from './cities.ts';
+import { teaCountry } from './farmland.ts';
 import { hash, mulberry32 } from './hash.ts';
 import { type Isle, type Isles, makeIsles } from './isles.ts';
 import { type Nodes, makeNodes } from './nodes.ts';
 import { type Passes, makePasses } from './passes.ts';
+import { type RailLine, offLine, railLine } from './railway.ts';
 import { BANK, type Flow, type Rivers, makeRivers, newFlow } from './rivers.ts';
 import { type Airport, placeAirport } from './airport.ts';
+import { type Brim, type Pan, type Pans, RISE, brought, makePans } from './salt.ts';
 import { type Site, TRACK_REACH, type Track, placeTracks, trackFade, trackGap, trackGround } from './tracks.ts';
+import { TAWNY, type Own, type Wonderland, makeWonderland, newOwn } from './wonderland.ts';
+import { type Wonders, makeWonders } from './wonders.ts';
 
 /** Continentalness of the coast road. The sea is C < 0 and C grows inland. */
 export const COAST_C = 0.05;
@@ -24,7 +29,7 @@ export function smoothstep(a: number, b: number, x: number): number {
 }
 
 /** The fields at one point, and the water there. */
-export interface Sample extends Flow {
+export interface Sample extends Flow, Brim, Own {
   c: number; // continentalness
   smooth: number; // height roads sit on, m
   detail: number; // hills (and dunes) on top of it, m
@@ -32,22 +37,29 @@ export interface Sample extends Flow {
   alpine: number; // 0–1, mountains
   arid: number; // 0–1, desert
   jungle: number; // 0–1, rainforest
+  tawny: number; // 0–1, cold desert
 }
-export const newSample = (): Sample => ({ c: 0, smooth: 0, detail: 0, peak: 0, alpine: 0, arid: 0, jungle: 0, ...newFlow() });
+export const newSample = (): Sample => ({ c: 0, smooth: 0, detail: 0, peak: 0, alpine: 0, arid: 0, jungle: 0, tawny: 0, salt: Infinity, pan: 0, ...newFlow(), ...newOwn() });
 
 export interface Fields {
   seed: number;
   nodes: Nodes; // the inland road grid
   passes: Passes; // the mountain passes on it, whose ridges are part of the smooth height
+  rail: RailLine | null; // the highway the railway runs beside
   rivers: Rivers; // and lakes and glaciers, whose valleys are too
   /** m from the nearest river's, lake's or glacier's edge (below 0: in it; past 60 m only about right). */
   water(x: number, z: number): number;
+  /** The river or lake nearest (x, z) as rivers.at has it, or a landscape's own water where that is nearer. */
+  flowAt(x: number, z: number, out: Flow): Flow;
   cities: City[]; // each levels the land inside its ring
   /** The city (x, z) is in or within `reach` m of (by default, as far as it changes the land). */
   cityAt(x: number, z: number, reach?: number): City | null;
   tracks: Track[]; // race circuits, each levelling the land inside its ring
   airport: Airport | null; // the one airport, levelled the same way
   isles: Isles; // the islands raised off the coast, and their bridges and tunnels
+  pans: Pans; // the salt flats, whose land is level
+  wonders: Wonders; // the landscapes by the cities, each with ground of its own
+  wonderland: Wonderland; // and what they are made of
   /** The track or airport (x, z) is in or within `reach` m of the ring of (by default, as far as it changes the land). */
   trackAt(x: number, z: number, reach?: number): Site | null;
   continent(x: number, z: number): number;
@@ -65,6 +77,12 @@ export interface Fields {
   arid(x: number, z: number): number;
   /** 0–1: rainforest, on warm wet lowland. */
   jungle(x: number, z: number): number;
+  /** 0–1: cold desert, the mountains no rain comes to. */
+  tawny(x: number, z: number): number;
+  /** 0–1: the wet country, down to its shores (`jungle` begins some way inland). */
+  damp(x: number, z: number): number;
+  /** 0–1: mangroves on the tidal flats, in belts along a wet country's shores. */
+  mangrove(x: number, z: number): number;
 }
 
 export function makeFields(seed: number): Fields {
@@ -77,14 +95,16 @@ export function makeFields(seed: number): Fields {
   const desert = (x: number, z: number) => dry.noise(x / 34000 + 17, z / 34000);
   const alpineAt = (x: number, z: number) => smoothstep(0.15, 0.45, mountain(x, z));
   const aridAt = (x: number, z: number, a: number) => smoothstep(0.15, 0.45, desert(x, z)) * (1 - a);
+  const tawnyAt = (x: number, z: number, a: number) => (a > 0.3 ? smoothstep(0.3, 0.7, a) * smoothstep(0.12, 0.38, desert(x, z)) : 0);
   // How far the land has risen toward a mountain range (or out into a desert): the same fields over wider spans, so
   // the rise is spread over many kilometres and roads climb gently.
   const liftAt = (x: number, z: number) => smoothstep(-0.05, 0.65, mountain(x, z));
   // Rainforest: a wet country as wide as a desert, on low land away from both; its edge breaks up into tongues and islands
   // of forest over a few kilometres.
-  const jungleAt = (x: number, z: number, a: number, d: number, c: number) =>
+  const dampAt = (x: number, z: number, a: number, d: number) =>
     smoothstep(0.2, 0.36, wet.noise(x / 21000, z / 21000) + 0.16 * wet.noise(x / 4300 + 50, z / 4300) + 0.08 * wet.noise(x / 900, z / 900 + 50)) *
-    (1 - smoothstep(0, 0.35, a + 0.3 * wet.noise(x / 2600, z / 2600 + 90))) * (1 - smoothstep(0, 0.3, d + 0.3 * wet.noise(x / 2600 + 90, z / 2600))) * smoothstep(0.06, 0.13, c + 0.03 * wet.noise(x / 700, z / 700));
+    (1 - smoothstep(0, 0.35, a + 0.3 * wet.noise(x / 2600, z / 2600 + 90))) * (1 - smoothstep(0, 0.3, d + 0.3 * wet.noise(x / 2600 + 90, z / 2600)));
+  const jungleAt = (x: number, z: number, a: number, d: number, c: number) => dampAt(x, z, a, d) * smoothstep(0.06, 0.13, c + 0.03 * wet.noise(x / 700, z / 700));
   // Domain-warped, so coastlines wander into bays and headlands.
   const natural = (x: number, z: number) => {
     const wx = x + warpX.noise(x / 3000, z / 3000) * 700;
@@ -135,13 +155,21 @@ export function makeFields(seed: number): Fields {
     const rise = t >= 1 ? 1 + HILLSIDE * smoothstep(1, 14, t) : t <= BEACH ? 0 : ((t - BEACH) / (1 - BEACH)) ** 1.6;
     return Math.min(c, 0.2) * 150 + Math.max(c - 0.2, 0) * 60 + up * rise + Math.min(sw, 0) * smoothstep(0, 0.06, c) + 260 * liftAt(x, z);
   };
-  const probe = { continent, alpine: alpineAt, arid: (x: number, z: number) => aridAt(x, z, alpineAt(x, z)), base: (x: number, z: number) => baseAt(x, z, continent(x, z)) };
+  const arid = (x: number, z: number) => aridAt(x, z, alpineAt(x, z));
+  const damp = (x: number, z: number) => dampAt(x, z, alpineAt(x, z), arid(x, z));
+  const probe = {
+    continent,
+    alpine: alpineAt,
+    arid,
+    tea: teaCountry({ seed, alpine: alpineAt, arid, continent }),
+    base: (x: number, z: number) => baseAt(x, z, continent(x, z)),
+  };
   const cities = placeCities(seed, probe);
   const cityAt = (x: number, z: number, reach = REACH) => cityNear(cities, x, z, reach);
   const tracks = placeTracks(seed, probe, cities);
   const airport = placeAirport(probe, cities, tracks);
   const sites: Site[] = airport ? [...tracks, airport] : tracks;
-  const trackAt = (x: number, z: number, reach = TRACK_REACH) => sites.find((t) => Math.hypot(x - t.x, z - t.z) < t.ring + reach) ?? null;
+  const trackAt = (x: number, z: number, reach = TRACK_REACH) => sites.find((t) => (x - t.x) ** 2 + (z - t.z) ** 2 < (t.ring + reach) ** 2) ?? null;
   const open = (x: number, z: number) => {
     let c = continent(x, z);
     if (isles.at(x, z)) c = Math.min(c, COAST_C + 0.025); // an island has its ring road, and none of the inland grid
@@ -149,6 +177,15 @@ export function makeFields(seed: number): Fields {
     for (const t of sites) c = Math.min(c, COAST_C + trackGap(t, x, z));
     return c;
   };
+  const NODE_C = COAST_C + 0.03; // grid nodes stay this far inland of the coast road (and 300 m out of a city)
+  // The railway's line, then the late cities clear of it and of everything else that was there.
+  const rail = railLine(seed, (x, z) => open(x, z) > NODE_C, (x, z) => alpineAt(x, z) < 0.35 && !cityAt(x, z, 900) && !trackAt(x, z, 900));
+  cities.push(...placeCities(seed, probe, { there: [...cities, ...sites], free: (x, z, r) => !rail || offLine(rail, x, z) > r + 100 }));
+  // A city on the salt stands in the middle of a flat of its own.
+  const salted = cities.flatMap((c): Pan[] => {
+    const { salt } = themeOf(c);
+    return salt ? [{ id: c.kind, x: c.x, z: c.z, r: c.ring + salt, level: c.level - 2 * RISE, turn: [c.phase, 2 * c.phase, 3 * c.phase], town: c.ring + 90 }] : [];
+  });
   const rivers = makeRivers(seed, {
     drain: (x, z) => {
       const c = natural(x, z); // no rivers on the islands
@@ -165,11 +202,11 @@ export function makeFields(seed: number): Fields {
       const d = aridAt(x, z, a);
       return (1 - 0.85 * d) * (1 + 0.5 * a + 1.5 * jungleAt(x, z, a, d, continent(x, z)));
     },
-    arid: (x, z) => aridAt(x, z, alpineAt(x, z)),
+    arid,
     lift: liftAt,
-    shut: (x, z) => !!isles.at(x, z, 400) || !!cityAt(x, z, 520) || !!trackAt(x, z, 430),
+    shut: (x, z) => !!isles.at(x, z, 400) || !!cityAt(x, z, 520) || !!trackAt(x, z, 430) || salted.some((p) => Math.hypot(x - p.x, z - p.z) < p.r * 1.35 + 300),
   });
-  const nodes = makeNodes(seed, open, COAST_C + 0.03, rivers.frozen); // grid nodes stay this far inland of the coast road (and 300 m out of a city)
+  const nodes = makeNodes(seed, open, NODE_C, COAST_C, rivers.frozen);
   // Down in a river's valley the land is at its floor, and comes up to its own height beside it: the higher it stands, the
   // farther off, so a road down into the valley and up again is no steeper than any other.
   const valleyAt = (x: number, z: number, c: number, w: Flow) => {
@@ -181,9 +218,21 @@ export function makeFields(seed: number): Fields {
   };
   const scratch = newFlow();
   const passes = makePasses(seed, nodes, alpineAt, (x, z) => valleyAt(x, z, continent(x, z), rivers.at(x, z, scratch)), (x, z) => rivers.at(x, z, scratch).broad);
-  // Passes level the land under them and raise their ridges on it; a city levels its own, and so does a track.
+  const pans = makePans(seed, salted, {
+    height: (x, z) => valleyAt(x, z, continent(x, z), rivers.at(x, z, scratch)),
+    arid,
+    free(x, z, r) {
+      if (cityAt(x, z, r + 1300) || trackAt(x, z, r + 1100)) return false;
+      const shore = [0, 1, 2, 3, 4, 5].map((k) => natural(x + Math.cos(k) * r * 1.5, z + Math.sin(k) * r * 1.5));
+      if (Math.min(...shore) < 0.2) return false;
+      const { courses, lakes } = rivers.near(x - r, z - r, x + r, z + r, 500);
+      return courses.length + lakes.length === 0;
+    },
+  });
+  const brim: Brim = { salt: Infinity, pan: 0 };
+  // Passes level the land under them and raise their ridges on it; a city levels its own, and so do a salt flat and a track.
   const smoothAt = (x: number, z: number, c: number, w: Flow) => {
-    const h = valleyAt(x, z, c, w);
+    const h = brought(valleyAt(x, z, c, w), pans.at(x, z, brim), w.broad);
     if (c < 0) return h;
     const city = cityAt(x, z);
     const ground = city ? cityGround(city, x, z, h + passes.ridge(x, z, h)) : h + passes.ridge(x, z, h);
@@ -197,6 +246,25 @@ export function makeFields(seed: number): Fields {
     return scratch.ice > 0 ? -1 : scratch.bank;
   };
   isles.build(smooth, water);
+  // The landscapes, last: they take the ground nothing else has.
+  const wonders = makeWonders({
+    seed,
+    nodes,
+    cities,
+    continent,
+    alpine: alpineAt,
+    arid,
+    smooth,
+    water: (x, z) => Math.min(water(x, z), pans.at(x, z, brim).salt),
+    taken(x, z, r) {
+      if (trackAt(x, z, r + 60) || isles.at(x, z, r + 500)) return true;
+      const pass = (a: number, b: number) => Math.abs(passes.ridge(a, b, 100)) > 0.1;
+      if (pass(x, z) || [0, 1, 2, 3, 4, 5].some((k) => pass(x + Math.cos(k * 1.047) * r, z + Math.sin(k * 1.047) * r))) return true;
+      return isles.list.some((i) => i.links.some((l) => l.x.some((a, k) => Math.hypot(a - x, l.z[k] - z) < r + 60)));
+    },
+  });
+  const wonderland = makeWonderland(seed);
+  const lent = newOwn();
   /** 0–1: how far up island `i`'s volcano (x, z) is, where nothing grows. */
   const bare = (i: Isle, x: number, z: number) => (i.cone ? smoothstep(0.3, 0.5, isles.cone(i, x, z) / i.cone) : 0);
   /** 0–1: rainforest at (x, z), an island's its own. */
@@ -207,15 +275,25 @@ export function makeFields(seed: number): Fields {
 
   return {
     seed,
+    rail,
     rivers,
     isles,
     water,
+    flowAt(x, z, out) {
+      rivers.at(x, z, out);
+      const w = wonders.at(x, z);
+      if (w && wonderland.at(w, x, z, lent).tarn < out.bank) [out.bank, out.level, out.soft, out.ice] = [lent.tarn, lent.brink, 1, 0];
+      return out;
+    },
     nodes,
     passes,
     cities,
     cityAt,
     tracks,
     airport,
+    pans,
+    wonders,
+    wonderland,
     trackAt,
     continent,
     open,
@@ -223,11 +301,14 @@ export function makeFields(seed: number): Fields {
     woods: (x, z) => forest.noise(x / 1400, z / 1400) * 0.5 + 0.5,
     stand: (x, z) => smoothstep(-0.45, 0.25, stands.noise(x / 170, z / 170) + 0.35 * stands.noise(x / 47 + 31, z / 47)),
     alpine: alpineAt,
-    arid: (x, z) => aridAt(x, z, alpineAt(x, z)),
+    arid,
     jungle: (x, z) => {
       const a = alpineAt(x, z);
       return wild(x, z, a, aridAt(x, z, a), continent(x, z));
     },
+    tawny: (x, z) => tawnyAt(x, z, alpineAt(x, z)),
+    damp,
+    mangrove: (x, z) => smoothstep(0.1, 0.3, wet.noise(x / 2300 + 130, z / 2300) + 0.25 * wet.noise(x / 500, z / 500 + 130)) * damp(x, z),
     sample(x, z, out) {
       const a = alpineAt(x, z);
       const d = aridAt(x, z, a);
@@ -259,6 +340,12 @@ export function makeFields(seed: number): Fields {
         out.detail *= smoothstep(6, 170, out.broad); // a valley's floor is level, and its sides rise beside it
         out.peak *= smoothstep(10, 330, out.broad) ** 2;
       }
+      pans.at(x, z, out);
+      if (out.salt < 500) {
+        const rise = smoothstep(0, 360, out.salt); // nor any hills on a salt flat
+        out.detail *= rise;
+        out.peak *= rise ** 2;
+      }
       if (isles.list.length) {
         const isle = isles.at(x, z);
         if (isle) {
@@ -281,6 +368,22 @@ export function makeFields(seed: number): Fields {
         const flat = 1 - trackFade(track, x, z); // nor on a track
         out.detail *= flat;
         out.peak *= flat;
+      }
+      const before = wonders.before(x, z); // no hill between a landscape and its road, and less wood
+      out.peak *= 1 - before;
+      out.detail *= 1 - 0.75 * before;
+      out.jungle *= 1 - 0.6 * before;
+      const wonder = wonders.at(x, z);
+      if (wonder) {
+        wonderland.at(wonder, x, z, out);
+        if (wonder.site !== 'open') out.c = Math.max(c, 0.1 * out.own * smoothstep(0.5, 3, out.lift)); // what stands out of the sea is land
+      } else [out.own, out.tarn, out.shore, out.tint, out.bald, out.grove, out.crop] = [0, Infinity, 0, 0, 0, -1, 0];
+      // The cold desert, in the landscapes' own way: tawny but by its rivers, with snow on its highest peaks alone.
+      out.tawny = tawnyAt(x, z, a) * (1 - out.own) * smoothstep(8, 80, out.bank);
+      if (out.tawny > out.tint) {
+        const h = out.smooth + out.detail + out.peak;
+        const band = Math.floor((h + 30 * dunes.noise(x / 620 + 40, z / 620) + 6 * buttes.noise(x / 140, z / 140 + 60)) / 24);
+        [out.paint, out.tint, out.bald, out.crop] = [TAWNY[[0, 1, 0, 2, 0, 3][((band % 6) + 6) % 6]], out.tawny * (1 - 0.85 * smoothstep(450, 515, h)), 0, 0];
       }
       return out;
     },

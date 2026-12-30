@@ -53,6 +53,22 @@ export const FRAGMENTS: Fragment[] = [
   f('himmarg', 'landmark', 'What the flags are for', ['A monk', 'The flags do not carry prayers to anyone. The wind reads them. That is enough.']),
   f('himmarg', 'middle', 'The lake', ['Himmarg post', 'The lake froze in a day once. The fish are still facing the way they were swimming.']),
   f('himmarg', 'outskirts', 'The road goes on', ['Himmarg post', 'The road goes on. It always does. Close the gate behind you; the yaks have opinions.']),
+
+  f('kayalpuram', 'arrive', 'You smell it first', ['Harbour master', 'Kayalpuram harbour. You will smell us before you see us. Today it is cardamom, with rain behind it.']),
+  f('kayalpuram', 'water', 'Six men to a net', ['A net keeper', 'Six men to a net, and stones to balance it. The cranes across the water lift more in a minute than we do in a year. They have never once caught a fish.']),
+  f('kayalpuram', 'middle', 'Paid in pepper', ['Harbour master', 'Everything on this street was paid for in pepper. The houses, the church bells, the grudges.']),
+  f('kayalpuram', 'landmark', 'Two spires', ['A net keeper', 'It was the pilots who asked for the second spire. Line the two up and you are in the channel. The priest took it for devotion, and nobody has corrected him.']),
+  f('kayalpuram', 'outskirts', 'The gates', ['Harbour master', 'The gates at both ends keep the sea out of the rice. We open them one week a year, and the lagoon remembers what it is.']),
+
+  f('kurinji', 'arrive', 'Hill exchange', ['Hill exchange', 'Kurinji exchange. The line is clear, the road may not be. That is cloud, not smoke. Take the bends slowly.']),
+  f('kurinji', 'middle', 'Five flowers old', ['A tea taster', 'The flower we are named after opens once in twelve years. Everyone here can tell you their age in flowers. I am five.']),
+  f('kurinji', 'landmark', 'Eleven minutes', ['Hill exchange', 'The church clock has been eleven minutes slow since the day it was hung. The whole town runs by it, so it is right.']),
+  f('kurinji', 'outskirts', 'Two leaves and a bud', ['A tea taster', 'Two leaves and a bud, all the way down the hill. The mist does half the work. We have never agreed what to pay it.']),
+
+  f('lavanpur', 'arrive', 'The lake ahead', ['The salt office', 'Lavanpur. Please do not trust the lake ahead of you. It has been ahead of everyone since the town was built.']),
+  f('lavanpur', 'middle', 'Mirrors in the cloth', ['A weaver', 'We sew small mirrors into everything. Out there a person is a speck, and a speck that flashes gets found.']),
+  f('lavanpur', 'landmark', 'Every Sunday', ['The salt office', 'The old king wound that clock himself, every Sunday. When he died it stopped, and for a year the town came late to things, out of respect.']),
+  f('lavanpur', 'outskirts', 'The brighter side', ['A weaver', 'Come back at full moon. The ground is brighter than the sky, and you will feel you have parked on the wrong one.']),
 ];
 
 const river = { across: 0, past: 0 };

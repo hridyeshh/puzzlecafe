@@ -5,15 +5,15 @@
 // prakashi-bebop-c*); temple spires on the riverfront; broadcast towers. Pure: decided once per world from the seed, the
 // city and its streets, then handed out by area.
 import { CHUNK } from './chunk.ts';
-import { type City, themeOf, urban, waters, within as inWater } from './cities.ts';
+import { type City, FRONT, themeOf, urban, waters, within as inWater } from './cities.ts';
 import { rand } from './hash.ts';
 import { BODY, GATE, skyway } from './skyway.ts';
 import { HIGHWAY_HALF, type Near, ROAD_HALF, type Road, RoadIndex } from './roads.ts';
 
 /**
  * A box of a building: its middle, the way its front faces (local +z, toward the river), its size in metres, its foot
- * `y` m over the city's level, and a style: a 0–1 tone plus ROOM for a stair room on a roof (plain walls and a door), or
- * TIER for a tower's upper tier (no shops).
+ * `y` m over the city's level, and a style: a 0–1 tone plus ROOM for a stair room on a roof (plain walls and a door),
+ * TIER for a tower's upper tier (no shops), or ROOF for a pitched roof lying on the walls and out over them (h: its rise).
  */
 export interface Block {
   x: number;
@@ -28,6 +28,7 @@ export interface Block {
 }
 export const ROOM = 2;
 export const TIER = 4;
+export const ROOF = 6;
 
 /** A temple spire (a shikhara) in scaffolding: its middle, the radius of its foot, its height, the way it faces. */
 export interface Spire {
@@ -67,6 +68,10 @@ const LANDMARKS: Record<string, [string, number, number, number][]> = {
   gulabgarh: [['solar', 0.42, 0.25, 56], ['dome', -0.1, -0.1, 30]],
   udyanapuri: [['glasshouse', 0, 0.05, 44]],
   himmarg: [['gompa', 0.1, 0, 40]],
+  // These are pieces (things.ts), placed by towns.ts.
+  kayalpuram: [['basilica', -0.19, -0.06, 30]],
+  kurinji: [['kirk', -0.12, 0.1, 24]],
+  lavanpur: [['clockpalace', -0.1, -0.12, 34]],
 };
 
 /** A broadcast tower: its foot, its height and the way its loudspeakers face. */
@@ -114,7 +119,9 @@ export const POOL = 20; // the pool of light it throws on the road at night
 export const CANOPY = 21; // a solar canopy over a wide street; its local +z runs along the street
 export const POLE = 22; // a power pole and its wires to the next one, s m off along its local +z
 export const DHABA = 23; // a roadside eatery, open to the road along its local +z
-export const KINDS = 24;
+export const HUT = 24; // a round hut of the salt country, white walls painted round under a cone of thatch, s a scale
+export const TORAN = 25; // a CABLE's poles and one line between them, hung all along with embroidered cloth
+export const KINDS = 26;
 export const APPROACH = 500; // m beyond the ring along the roads in that a city dresses: power lines, houses, a dhaba
 /** Street shrines: solid, s m tall, their plinth reaching MANDIR_FOOT·s from the middle. */
 export const SHRINES = [MANDIR, STUPA, TOMB];
@@ -123,13 +130,13 @@ export const TALL = [CROWN, MANDIR, DOME, STUPA, TOMB, MAST, PAD];
 /** m a mandir's plinth reaches from its middle, per metre of its height. */
 export const MANDIR_FOOT = 0.31;
 /** Props a car cannot drive through: m each reaches from its middle, per unit of its size. */
-export const FOOT: Record<number, number> = { [MANDIR]: MANDIR_FOOT, [STUPA]: MANDIR_FOOT, [TOMB]: MANDIR_FOOT, [DHABA]: 3.4 };
+export const FOOT: Record<number, number> = { [MANDIR]: MANDIR_FOOT, [STUPA]: MANDIR_FOOT, [TOMB]: MANDIR_FOOT, [DHABA]: 3.4, [HUT]: 2.6 };
 /** The posts of a prop of `kind` and size s that stand in the street: x, z from its middle (turned by its yaw), radius
  * and height, m, as city.ts draws them. A car hits them. */
 export function posts(kind: number, s: number): [number, number, number, number][] {
   if (kind === LAMP) return [[0, 0, 0.1, 7]];
   if (kind === POLE) return [[0, 0, 0.0038 * s, 0.21 * s]];
-  if (kind === CABLE || kind === BUNTING) return [-0.5, 0.5].map((x) => [x * s, 0, 0.008 * s, 0.56 * s]);
+  if (kind === CABLE || kind === BUNTING || kind === TORAN) return [-0.5, 0.5].map((x) => [x * s, 0, 0.008 * s, 0.56 * s]);
   if (kind === CANOPY) return [[5.3, 6], [5.3, -6], [-5.3, 6], [-5.3, -6]].map(([x, z]) => [x, z, 0.14, 7.2]);
   return [];
 }
@@ -240,6 +247,12 @@ export function makeBlocks(seed: number, c: City, roadsNear: () => Road[]) {
     };
     const palaces: Palace[] = [];
 
+    /** Building `b`, under a pitched roof if `tiled`; `u` (0–1): how steep. */
+    const raise = (b: Block, tiled: boolean, u: number) => {
+      put(blocks, b);
+      if (tiled) put(blocks, { ...b, w: b.w + 1, d: b.d + 1, h: (Math.min(b.w, b.d) / 2 + 0.5) * (0.52 + 0.2 * u), y: b.y + b.h, style: b.style + ROOF });
+    };
+
     const all = roadsNear();
     const every = new RoadIndex(all, true);
     const open = (x: number, z: number) => every.near(x, z, near).d - ROAD_HALF; // m from any asphalt
@@ -293,7 +306,10 @@ export function makeBlocks(seed: number, c: City, roadsNear: () => Road[]) {
           const side = roll(2) < 0.5 ? 1 : -1;
           const [w, d] = [7 + roll(3) * 4, 6 + roll(4) * 3];
           const [x, z] = beside(side, r.half + 9 + d / 2 + roll(5) * 5);
-          if (open(x, z) > Math.hypot(w, d) / 2 + 3) put(blocks, { x, z, yaw: Math.atan2(-nx * side, -nz * side), w, d, h: (1 + Math.floor(roll(6) * 1.7)) * FLOOR + 0.6, y: 0, style: roll(7), out: true });
+          if (open(x, z) <= Math.hypot(w, d) / 2 + 3) continue;
+          const yaw = Math.atan2(-nx * side, -nz * side);
+          if (roll(9) < th.huts) put(props, { x, z, y: 0, yaw, s: 0.9 + 0.3 * roll(10), kind: HUT, out: true });
+          else raise({ x, z, yaw, w, d, h: (1 + Math.floor(roll(6) * 1.7)) * FLOOR + 0.6, y: 0, style: roll(7), out: true }, roll(9) < th.tiled, roll(10));
         }
         if (!fed && k % 7 === 6 && out > 90 && out < 300 && roll(8) < 0.3) {
           const [x, z] = beside(-1, r.half + 9);
@@ -354,6 +370,7 @@ export function makeBlocks(seed: number, c: City, roadsNear: () => Road[]) {
         const u = urban(c, x, z);
         const riverfront = th.old && i === 0 && Math.abs(a) < c.span;
         if (u < 0.03 && !riverfront) continue;
+        if (rho < c.arc + c.half + FRONT && Math.abs(a) < th.quay * c.span) continue; // the quay lies open to the water
         const small = riverfront ? 1 : 0.75 + 0.25 * u; // houses in the outskirts are smaller
         const w = (8 + r(2) * 3.5) * small; // along the row
         const d = (9 + r(3) * 4.5) * small; // out from the river
@@ -374,40 +391,46 @@ export function makeBlocks(seed: number, c: City, roadsNear: () => Road[]) {
           put(props, { x, z, y: 0, yaw, s: Math.min(w, d) / (2 * MANDIR_FOOT), kind: th.shrine });
           continue;
         }
+        // Round huts out where the salt country's towns thin out.
+        if (u < 0.5 && r(47) < th.huts) {
+          put(props, { x, z, y: 0, yaw: yaw + (r(48) - 0.5) * 2, s: 0.85 + r(49) * 0.35, kind: HUT });
+          continue;
+        }
         // Tall havelis by the ghats; further out three to eight floors, coming down to one or two in the outskirts. The
         // old city by the river is sandstone, ochre, rose and cream (tones under 0.6); brick, indigo wash, concrete, soot
         // and neon further out.
         const floors = th.old && i < 2 ? 5 + Math.floor(r(5) * 5) : Math.max(1, Math.round((1 + 5 * u) * (0.55 + 0.9 * r(6)) * th.floors));
         const h = floors * FLOOR + 0.6;
         const style = th.old && i < 8 ? r(8) * 0.6 : r(8);
-        put(blocks, { x, z, yaw, w, d, h, y: 0, style });
+        const tiled = r(47) < th.tiled;
+        raise({ x, z, yaw, w, d, h, y: 0, style }, tiled, r(48));
 
-        // The roof: a stair room, water tanks, now and then a wooden water tower, an aerial, a dish.
+        // A flat roof: a stair room, water tanks, now and then a wooden water tower, an aerial, a dish.
         const corner = (k: number, inset: number): [number, number] => to(x, z, yaw, (k & 1 ? 1 : -1) * (w / 2 - inset), (k & 2 ? 1 : -1) * (d / 2 - inset));
         const first = Math.floor(r(11) * 4);
-        if (floors >= 2 && r(12) < 0.55) {
+        if (!tiled && floors >= 2 && r(12) < 0.55) {
           const [rx, rz] = corner(first, 1.9);
           put(blocks, { x: rx, z: rz, yaw, w: 2.8, d: 3.4, h: 2.6, y: h, style: style + ROOM });
           if (r(13) < 0.4) put(props, { x: rx, z: rz, y: h + 2.6, yaw, s: 0.9, kind: TANK });
         }
-        const tanks = r(14) < 0.8 * th.tanks ? 1 + Math.floor(r(15) * 1.6) : 0;
+        const tanks = !tiled && r(14) < 0.8 * th.tanks ? 1 + Math.floor(r(15) * 1.6) : 0;
         for (let k = 1; k <= tanks; k++) {
           const [tx, tz] = corner(first + k, 1.4);
           put(props, { x: tx, z: tz, y: h, yaw: r(15 + k) * 6.28, s: 0.85 + r(18 + k) * 0.4, kind: TANK });
         }
-        if (floors >= 5 && r(22) < 0.22 * th.tanks) {
+        if (!tiled && floors >= 5 && r(22) < 0.22 * th.tanks) {
           const [tx, tz] = to(x, z, yaw, (r(23) - 0.5) * (w - 4), (r(24) - 0.5) * (d - 4));
           put(props, { x: tx, z: tz, y: h, yaw, s: 0.9 + r(25) * 0.3, kind: WATER_TOWER });
         }
-        if (th.roof >= 0 && r(39) < th.roofs) {
+        if (!tiled && th.roof >= 0 && r(39) < th.roofs) {
           const [gx, gz] = to(x, z, yaw, (r(40) - 0.5) * (w - 5), (r(41) - 0.5) * (d - 5));
           put(props, { x: gx, z: gz, y: h, yaw: r(42) * 6.28, s: 0.8 + r(43) * 0.5, kind: th.roof });
         }
-        if (r(26) < 0.35 * th.tanks) {
+        if (!tiled && r(26) < 0.35 * th.tanks) {
           const [ax, az] = to(x, z, yaw, (r(27) - 0.5) * w * 0.8, (r(28) - 0.5) * d * 0.8);
           put(props, { x: ax, z: az, y: h, yaw: r(29) * 6.28, s: 0.7 + r(30) * 0.7, kind: AERIAL });
         }
-        if (r(31) < 0.2 * th.tanks) {
+        if (!tiled && r(31) < 0.2 * th.tanks) {
           const [ax, az] = corner(first + 3, 0.9);
           put(props, { x: ax, z: az, y: h, yaw: r(32) * 6.28, s: 0.8 + r(33) * 0.5, kind: DISH });
         }

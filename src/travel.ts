@@ -1,14 +1,14 @@
-// The travel log: a stamp for each day's drive finished, and for each waterfall, pass, city, café and the airport come upon on the
-// way, and what is met by chance: balloons at dawn, a village fair at night, a race won against the train.
+// The travel log: a stamp for each day's drive finished, and for each waterfall, pass, city, landmark, café and the like come upon on
+// the way, and what is met by chance: balloons at dawn, a village fair at night, a race won against the train.
 // Kept in this browser. What kind of place each day's drive ends at is here too, apart from the rest of it (today.ts), so
 // that the front page can say it without loading the world.
 import { dayOf, kept } from './progress.ts';
 
 /** What a day's drive may end at. */
 export type Goal = 'waterfall' | 'cafe' | 'pass' | 'lake' | 'city' | 'glacier';
-export type Kind = Goal | 'airport' | 'balloons' | 'train' | 'fair' | 'island' | 'tunnel' | 'skyway';
+export type Kind = Goal | 'airport' | 'balloons' | 'train' | 'fair' | 'island' | 'tunnel' | 'skyway' | 'landscape' | 'landmark' | 'salt';
 const ORDER: Goal[] = ['waterfall', 'cafe', 'pass', 'lake', 'city', 'glacier'];
-export const A: Record<Kind, string> = { waterfall: 'a waterfall', cafe: 'a café', pass: 'a mountain pass', lake: 'a lake', city: 'a city', glacier: 'a glacier', airport: 'the airport', balloons: 'balloons at dawn', train: 'a race with the train', fair: 'a village fair', island: 'an island', tunnel: 'a tunnel under the sea', skyway: 'a skyway' };
+export const A: Record<Kind, string> = { waterfall: 'a waterfall', cafe: 'a café', pass: 'a mountain pass', lake: 'a lake', city: 'a city', glacier: 'a glacier', airport: 'the airport', balloons: 'balloons at dawn', train: 'a race with the train', fair: 'a village fair', island: 'an island', tunnel: 'a tunnel under the sea', skyway: 'a skyway', landscape: 'a landscape', landmark: 'a landmark', salt: 'a salt flat' };
 
 /** Days since 1970 of a 'YYYY-MM-DD'. */
 export function dayNumber(day: string): number {
@@ -21,6 +21,7 @@ export const todaysKind = (day: string): Goal => ORDER[dayNumber(day) % ORDER.le
 export interface Stamp {
   kind: Kind | 'today';
   name: string;
+  of?: string; // a landmark's own kind (world/landmarks.ts)
   day: string; // when it was got, 'YYYY-MM-DD'
   x: number;
   z: number;

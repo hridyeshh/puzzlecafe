@@ -6,7 +6,8 @@
 import type { City, Probe } from './cities.ts';
 import { REACH } from './cities.ts';
 import { rand } from './hash.ts';
-import { MS, catmullRom } from './roads.ts';
+import { catmullRom } from './nodes.ts';
+import { MS } from './nodes.ts';
 
 export interface Layout {
   id: 'coast' | 'desert' | 'mountains'; // also the land it suits

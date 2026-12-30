@@ -53,7 +53,8 @@ export function makeVillages(f: Fields, area: (cx: number, cz: number) => Area, 
     return sample.smooth + sample.detail + sample.peak;
   };
 
-  function decide(i: number, j: number): Village | null {
+  /** Where the village of cell (i, j) stands, if it has one: quick to find out, unlike its houses. */
+  function middle(i: number, j: number): [number, number] | null {
     if (rand(seed, i, j, 60) > CHANCE) return null;
     // The middle: of a few spots in the cell on the coast's or the country's hills, the one standing highest over the
     // land around it, nearer the sea the better (where the coast road sees it).
@@ -70,6 +71,21 @@ export function makeVillages(f: Fields, area: (cx: number, cz: number) => Area, 
       const score = land(x, z) - around + 25 * (1 - smoothstep(0.07, 0.3, c));
       if (score > top && roadDist(x, z) > 70) [top, best] = [score, [x, z]];
     }
+    return best;
+  }
+  const middles = new Map<string, [number, number] | null>();
+  function middleOf(i: number, j: number) {
+    const key = `${i},${j}`;
+    let m = middles.get(key);
+    if (m === undefined) {
+      if (middles.size >= 4096) middles.delete(middles.keys().next().value!);
+      middles.set(key, (m = middle(i, j)));
+    }
+    return m;
+  }
+
+  function decide(i: number, j: number): Village | null {
+    const best = middleOf(i, j);
     if (!best) return null;
     const [vx, vz] = best;
     const salt = hash(seed, i, j, 70);
@@ -137,6 +153,39 @@ export function makeVillages(f: Fields, area: (cx: number, cz: number) => Area, 
 
   return {
     at,
+    /** Is there a village whose middle is within r m of (x, z)? */
+    within(x: number, z: number, r: number): boolean {
+      for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) {
+        for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
+          const m = middleOf(i, j);
+          if (m && Math.hypot(m[0] - x, m[1] - z) < r) return true;
+        }
+      }
+      return false;
+    },
+    /** The middles of those within a village's reach of a box, whose houses are not worked out for it. */
+    middles(x0: number, z0: number, x1: number, z1: number): [number, number][] {
+      const out: [number, number][] = [];
+      for (let i = Math.floor((x0 - REACH) / CELL); i <= Math.floor((x1 + REACH) / CELL); i++) {
+        for (let j = Math.floor((z0 - REACH) / CELL); j <= Math.floor((z1 + REACH) / CELL); j++) {
+          const m = middleOf(i, j);
+          if (m) out.push([m[0], m[1]]);
+        }
+      }
+      return out;
+    },
+    /** The villages reaching into [x0, x1) × [z0, z1), or within `margin` m of it. */
+    near(x0: number, z0: number, x1: number, z1: number, margin: number): Village[] {
+      const out: Village[] = [];
+      const far = REACH + margin;
+      for (let i = Math.floor((x0 - far) / CELL); i <= Math.floor((x1 + far) / CELL); i++) {
+        for (let j = Math.floor((z0 - far) / CELL); j <= Math.floor((z1 + far) / CELL); j++) {
+          const v = at(i, j);
+          if (v && v.x + v.r + margin > x0 && v.x - v.r - margin < x1 && v.z + v.r + margin > z0 && v.z - v.r - margin < z1) out.push(v);
+        }
+      }
+      return out;
+    },
     /** The fairs whose middles are in [x0, x1) × [z0, z1). */
     fairs(x0: number, z0: number, x1: number, z1: number): Fair[] {
       const out: Fair[] = [];

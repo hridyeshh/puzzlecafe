@@ -61,6 +61,46 @@ export function addFixed(world: RAPIER.World, desc: RAPIER.ColliderDesc, parent?
   return world.createCollider(desc.setDensity(0), parent);
 }
 
+const CLIMB = 0.6; // m a wall's collider stands over what is drawn: only as high as the car's side, the car climbs it
+
+/**
+ * Walls, rails and parapets, from their pieces (`WallMesh.boxes`), `wide` m from the middle to either face. Along a row
+ * of boxes a scraping car catches on the end of each and stops dead, so these are the upright faces alone, welded where
+ * one piece follows on from another: with no ends or tops, Rapier's flag leaves a touch no way to push but straight out.
+ * ponytail: so the end of a wall shoves a car aside instead of stopping it; give true ends a post if that ever shows.
+ */
+export function addWalls(world: RAPIER.World, b: ArrayLike<number>, parent?: RAPIER.RigidBody, wide = 0.3) {
+  type Joint = { x: number; y: number; z: number; sin: number; cos: number };
+  const runs: { half: number; joints: Joint[] }[] = [];
+  for (let i = 0; i < b.length; i += 7) {
+    const [half, sin, cos] = [b[i + 5], Math.sin(b[i + 3]), Math.cos(b[i + 3])];
+    const [from, to] = [-1, 1].map((way): Joint => ({ x: b[i] + sin * b[i + 4] * way, y: b[i + 1] + (b[i + 6] / 2) * way, z: b[i + 2] + cos * b[i + 4] * way, sin, cos }));
+    // Round a bend they gape on the outside and overlap on the inside.
+    const run = runs.find((r) => {
+      const last = r.joints[r.joints.length - 1];
+      return r.half === half && Math.hypot(last.x - from.x, last.z - from.z) < 3 && last.sin * sin + last.cos * cos > 0.7;
+    });
+    if (!run) runs.push({ half, joints: [from, to] });
+    else {
+      const last = run.joints[run.joints.length - 1];
+      const l = Math.hypot(last.sin + sin, last.cos + cos);
+      Object.assign(last, { x: (last.x + from.x) / 2, y: (last.y + from.y) / 2, z: (last.z + from.z) / 2, sin: (last.sin + sin) / l, cos: (last.cos + cos) / l });
+      run.joints.push(to);
+    }
+  }
+  if (!runs.length) return;
+  const at: number[] = [];
+  const index: number[] = [];
+  for (const { half, joints } of runs) {
+    joints.forEach((j, k) => {
+      const v = at.length / 3;
+      for (const side of [-wide, wide]) for (const up of [-half, half + CLIMB]) at.push(j.x + j.cos * side, j.y + up, j.z - j.sin * side);
+      if (k > 0) index.push(v - 4, v, v + 1, v - 4, v + 1, v - 3, v - 2, v + 3, v + 2, v - 2, v - 1, v + 3); // facing out
+    });
+  }
+  addFixed(world, RAPIER.ColliderDesc.trimesh(Float32Array.from(at), Uint32Array.from(index), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES), parent);
+}
+
 /**
  * Front wheels' lock at speed v, rad: enough for the tightest circle the tyres hold at that speed (downforce counted)
  * with the fronts at their peak slip, so full lock at speed carves the bend instead of sliding; 0.55 (31°) at a crawl.

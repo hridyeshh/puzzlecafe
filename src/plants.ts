@@ -11,7 +11,7 @@ import { ROCK as ROCK_MAP, readGround } from './groundmaps.ts';
 import { mirrorable } from './mirror.ts';
 import { ROCK as STONE_COLOUR } from './terrain.ts';
 import { autumn, winter } from './weather.ts';
-import { BANANA, BROOM, BUSH, CACTUS, CHUNK, CYPRESS, DAISY, FERN, GRASS, KAPOK, LAVENDER, LEAFY, OLIVE, PALM, PINE, POPPY, REED, ROCK, STONE, TREE, TREEFERN } from './world/chunk.ts';
+import { BANANA, BANYAN, BROOM, BUSH, CACTUS, CHUNK, CYPRESS, DAISY, FERN, GRASS, GULMOHAR, KAPOK, LAVENDER, LEAFY, MANGROVE, OLIVE, PALM, PINE, POPPY, REED, ROCK, STONE, TREE, TREEFERN } from './world/chunk.ts';
 import { mulberry32 } from './world/hash.ts';
 
 /**
@@ -584,6 +584,70 @@ function rainforest(): Shapes {
   };
 }
 
+/** A stem from a to b, r0 thick at its foot and r1 at its top. */
+function stem(a: V, b: V, r0: number, r1: number, hex: number, sides = 6) {
+  const way = b.clone().sub(a);
+  const g = new THREE.CylinderGeometry(r1, r0, way.length(), sides, 1, true).toNonIndexed();
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), way.clone().normalize()));
+  const middle = a.clone().add(b).multiplyScalar(0.5);
+  return solid(g, hex, middle.x, middle.y, middle.z, [1, 1, 1], 0, 0, 0, BARK);
+}
+/**
+ * Wide trees: a banyan, whose hanging roots have come down and become props; a flame tree, a flat umbrella in flower;
+ * and a mangrove, standing over the tide on its stilts.
+ */
+function spreading(): Shapes {
+  const rnd = mulberry32(61);
+  const round = (i: number, n: number, d: number, y: number, jitter = 0.4) => {
+    const a = ((i + rnd() * jitter) / n) * Math.PI * 2;
+    return v3(Math.cos(a) * d, y, Math.sin(a) * d);
+  };
+  // The banyan: 12 m high, 19 m across.
+  const [figBark, figRoof] = [0x7b6f5e, cardSet()];
+  const fig: THREE.BufferGeometry[] = [solid(new THREE.CylinderGeometry(0.75, 1.35, 5.2, 9), figBark, 0, 2.2, 0, [1, 1, 1], 0.05, 0, 0, BARK), solid(blob(2.2), 0x1f3a19, 0, 9.3, 0, [2.2, 0.5, 2.2], 0.1)];
+  const figShade = under(4.5, 12.5, 0.4);
+  for (let i = 0; i < 7; i++) {
+    fig.push(stem(round(i, 7, 1.25, -0.4), round(i, 7, 0.62, 3.6 + rnd()), 0.34, 0.22, 0x6f6454)); // stems grown into the trunk
+    const [elbow, tip] = [round(i, 7, 2.7, 5.4 + rnd() * 0.5), round(i, 7, 6.2 + rnd(), 7.2 + rnd() * 0.8)];
+    fig.push(stem(v3(elbow.x * 0.18, 3.7, elbow.z * 0.18), elbow, 0.42, 0.3, figBark), stem(elbow, tip, 0.3, 0.13, figBark));
+    const drop = elbow.clone().lerp(tip, 0.25 + rnd() * 0.5);
+    fig.push(stem(v3(drop.x + rnd() * 0.3, -0.4, drop.z), drop, 0.1 + rnd() * 0.1, 0.06, 0x877a67, 5));
+    if (i % 2) fig.push(stem(v3(tip.x, 2.4 + rnd() * 2, tip.z), tip.clone().setY(tip.y - 0.2), 0.015, 0.05, 0x877a67, 4)); // not down yet
+    crown(figRoof, rnd, tip.x, tip.y + 1.1, tip.z, 3.5 + rnd() * 0.6, 0.58, 9, LEAVES, [0x3c6a2c, 0x33602a, 0x467632][i % 3], 0, figShade);
+  }
+  crown(figRoof, rnd, 0, 10, 0, 4.6, 0.55, 11, LEAVES, 0x3f6f2e, 0, figShade);
+  for (let i = 0; i < 6; i++) card(figRoof, round(i, 6, 4 + rnd() * 2.4, 3.6 + rnd()), v3(0, 1, 0), round(i, 6, 1, 0), 3.4, 1.5, CREEPER, 0x7d7a55, v3(0, 7, 0), 0, () => 0.75); // roots in curtains
+  // The flame tree: 8 m high, 12 m across.
+  const flameRoof = cardSet();
+  const flame: THREE.BufferGeometry[] = [stem(v3(0, -0.4, 0), v3(0.15, 3.1, 0), 0.34, 0.24, 0x7d7266, 8)];
+  const flameShade = under(4.6, 8.4, 0.5);
+  for (let i = 0; i < 6; i++) {
+    const tip = round(i, 6, 3.4 + rnd() * 0.8, 6 + rnd() * 0.6);
+    flame.push(stem(v3(0.15, 2.9, 0), tip, 0.2, 0.07, 0x7d7266, 5));
+    crown(flameRoof, rnd, tip.x, tip.y + 0.7, tip.z, 2.5, 0.38, 5, LEAVES, 0x5b8a35, 0, flameShade);
+    crown(flameRoof, rnd, tip.x, tip.y + 1.15, tip.z, 2.4, 0.3, 5, LEAVES, i % 2 ? 0xd9431c : 0xe2571f, 0, flameShade);
+  }
+  crown(flameRoof, rnd, 0, 7.6, 0, 2.9, 0.34, 7, LEAVES, 0xdd4a1d, 0, flameShade);
+  crown(flameRoof, rnd, 0, 7, 0, 2.7, 0.34, 5, LEAVES, 0x557f33, 0, flameShade);
+  // The mangrove: 5 m high.
+  const tideRoof = cardSet();
+  const tide: THREE.BufferGeometry[] = [stem(v3(0, 1.3, 0), v3(0.25, 3.6, 0.1), 0.17, 0.11, 0x5d5348)];
+  for (let i = 0; i < 9; i++) {
+    const [knee, foot] = [round(i, 9, 0.75, 1.15), round(i, 9, 1.5 + rnd() * 0.5, -1.2)];
+    tide.push(stem(v3(0, 1.75 + rnd() * 0.4, 0), knee, 0.06, 0.05, 0x5d5348, 4), stem(foot, knee, 0.045, 0.05, 0x4f463c, 4));
+  }
+  for (let i = 0; i < 5; i++) {
+    const p = round(i, 5, 1.2, 3.7 + rnd() * 0.6);
+    crown(tideRoof, rnd, p.x, p.y, p.z, 1.5, 0.7, 6, LEAVES, [0x4a7234, 0x3d652d, 0x567d3a][i % 3], 0, under(2.4, 5.2, 0.45));
+  }
+  crown(tideRoof, rnd, 0.2, 4.7, 0, 1.5, 0.6, 6, LEAVES, 0x54803a, 0, under(2.4, 5.2, 0.45));
+  return {
+    [BANYAN]: { solid: mergeGeometries(fig), cards: cardGeometry(figRoof) },
+    [GULMOHAR]: { solid: mergeGeometries(flame), cards: cardGeometry(flameRoof) },
+    [MANGROVE]: { solid: mergeGeometries(tide), cards: cardGeometry(tideRoof) },
+  };
+}
+
 const COVER: Shapes = {
   [FERN]: { solid: fern(), cards: null },
   [LEAFY]: { solid: leafyPlant(), cards: null },
@@ -592,7 +656,7 @@ const COVER: Shapes = {
   [REED]: { solid: reeds(), cards: null },
   [STONE]: { solid: boulder(1, 1, 74, [1.25, 0.6, 1], 0, 0.12, 0), cards: null },
 };
-const SHAPES: Shapes = { ...shapes(), ...rainforest(), ...COVER };
+const SHAPES: Shapes = { ...shapes(), ...rainforest(), ...spreading(), ...COVER };
 
 // ---------- materials. Instances are placed by per-instance attributes rather than InstancedMesh: three.js builds
 // shaders once per InstancedMesh (its cache key holds the object's uuid), which stalled every new chunk for ~50 ms.
@@ -659,8 +723,8 @@ const SHAPE = ['position', 'normal', 'color', 'leafy', 'uv'];
 
 /** Collider for a plant of `kind` at scale s: trunks are cylinders, rocks balls; bushes have none. */
 export function plantCollider(kind: number, s: number): { shape: 'cylinder' | 'ball'; size: number; lift: number } | null {
-  if (kind === TREE || kind === PINE || kind === CYPRESS || kind === OLIVE || kind === CACTUS) return { shape: 'cylinder', size: 0.3 * s, lift: 2 * s };
-  if (kind === KAPOK) return { shape: 'cylinder', size: 1.15 * s, lift: 2 * s };
+  if (kind === TREE || kind === PINE || kind === CYPRESS || kind === OLIVE || kind === CACTUS || kind === GULMOHAR || kind === MANGROVE) return { shape: 'cylinder', size: 0.3 * s, lift: 2 * s };
+  if (kind === KAPOK || kind === BANYAN) return { shape: 'cylinder', size: 1.15 * s, lift: 2 * s };
   if (kind === PALM || kind === TREEFERN) return { shape: 'cylinder', size: 0.2 * s, lift: 2 * s };
   if (kind === ROCK) return { shape: 'ball', size: 0.9 * s, lift: 0.3 * s };
   return null;
@@ -701,13 +765,13 @@ function dropBatch(meshes: THREE.Mesh[]) {
 }
 
 /** m from the camera within which a kind is drawn as itself. */
-const REACH: Record<number, number> = { [TREE]: 120, [PINE]: 120, [CYPRESS]: 120, [OLIVE]: 120, [BUSH]: 74, [ROCK]: 90, [CACTUS]: 110, [KAPOK]: 140, [PALM]: 120, [TREEFERN]: 88, [BANANA]: 76, [GRASS]: 70, [BROOM]: 70, [LAVENDER]: 70 };
+const REACH: Record<number, number> = { [TREE]: 120, [PINE]: 120, [CYPRESS]: 120, [OLIVE]: 120, [BUSH]: 74, [ROCK]: 90, [CACTUS]: 110, [KAPOK]: 140, [BANYAN]: 140, [GULMOHAR]: 120, [MANGROVE]: 110, [PALM]: 120, [TREEFERN]: 88, [BANANA]: 76, [GRASS]: 70, [BROOM]: 70, [LAVENDER]: 70 };
 const SHADED = 78; // m from the camera within which a plant casts a shadow: the shadow map reaches 60 m from the car
 const MOVED = 6; // m the camera goes before the plants near it are picked out again
 
 // ---------- pictures: a kind seen from VIEWS sides, colour in one atlas, normal and `leafy` in another, a row a kind
 
-const PICTURED = [TREE, PINE, CYPRESS, OLIVE, BUSH, ROCK, CACTUS, KAPOK, PALM];
+const PICTURED = [TREE, PINE, CYPRESS, OLIVE, BUSH, ROCK, CACTUS, KAPOK, PALM, BANYAN, GULMOHAR, MANGROVE];
 const VIEWS = 8;
 const PX = 192; // a picture's side: a tree 110 m off is some 150 px tall on a 1620-line canvas
 const PAD = 0.03; // of a cell left empty round a picture, so mipmaps do not bleed one into the next
@@ -766,6 +830,7 @@ export function takePictures(renderer: THREE.WebGPURenderer) {
     sheet.material = material;
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
+    (renderer.backend as unknown as { generateMipmaps(of: THREE.Texture): void }).generateMipmaps(target.texture); // three's WebGL2 makes them before the samples are resolved: of nothing
     material.dispose();
   }
   renderer.setRenderTarget(was.target);

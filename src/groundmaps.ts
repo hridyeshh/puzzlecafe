@@ -6,18 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { float, int, texture, uniformArray, vec3, vec4 } from 'three/tsl';
 
-export const GRASS = 0;
-export const STRAW = 1;
-export const SAND = 2;
-export const ROCK = 3;
-export const ASPHALT = 4;
-export const LITTER = 5;
-export const MOSS = 6;
-export const SCREE = 7;
-export const PEBBLES = 8;
-export const MUD = 9;
-export const SNOW = 10;
-export const STRATA = 11;
+export * from './groundlayers.ts';
 /**
  * Per layer: its file, how often it repeats (m; a power of two, so it lines up across the floating origin's jumps, which
  * are whole 256 m chunks), its mean colour (linear) and how its hue shifts with its lightness: pack.py prints the last two.
