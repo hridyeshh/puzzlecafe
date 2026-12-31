@@ -24,19 +24,22 @@ export interface Tile {
   high: number;
 }
 
-const FACES: [number, number, number][][] = [
+export const FACES: [number, number, number][][] = [
   [[0, 0, -1], [0, 1, 0], [1, 0, 0]], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]],
   [[1, 0, 0], [0, 0, -1], [0, 1, 0]], [[1, 0, 0], [0, 0, 1], [0, -1, 0]],
   [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 1, 0], [0, 0, -1]],
 ];
 /** The unit direction at (s, t) of a face, each −1 to 1. */
-function onFace(face: number, s: number, t: number, out: number[]): number[] {
+export function onFace(face: number, s: number, t: number, out: number[]): number[] {
   const [a, b, c] = FACES[face];
   const [u, v] = [Math.tan((s * Math.PI) / 4), Math.tan((t * Math.PI) / 4)];
   const l = 1 / Math.sqrt(1 + u * u + v * v);
   for (let k = 0; k < 3; k++) out[k] = (c[k] + a[k] * u + b[k] * v) * l;
   return out;
 }
+
+/** How many times a face is halved, at most: its points are then about 1.3 m apart, closer on a small world. */
+export const deepest = (b: Body) => Math.max(1, Math.ceil(Math.log2((b.radius * Math.PI) / 2 / N / Math.min(1.6, b.radius / 300))));
 
 /** The corners of the triangles, the same for every tile: the grid, then the skirt. */
 export function triangles(): Uint16Array {

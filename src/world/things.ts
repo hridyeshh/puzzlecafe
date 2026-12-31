@@ -4,8 +4,8 @@
 // (drawn by ../things.ts) with its place, and the words painted on it. Decided per chunk from the roads, the stops
 // (pois.ts) and the villages.
 import { airportAt } from './airport.ts';
-import { LANDING as LAUNCH_PAD, PAD } from './launch.ts';
-import { type Area, BANYAN, CHUNK, type Footprint, GULMOHAR, PALM, type Worn } from './chunk.ts';
+import { LAUNCH_KINDS, LAUNCH_SOLID, launchBare, launchPieces, launchRoom, launchTrees } from './launch.ts';
+import { type Area, BANYAN, CHUNK, type Footprint, GULMOHAR, PALM, TREE, type Worn } from './chunk.ts';
 import type { Landmark as Mark } from './blocks.ts';
 import type { City } from './cities.ts';
 import type { Fields } from './fields.ts';
@@ -41,6 +41,8 @@ export const KINDS = [
   'chateau', 'jetty', 'canoe', 'spire', 'torre', 'barn', 'boulders', 'pulpit', 'cablestation', 'pylon', 'cable', 'cabin', 'chalet', 'steamer', 'sailboat', 'berg', 'floe',
   'clochan', 'columns', 'organ', 'wreck', 'stage', 'pagoda', 'junk', 'karst', 'karstridge', 'floathouse', 'keelrock', 'longtail', 'pillar', 'pillars', 'raft', 'dragon', 'footbridge',
   'whitehouse', 'bluedome', 'windmill', 'sails', 'parasol', 'paraglider', 'villa', 'palmtree', 'borie', 'geyser', 'steam',
+  // At the launch centre (launch.ts).
+  ...LAUNCH_KINDS,
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -71,6 +73,8 @@ export interface Words {
 
 /** How far off a kind is still carried: 0 with the tiles at full detail, 1 out to the middle ones (1.4 km), 2 to the fog. */
 export const FAR: Partial<Record<Kind, 1 | 2>> = {
+  ...(Object.fromEntries(LAUNCH_KINDS.map((k) => [k, 2])) as Partial<Record<Kind, 2>>),
+  signboard: 1, streetlamp: 1, parkedcar: 1, hedge: 1,
   dhaba: 1, truck: 1, gate: 1, screen: 1, tank: 1, mast: 1, chorten: 1, mani: 1,
   fort: 2, lighthouse: 2, turbine: 2, rotor: 2, observatory: 2, dish: 2, monastery: 2, kiln: 2, mill: 2, palace: 2, temple: 2, bigwheel: 2, hotel: 2, radiomast: 2, suntower: 2, mirror: 1, cottage: 1, teafactory: 2, bungalow: 1,
   saltpans: 1, saltheap: 1, salthut: 1,
@@ -90,6 +94,7 @@ const ringOf = (r: number, long: number, thick: number, start: number): Box[] =>
 type Box = [x: number, y: number, z: number, hx: number, hy: number, hz: number, turn?: number];
 /** What a car hits of a kind: boxes in its own frame, for size 1: middle x, y, z, half sizes x, y, z, and how far it is turned. */
 export const SOLID: Partial<Record<Kind, Box[]>> = {
+  ...LAUNCH_SOLID,
   fort: [...ringOf(37, 15.4, 1.6, 0), ...ringOf(40, 3.4, 3.4, 0.5), [0, 6, 37, 7.5, 6, 4]],
   lighthouse: [[0, 5, 0, 3.2, 5, 3.2], [8.4, 1.4, -1.4, 4.2, 1.7, 2.5]],
   turbine: [[0, 5, 0, 1.7, 5, 1.7]],
@@ -881,6 +886,38 @@ export function makeThings(f: Fields, area: (cx: number, cz: number) => Area, vi
     return r;
   };
 
+  /** The launch centre, if it reaches into the box. */
+  const centre = (x0: number, z0: number, x1: number, z1: number) => {
+    const l = f.launch;
+    return l && l.x + l.ring > x0 && l.x - l.ring < x1 && l.z + l.ring > z0 && l.z - l.ring < z1 ? l : null;
+  };
+  /** The launch centre's pieces and words, once: it stands where it does in all of them. */
+  let campus: Made | null = null;
+  const centred = (x0: number, z0: number, x1: number, z1: number): Made => {
+    const l = centre(x0, z0, x1, z1);
+    if (!l) return { things: [], words: [] };
+    if (campus) return campus;
+    const { things, words } = launchPieces();
+    const on = (u: number, v: number, face: number) => {
+      const [x, z] = airportAt(l.pad, u, v);
+      return { x, z, yaw: l.yaw + (face * Math.PI) / 2 };
+    };
+    return (campus = {
+      things: things.map(({ kind, u, v, face, tone }) => ({ kind, ...on(u, v, face), y: l.level, s: 1, lean: 0, tone })),
+      words: words.map(({ u, v, y, face, ...w }) => ({ ...w, ...on(u, v, face), y: l.level + y })),
+    });
+  };
+  const halls = (x0: number, z0: number, x1: number, z1: number) => {
+    const l = centre(x0, z0, x1, z1);
+    if (!l) return [];
+    // Its frame lies along the world's axes or slantwise across them: a box round each, however it lies.
+    const [s, c] = [Math.abs(Math.sin(l.yaw)), Math.abs(Math.cos(l.yaw))];
+    return launchRoom().map(({ u, v, du, dv }) => {
+      const [x, z] = airportAt(l.pad, u, v);
+      return { x, z, w: s * du + c * dv, d: c * du + s * dv };
+    }).filter((t) => t.x + t.w > x0 && t.x - t.w < x1 && t.z + t.d > z0 && t.z - t.d < z1);
+  };
+
   const scenic = (x0: number, z0: number, x1: number, z1: number) => f.wonders.near(x0 - BEFORE, z0 - BEFORE, x1 + BEFORE, z1 + BEFORE).map(scene);
 
   return {
@@ -895,6 +932,7 @@ export function makeThings(f: Fields, area: (cx: number, cz: number) => Area, vi
       ),
       ...fieldwork(x0 - 40, z0 - 40, x1 + 40, z1 + 40).flatMap(({ kind, x, z }) => (PLOT_ROOM[kind] ? [{ x, z, w: PLOT_ROOM[kind], d: PLOT_ROOM[kind] }] : [])),
       ...landed(x0 - 20, z0 - 20, x1 + 20, z1 + 20).map(({ x, z }) => ({ x, z, w: 6, d: 6 })),
+      ...halls(x0, z0, x1, z1),
     ],
     /** The ground trodden bare in and about chunk (cx, cz): the stops' yards and the ways in to them, the villages' paths. */
     worn(cx: number, cz: number): Worn[] {
@@ -912,11 +950,17 @@ export function makeThings(f: Fields, area: (cx: number, cz: number) => Area, vi
           return k % 2 === 0 && to > k && (near(r, k) || near(r, to)) ? [{ x0: r.x[k], z0: r.z[k], x1: r.x[to], z1: r.z[to], r: r.half + 2.2, red: true }] : [];
         }),
       );
-      // The launch site's pads: nothing grows through the concrete.
-      const l = f.launch;
-      const pads = !l || Math.hypot(l.x - x0 - CHUNK / 2, l.z - z0 - CHUNK / 2) > l.ring + CHUNK ? [] : [{ u: 0, v: 0, r: PAD }, LAUNCH_PAD].map(({ u, v, r }): Worn => {
-        const [x, z] = airportAt(l, u, v);
-        return { x0: x, z0: z, x1: x, z1: z, r: r + 6 };
+      // The launch centre's pads and yards: nothing grows through the concrete.
+      const l = centre(x0, z0, x0 + CHUNK, z0 + CHUNK);
+      const pads = !l ? [] : launchBare().map(({ from, to, lawns, ...how }): Worn => {
+        const line = (from: [number, number], to: [number, number]) => {
+          const [[x0, z0], [x1, z1]] = [airportAt(l.pad, ...from), airportAt(l.pad, ...to)];
+          return { x0, z0, x1, z1 };
+        };
+        return { ...line(from, to), ...how, lawns: lawns?.map(({ from, to, wide }) => ({ ...line(from, to), wide })) };
+      }).filter((p) => {
+        const out = p.r + (p.wide ?? 0) + 24;
+        return Math.max(p.x0, p.x1) + out > x0 && Math.min(p.x0, p.x1) - out < x0 + CHUNK && Math.max(p.z0, p.z1) + out > z0 && Math.min(p.z0, p.z1) - out < z0 + CHUNK;
       });
       return [
         ...yards,
@@ -927,12 +971,17 @@ export function makeThings(f: Fields, area: (cx: number, cz: number) => Area, vi
         ...[...scenic(x0, z0, x0 + CHUNK, z0 + CHUNK), ...quartersIn(x0, z0, x0 + CHUNK, z0 + CHUNK)].flatMap((s) => s.worn),
       ];
     },
-    /** Trees set there on purpose, as a chunk's own plants are recorded: the avenues, and the old banyans people stop under. */
+    /** Trees set there on purpose, as a chunk's own plants are recorded: the avenues, the old banyans people stop under, the launch centre's. */
     trees(cx: number, cz: number): number[] {
       const owns = ownsOf(cx, cz);
       const a = area(cx, cz);
       const old = a.pois.filter((p) => p.kind === 'banyan' && owns(p.x, p.z)).map((p): [number, number, number, number, number] => [p.x, p.z, BANYAN, 1 + 0.25 * rand(p.pick, 40, 0, 150), p.yaw]);
-      return [...old, ...avenues(a, owns)].flatMap(([x, z, kind, s, yaw]) => [x - (cx + 0.5) * CHUNK, heightAt(x, z) - 0.15 * s, z - (cz + 0.5) * CHUNK, s, yaw, kind]);
+      const l = centre(cx * CHUNK, cz * CHUNK, (cx + 1) * CHUNK, (cz + 1) * CHUNK);
+      const palms = !l ? [] : launchTrees().flatMap(({ u, v, kind, s, yaw }): [number, number, number, number, number][] => {
+        const [x, z] = airportAt(l.pad, u, v);
+        return owns(x, z) ? [[x, z, { palm: PALM, flame: GULMOHAR, tree: TREE, banyan: BANYAN }[kind], s, yaw]] : [];
+      });
+      return [...old, ...palms, ...avenues(a, owns)].flatMap(([x, z, kind, s, yaw]) => [x - (cx + 0.5) * CHUNK, heightAt(x, z) - 0.15 * s, z - (cz + 0.5) * CHUNK, s, yaw, kind]);
     },
     /** The middles of the flocks in and about chunk (cx, cz): water stands about them (salt.ts). */
     flocks: (cx: number, cz: number): [number, number][] => (salty(cx * CHUNK, cz * CHUNK) ? salted(area(cx, cz).roads).flatMap((p) => (p.works ? [] : [[p.x, p.z] as [number, number]])) : []),
@@ -941,7 +990,7 @@ export function makeThings(f: Fields, area: (cx: number, cz: number) => Area, vi
       const [x0, z0] = [cx * CHUNK, cz * CHUNK];
       const owns = ownsOf(cx, cz);
       const all: Made = { things: [], words: [] };
-      const marks = [...landmarks.near(x0, z0, x0 + CHUNK, z0 + CHUNK).map(partsOf), ...scenic(x0, z0, x0 + CHUNK, z0 + CHUNK), ...quartersIn(x0, z0, x0 + CHUNK, z0 + CHUNK), { things: [...shipsIn(x0, z0), ...landed(x0, z0, x0 + CHUNK, z0 + CHUNK)], words: [] }];
+      const marks = [...landmarks.near(x0, z0, x0 + CHUNK, z0 + CHUNK).map(partsOf), ...scenic(x0, z0, x0 + CHUNK, z0 + CHUNK), ...quartersIn(x0, z0, x0 + CHUNK, z0 + CHUNK), { things: [...shipsIn(x0, z0), ...landed(x0, z0, x0 + CHUNK, z0 + CHUNK)], words: [] }, centred(x0, z0, x0 + CHUNK, z0 + CHUNK)];
       if (lod > 1) return { things: marks.flatMap((m) => m.things.filter((t) => owns(t.x, t.z) && FAR[t.kind] === 2)), words: [] };
       const a = area(cx, cz);
       // A stop's and a village's pieces go to the chunk each stands in, not the one its middle is in.

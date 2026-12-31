@@ -3,7 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cameraProjectionMatrix, dot, exp, float, floor, fract, max, mix, modelViewMatrix, mx_fractal_noise_float, mx_noise_float, normalLocal, normalView, normalize, positionLocal, positionView, smoothstep, step, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { kit } from '../props.ts';
-import { type Look, loft } from './looks.ts';
+import { type Look, type Section, loft } from './looks.ts';
 import { mulberry32 } from '../world/hash.ts';
 
 /** Which of the ships (looks.ts) was last flown: the drive shows it on its launcher, and coming home. */
@@ -99,6 +99,88 @@ export function createBooster() {
 }
 export type Booster = ReturnType<typeof createBooster>;
 
+const glow = () => Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+
+/** What comes out of an engine, down −y: a blue-white core in a longer, fainter skirt, shorter and wider in thick air (`thin` 0). */
+export function jet(long: number, wide: number, strength: THREE.Node<'float'>, blue: number, thin: THREE.Node<'float'>) {
+  const m = glow();
+  m.side = THREE.DoubleSide;
+  const down = uv().y.oneMinus().toVar(); // 0 at the nozzle
+  const flicker = mx_noise_float(vec3(down.mul(5).sub(time.mul(23)), uv().x.mul(6), time.mul(3))).mul(0.16).add(1);
+  const rim = normalView.dot(normalize(positionView)).abs().pow(1.4);
+  const diamonds = down.mul(19).sin().mul(0.5).add(0.5).mul(smoothstep(0.55, 0, down)).mul(thin.oneMinus()).mul(0.7).add(0.65);
+  const c = mix(vec3(1, 0.96, 0.92), vec3(0.22, 0.42, 1), down.pow(0.5).mul(blue));
+  m.colorNode = vec4(c.mul(exp(down.mul(mix(float(-3.6), float(-5.4), thin)))).mul(smoothstep(0, 0.02, down)).mul(rim).mul(flicker).mul(diamonds).mul(strength).mul(mix(float(5), float(blue > 0.9 ? 1.1 : 3.4), thin)), strength.sign()); // as the booster's
+  const cone = new THREE.CylinderGeometry(wide * 0.55, wide * 1.15, long, 24, 12, true).translate(0, -long / 2, 0);
+  return new THREE.Mesh(cone, m);
+}
+
+/**
+ * Coming in from space: the air ahead of it glows. A thin sheet round the hull, bright where it meets the wind and along
+ * its edges, and streaks of it torn off and carried back past the eye. `size`: 1 for something as big as a ship.
+ */
+export function plasma(shell: Section[], U: { heat: THREE.Node<'float'>; wind: THREE.Node<'vec3'> }, size = 1) {
+  const hot = mix(vec3(1, 0.24, 0.05), vec3(1, 0.7, 0.46), smoothstep(0.3, 1, U.heat));
+  const group = new THREE.Group();
+  {
+    const m = glow();
+    const out = normalize(positionLocal.mul(vec3(1, 2.4, 0.7)));
+    const into = dot(normalize(positionLocal.mul(vec3(0.5, 3, 0.35))), U.wind).toVarying();
+    m.positionNode = positionLocal.add(out.mul(smoothstep(-0.4, 0.9, dot(out, U.wind)).mul(0.55 * size).add(0.12 * size)));
+    const edge = normalView.dot(normalize(positionView)).abs().oneMinus().toVar();
+    const flow = mx_fractal_noise_float(positionLocal.mul(0.8 / size).add(U.wind.mul(time.mul(9))), 2, 2.2, 0.55).mul(0.5).add(0.75);
+    const sheet = smoothstep(0, 0.9, into).pow(1.4).mul(0.9).add(edge.pow(3).mul(smoothstep(-0.9, 0.3, into)).mul(0.8));
+    m.fragmentNode = vec4(hot.mul(sheet).mul(flow).mul(U.heat).mul(2.6), 1);
+    group.add(new THREE.Mesh(loft(shell), m));
+  }
+  // The streaks start at the hull's edge and lie along the wind, each turned to the eye.
+  const STREAKS = 110;
+  const ribbon = new THREE.InstancedBufferGeometry();
+  {
+    const strip = new THREE.PlaneGeometry(1, 1, 1, 10).translate(0, 0.5, 0);
+    ribbon.setIndex(strip.index);
+    ribbon.setAttribute('position', strip.getAttribute('position'));
+    ribbon.instanceCount = STREAKS;
+    const [from, how] = [new Float32Array(STREAKS * 3), new Float32Array(STREAKS * 4)];
+    const roll = mulberry32(7);
+    for (let i = 0; i < STREAKS; i++) {
+      const k = Math.min(shell.length - 1.001, roll() ** 1.3 * shell.length);
+      const [p, q, t] = [shell[Math.floor(k)], shell[Math.floor(k) + 1], k % 1];
+      const at = p.map((v, j) => v + (q[j] - v) * t);
+      const side = i % 2 ? 1 : -1;
+      const low = roll() < 0.4 ? roll() : 1; // some from under the belly
+      from.set([at[1] * side * low * 0.98, at[3] * (low < 1 ? 0.95 : 0.3), at[0]], i * 3);
+      how.set([roll(), roll(), roll(), roll()], i * 4);
+    }
+    ribbon.setAttribute('start', new THREE.InstancedBufferAttribute(from, 3));
+    ribbon.setAttribute('chance', new THREE.InstancedBufferAttribute(how, 4));
+  }
+  const wake = new THREE.Mesh(ribbon, glow());
+  {
+    const m = wake.material as THREE.NodeMaterial;
+    m.side = THREE.DoubleSide;
+    const p = attribute<'vec3'>('position', 'vec3');
+    const how = attribute<'vec4'>('chance', 'vec4');
+    const long = how.x.mul(how.x).mul(46 * size).add(9 * size).mul(U.heat.mul(0.5).add(0.6));
+    const [across, along, one] = [p.x.mul(2).toVarying(), p.y.toVarying(), how.toVarying()];
+    m.vertexNode = Fn(() => {
+      // Lifted a little by the flow round the ship, and swinging the farther back it is.
+      const sway = how.zw.sub(0.5).mul(p.y.mul(p.y)).mul(5).add(vec2(time.mul(how.z.mul(9).add(5)).sin(), time.mul(how.w.mul(8).add(6)).cos()).mul(p.y).mul(0.7)).mul(size);
+      const at = attribute<'vec3'>('start', 'vec3').sub(U.wind.mul(p.y.mul(long))).add(vec3(sway.x, sway.y.add(p.y.mul(1.4 * size)), 0));
+      const seen = modelViewMatrix.mul(vec4(at, 1)).toVar();
+      const way = modelViewMatrix.mul(vec4(U.wind, 0)).xy.toVar();
+      const side = vec2(way.y.negate(), way.x).div(way.length().max(1e-3));
+      return cameraProjectionMatrix.mul(vec4(seen.xy.add(side.mul(p.x).mul(p.y.mul(1.5).add(0.35)).mul(how.y.mul(0.9 * size).add(0.4 * size))), seen.zw));
+    })();
+    const flick = mx_noise_float(vec3(along.mul(3.2).sub(time.mul(one.z.mul(4).add(6))), one.x.mul(40), one.y.mul(40))).mul(0.6).add(0.62);
+    const tint = mix(hot, vec3(0.75, 0.16, 0.24), smoothstep(0, 0.6, along));
+    m.fragmentNode = vec4(tint.mul(smoothstep(1, 0, across.abs()).pow(1.6)).mul(exp(along.mul(-2.6))).mul(smoothstep(1, 0.7, along)).mul(flick).mul(U.heat).mul(1.7), 1);
+    wake.frustumCulled = false;
+  }
+  group.add(wake);
+  return group;
+}
+
 /** How hot, how hard it pushes, and so on: shared by whichever scene shows the ship. */
 export function createShip(look: Look) {
   const U = { heat: uniform(0), push: uniform(0), lift: uniform(0), wind: uniform(new THREE.Vector3(0, 0, 1)), thin: uniform(1) };
@@ -130,118 +212,52 @@ export function createShip(look: Look) {
   const gear = new THREE.Group();
   const g = kit();
   for (const [x, z] of look.skids) {
-    g.add(metal, new THREE.CylinderGeometry(0.11, 0.13, 1.5, 10), x, -1.45, z);
+    g.add(metal, new THREE.CylinderGeometry(0.11, 0.13, 2.05, 10), x, -1.175, z);
     g.add(metal, new THREE.CylinderGeometry(0.05, 0.05, 1.3, 8).rotateX(0.7), x, -1.3, z - 0.5);
     g.add(dark, new THREE.BoxGeometry(0.55, 0.16, 1.7), x, -2.22, z);
   }
   g.into(gear);
+  // What is up in the hull of each leg, for when it stands tall.
+  const more = new THREE.Group();
+  const up = kit();
+  for (const [x, z] of look.skids) up.add(metal, new THREE.CylinderGeometry(0.08, 0.08, 0.85, 10), x, 0.275, z);
+  up.into(more);
+  gear.add(more);
   group.add(gear);
 
-  // What comes out of the engines: a blue-white core in a longer, fainter skirt, shorter and wider in thick air.
-  const jet = (long: number, wide: number, strength: THREE.Node<'float'>, blue: number) => {
-    const m = new THREE.NodeMaterial();
-    Object.assign(m, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
-    const down = uv().y.oneMinus().toVar(); // 0 at the nozzle
-    const flicker = mx_noise_float(vec3(down.mul(5).sub(time.mul(23)), uv().x.mul(6), time.mul(3))).mul(0.16).add(1);
-    const rim = normalView.dot(normalize(positionView)).abs().pow(1.4);
-    const diamonds = down.mul(19).sin().mul(0.5).add(0.5).mul(smoothstep(0.55, 0, down)).mul(U.thin.oneMinus()).mul(0.7).add(0.65);
-    const c = mix(vec3(1, 0.96, 0.92), vec3(0.22, 0.42, 1), down.pow(0.5).mul(blue));
-    m.colorNode = vec4(c.mul(exp(down.mul(mix(float(-3.6), float(-5.4), U.thin)))).mul(smoothstep(0, 0.02, down)).mul(rim).mul(flicker).mul(diamonds).mul(strength).mul(mix(float(5), float(blue > 0.9 ? 1.1 : 3.4), U.thin)), strength.sign()); // as the booster's
-    const cone = new THREE.CylinderGeometry(wide * 0.55, wide * 1.15, long, 24, 12, true).translate(0, -long / 2, 0);
-    return new THREE.Mesh(cone, m);
-  };
   const flames = new THREE.Group();
   for (const [x, y, z, w, h] of look.engines) for (const [long, wide, blue] of [[11, 0.72, 0.5], [21, 1.15, 1]]) {
-    const j = jet(long, wide, U.push, blue);
+    const j = jet(long, wide, U.push, blue, U.thin);
     j.rotation.x = Math.PI / 2; // back along −z
     j.scale.set(w / 1.5, 1, h / 1.32);
     j.position.set(x, y, z - 0.08);
     flames.add(j);
   }
   for (const [x, y, z] of look.lifts) {
-    const j = jet(5, 0.5, U.lift, 0.8);
+    const j = jet(5, 0.5, U.lift, 0.8, U.thin);
     j.position.set(x, y - 0.08, z);
     flames.add(j);
   }
   group.add(flames);
 
-  // Coming in from space: the air ahead of it glows. A thin sheet round the hull, bright where it meets the wind and along
-  // its edges, and streaks of it torn off and carried back past the eye.
-  const hot = mix(vec3(1, 0.24, 0.05), vec3(1, 0.7, 0.46), smoothstep(0.3, 1, U.heat));
-  const plasma = new THREE.Group();
-  const glow = () => Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-  {
-    const m = glow();
-    const out = normalize(positionLocal.mul(vec3(1, 2.4, 0.7)));
-    const into = dot(normalize(positionLocal.mul(vec3(0.5, 3, 0.35))), U.wind).toVarying();
-    m.positionNode = positionLocal.add(out.mul(smoothstep(-0.4, 0.9, dot(out, U.wind)).mul(0.55).add(0.12)));
-    const edge = normalView.dot(normalize(positionView)).abs().oneMinus().toVar();
-    const flow = mx_fractal_noise_float(positionLocal.mul(0.8).add(U.wind.mul(time.mul(9))), 2, 2.2, 0.55).mul(0.5).add(0.75);
-    const sheet = smoothstep(0, 0.9, into).pow(1.4).mul(0.9).add(edge.pow(3).mul(smoothstep(-0.9, 0.3, into)).mul(0.8));
-    m.fragmentNode = vec4(hot.mul(sheet).mul(flow).mul(U.heat).mul(2.6), 1);
-    plasma.add(new THREE.Mesh(loft(look.shell), m));
-  }
-  // The streaks start at the hull's edge and lie along the wind, each turned to the eye.
-  const STREAKS = 110;
-  const ribbon = new THREE.InstancedBufferGeometry();
-  {
-    const strip = new THREE.PlaneGeometry(1, 1, 1, 10).translate(0, 0.5, 0);
-    ribbon.setIndex(strip.index);
-    ribbon.setAttribute('position', strip.getAttribute('position'));
-    ribbon.instanceCount = STREAKS;
-    const [from, how] = [new Float32Array(STREAKS * 3), new Float32Array(STREAKS * 4)];
-    const roll = mulberry32(7);
-    for (let i = 0; i < STREAKS; i++) {
-      const k = Math.min(look.shell.length - 1.001, roll() ** 1.3 * look.shell.length);
-      const [p, q, t] = [look.shell[Math.floor(k)], look.shell[Math.floor(k) + 1], k % 1];
-      const at = p.map((v, j) => v + (q[j] - v) * t);
-      const side = i % 2 ? 1 : -1;
-      const low = roll() < 0.4 ? roll() : 1; // some from under the belly
-      from.set([at[1] * side * low * 0.98, at[3] * (low < 1 ? 0.95 : 0.3), at[0]], i * 3);
-      how.set([roll(), roll(), roll(), roll()], i * 4);
-    }
-    ribbon.setAttribute('start', new THREE.InstancedBufferAttribute(from, 3));
-    ribbon.setAttribute('chance', new THREE.InstancedBufferAttribute(how, 4));
-  }
-  const wake = new THREE.Mesh(ribbon, glow());
-  {
-    const m = wake.material as THREE.NodeMaterial;
-    m.side = THREE.DoubleSide;
-    const p = attribute<'vec3'>('position', 'vec3');
-    const how = attribute<'vec4'>('chance', 'vec4');
-    const long = how.x.mul(how.x).mul(46).add(9).mul(U.heat.mul(0.5).add(0.6));
-    const [across, along, one] = [p.x.mul(2).toVarying(), p.y.toVarying(), how.toVarying()];
-    m.vertexNode = Fn(() => {
-      // Lifted a little by the flow round the ship, and swinging the farther back it is.
-      const sway = how.zw.sub(0.5).mul(p.y.mul(p.y)).mul(5).add(vec2(time.mul(how.z.mul(9).add(5)).sin(), time.mul(how.w.mul(8).add(6)).cos()).mul(p.y).mul(0.7));
-      const at = attribute<'vec3'>('start', 'vec3').sub(U.wind.mul(p.y.mul(long))).add(vec3(sway.x, sway.y.add(p.y.mul(1.4)), 0));
-      const seen = modelViewMatrix.mul(vec4(at, 1)).toVar();
-      const way = modelViewMatrix.mul(vec4(U.wind, 0)).xy.toVar();
-      const side = vec2(way.y.negate(), way.x).div(way.length().max(1e-3));
-      return cameraProjectionMatrix.mul(vec4(seen.xy.add(side.mul(p.x).mul(p.y.mul(1.5).add(0.35)).mul(how.y.mul(0.9).add(0.4))), seen.zw));
-    })();
-    const flick = mx_noise_float(vec3(along.mul(3.2).sub(time.mul(one.z.mul(4).add(6))), one.x.mul(40), one.y.mul(40))).mul(0.6).add(0.62);
-    const tint = mix(hot, vec3(0.75, 0.16, 0.24), smoothstep(0, 0.6, along));
-    m.fragmentNode = vec4(tint.mul(smoothstep(1, 0, across.abs()).pow(1.6)).mul(exp(along.mul(-2.6))).mul(smoothstep(1, 0.7, along)).mul(flick).mul(U.heat).mul(1.7), 1);
-    wake.frustumCulled = false;
-  }
-  plasma.add(wake);
-  group.add(plasma);
+  const burning = plasma(look.shell, U);
+  group.add(burning);
 
   return {
     group,
     U,
     parts: [gear, flames], // shown at times only, in the drive too (the glow of coming in is space's alone)
-    /** 0 to 1: engine, landing thrusters, skids out, and how the air ahead burns (`wind`: the way it goes, in its own frame). */
-    pose(push: number, lift: number, skids: number, heat: number, wind?: THREE.Vector3) {
+    /** 0 to 1: engine, landing thrusters, skids out, and how the air ahead burns (`wind`: the way it goes, in its own frame); `tall`: m it stands up on them. */
+    pose(push: number, lift: number, skids: number, heat: number, wind?: THREE.Vector3, tall = 0) {
       U.push.value = push;
       U.lift.value = lift;
       U.heat.value = heat;
       if (wind) U.wind.value.copy(wind);
       gear.visible = skids > 0.01;
-      gear.position.y = (1 - skids) * 1.4;
+      gear.position.y = (1 - skids) * 1.4 - tall;
+      more.visible = tall > 0.2;
       flames.visible = push > 0.005 || lift > 0.005;
-      plasma.visible = heat > 0.004;
+      burning.visible = heat > 0.004;
     },
   };
 }

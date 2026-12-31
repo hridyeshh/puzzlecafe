@@ -108,6 +108,9 @@ interface Line {
 /** Ground trodden bare: within r m of the line. */
 export interface Worn extends Line {
   r: number;
+  wide?: number; // of a square-cornered yard: m it reaches either side of the line before that
+  paved?: true; // as in a city, not trodden
+  lawns?: (Line & { wide: number })[]; // yards left out of it
   red?: true; // red earth, whatever the land's own
 }
 /** Ground levelled to height h within `pad` m of the line, meeting the land over the next `skirt` m; `isle`: raised out of water. */
@@ -374,21 +377,36 @@ export function sampleGrid(f: Fields, area: Area | null, cx: number, cz: number,
 
 /** Added to how worn the ground is where it is red earth. */
 export const RED = 2;
+/** m from a yard: a line, and all within `wide` m either side of it, square at its ends. */
+function offYard({ x0, z0, x1, z1 }: Line, wide: number, x: number, z: number): number {
+  const long = Math.hypot(x1 - x0, z1 - z0) || 1;
+  const [ax, az] = [(x1 - x0) / long, (z1 - z0) / long];
+  const [along, across] = [(x - x0) * ax + (z - z0) * az, Math.abs((x - x0) * az - (z - z0) * ax)];
+  const [u, v] = [Math.max(-along, along - long), across - wide];
+  return Math.hypot(Math.max(0, u), Math.max(0, v)) + Math.min(0, Math.max(u, v)); // below 0 in it
+}
+
 /** Marks what is trodden bare on chunk (cx, cz)'s grid at `res` cells a side. */
 export function tread(grid: Grid, cx: number, cz: number, res: number, bare: Worn[]) {
   const step = CHUNK / res;
   const n = res + 3;
   const soft = Math.max(1, step / 2); // m either way its edge fades over: what a coarse grid cannot show it shows in part
   for (const line of bare) {
-    const { x0, z0, x1, z1, r } = line;
+    const { x0, z0, x1, z1, r, wide, paved, lawns = [] } = line;
     const cell = (v: number, c: number) => Math.min(n - 1, Math.max(0, Math.round((v - c * CHUNK) / step) + 1));
-    const out = r + soft;
+    const out = r + (paved ? 2 * step : soft) + (wide ?? 0);
     for (let i = cell(Math.min(x0, x1) - out, cx); i <= cell(Math.max(x0, x1) + out, cx); i++) {
       for (let j = cell(Math.min(z0, z1) - out, cz); j <= cell(Math.max(z0, z1) + out, cz); j++) {
         const [x, z] = [cx * CHUNK + (i - 1) * step, cz * CHUNK + (j - 1) * step];
+        if (paved) {
+          // A straight edge, where the ground shader has it (streaming.ts): even over two cells, so that no cell of the grid shows in it.
+          const off = lawns.reduce((o, l) => Math.max(o, -offYard(l, l.wide, x, z)), (wide ? offYard(line, wide, x, z) : offLine(line, x, z)) - r);
+          grid.town[i * n + j] = Math.max(grid.town[i * n + j], Math.min(1, 0.26 - off / (2 * step)));
+          continue;
+        }
         // Its edge wanders in and out, as feet and wheels leave it.
         const wander = Math.sin(x * 0.31 + z * 0.17) * Math.sin(z * 0.27 - x * 0.13) + 0.7 * Math.sin(x * 0.73 - z * 0.41) * Math.sin(z * 0.66 + x * 0.37);
-        const v = smoothstep(r + soft, r - soft, offLine(line, x, z) + (wander + 0.4) * Math.min(3.2, r * 0.22));
+        const v = smoothstep(r + soft, r - soft, (wide ? offYard(line, wide, x, z) : offLine(line, x, z)) + (wander + 0.4) * Math.min(3.2, r * 0.22));
         const was = grid.worn[i * n + j];
         grid.worn[i * n + j] = Math.max(v, was % RED) + (was >= RED || (line.red && v > 0) ? RED : 0);
         if (v > 0.05) grid.plot[i * n + j] = 0;

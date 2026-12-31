@@ -19,6 +19,7 @@ puzzlecafe is a table of calm games in the browser. Each day brings new puzzles 
 - [Places](#places)
 - [Rendering](#rendering)
 - [Driving and Physics](#driving-and-physics)
+- [Space](#space)
 - [Brands in the World](#brands-in-the-world)
 - [Art Pipeline](#art-pipeline)
 - [Controls and URL Parameters](#controls-and-url-parameters)
@@ -122,6 +123,21 @@ src/garage.ts       The garage hall
 src/map.ts          The map; src/mapworker.ts draws its tiles
 src/hud.ts          Speed, fuel, nitro, clock, stars, hints, the controls card
 src/audio.ts        Engine, wind, tyres, surf, siren and rotor, all synthesised
+src/shaders.ts      Shaders made as things come into view, so that no frame waits for one
+src/voyage.ts       From the road to the sky and back: the count, the climb, the way home
+src/launchview.ts   The launch site, drawn; src/world/launch.ts is where it stands (pure)
+src/space/          Space, loaded when a rocket is boarded
+  space.ts            The hands, the eye and the words; opens and closes the rest
+  flight.ts           The ship as physics, and its autopilot (pure)
+  bodies.ts           The solar system: orbits, spins, gravity, air (pure)
+  ground.ts           Every solid world's heights and colours (pure); globe.ts and tileworker.ts draw them
+  stage.ts            Draws it all: sky, world, air, ship, bloom; air.ts, sky.ts, rings.ts, hole.ts, wormhole.ts
+  ship.ts, looks.ts   The two ships and the booster; station.ts and chakra.ts, the station
+  systems.ts          Other stars and their planets; galaxies.ts, whirl.ts the galaxies; deep.ts the strange places
+  kerr.ts, plunge.ts  A black hole and the fall into it; nova.ts, burst.ts a great star's end
+  fourth.ts           The shelves past the end (pure); tesseract.ts draws them
+  starmap.ts, atlas.ts  The star map and everywhere it can go
+  hud.ts, sound.ts    What is said and heard out there
 pafe/               PAFE, the adaptive fidelity engine: engine, three.js timer, the game's knobs, benchmark, proof
 public/             Front page art, brand posters, cars, cafés, props, the cities' models
 art-src/            Masters: concepts, posters, studio shots and generated models, processing scripts
@@ -250,6 +266,32 @@ Indian cities under fictional names, each with its own twist; all in the world a
 
 ---
 
+## Space
+
+Stop on the yellow box by the rocket (`?play&place=launch`) and press F: the count runs down and the rocket goes up through the cloud. Space is `src/space/`, loaded only when a rocket is boarded; the drive waits where the car was left, and the ship comes home to a pad beside it.
+
+| Where | What is there |
+|---|---|
+| **Chakra**, the station | A wheel 136 m across, 420 km up, that turns once in 16.3 s to make weight as at home. Two ships stand on its deck: Hamsa and Garuda |
+| **The solar system** | 44 worlds where they are today, 40 of them with ground to land on: planets, moons, asteroids. Each has its own gravity, air and ground; the Moon, Mars and the Earth have their measured heights |
+| **The stars** | 119,625 real ones, seen as they stand from wherever the ship is, and 6,445 known planets round them |
+| **The galaxies** | 43,535 real ones, where they were measured, each to be entered |
+| **Kaal**, a black hole | 100 million Suns, in the heart of Andromeda. Its light is followed ray by ray through Kerr's space; at the last stable orbit an hour is seven years at home. Three real ones too, and three pulsars |
+| **The shelves** | Past the end of the fall: every place in your travel log, at every hour it has had. Push a book out and you are driving there |
+
+**Real:** gravity and orbits, where the planets are, air, drag and entry heat, bent light, slowed time, the star and galaxy catalogues. **Invented, and only these:** an engine that pushes 1 g for days, the wormhole maker, what lies past the singularity, and a station that always comes by just as a ship gets to orbit.
+
+How it is built:
+
+- **Physics is pure** (`flight.ts`, `bodies.ts`, `ground.ts`, `kerr.ts`, `plunge.ts`, `nova.ts`, `fourth.ts`): SI units, no DOM, no drawing, tested with `node --test`. The autopilot flies by the same rules as the player.
+- **The eye is always at (0, 0, 0)** and everything is placed about it, so float32 never sees a number it cannot hold.
+- **Ground is built in workers** (`tileworker.ts`): squares on the six faces of a cube blown up to a ball, each split in four as the ship nears it, down to stones.
+- **PAFE keeps its own levels** for the drive, a launch and space.
+
+Data: planets' maps from [Solar System Scope](https://www.solarsystemscope.com/textures/) (CC BY 4.0) and NASA; stars from [HYG 4.1](https://www.astronexus.com/hyg/) (CC BY-SA 4.0); other stars' planets from the NASA Exoplanet Archive; galaxies from the 2MASS Redshift Survey; orbits from JPL. Every file's source is in [`art-src/space/README.md`](art-src/space/README.md).
+
+---
+
 ## Brands in the World
 
 | Brand | In the world |
@@ -293,6 +335,26 @@ Ground and rock are procedural; signs and roads stay procedural so they follow t
 | H, Esc | The controls card |
 
 A gamepad drives too (stick to steer, triggers for throttle and brake, A for nitro).
+
+In space:
+
+| Key | Does |
+|---|---|
+| W S | Engine, forward and back |
+| A D, ↑ ↓, ← → | Turn, nose down and up, roll |
+| R F | Rise and sink |
+| Shift | Boost, 4 g |
+| Space | Hold still |
+| Q | Autopilot: into orbit, land, dock, go home, whichever the line at the bottom offers |
+| M | Star map |
+| H | Open a wormhole to the place chosen, or to the star the nose is on |
+| N | By a star of more than eight Suns: run its clock on to its end |
+| 1 2 | On the station: which ship to fly |
+| , . | The clock slower, faster |
+| C | Camera |
+| E, V | Music, all sound |
+| Drag, wheel | Look around, nearer and farther |
+| Esc | The card of keys |
 
 | Parameter | Does |
 |---|---|
@@ -357,7 +419,7 @@ Dependencies are pinned to releases at least two weeks old. `.env` holds `HF_TOK
 
 ## Testing
 
-`npm test` runs nine `node --test` suites, with no browser and no framework:
+`npm test` runs 37 `node --test` suites, with no browser and no framework. The ones worth knowing:
 
 | Suite | Covers |
 |---|---|
@@ -370,6 +432,9 @@ Dependencies are pinned to releases at least two weeks old. `.env` holds `HF_TOK
 | `src/sudokugrid.test.ts` | Sudoku's generator and solver |
 | `src/progress.test.ts` | The play log: days, streaks and the week |
 | `pafe/core.test.ts` | PAFE's engine against a simulated device |
+| `src/space/flight.test.ts`, `chakra.test.ts` | The autopilot from the pad to the station, the Moon and home; landing on and leaving every kind of world; hand flying, being lost and put back |
+| `src/space/bodies.test.ts`, `ground.test.ts` | Where the planets are; every solid world's ground the same each time, with no steps in it |
+| `src/space/kerr.test.ts`, `plunge.test.ts`, `nova.test.ts`, `wormhole.test.ts`, `galaxies.test.ts`, `fourth.test.ts` | The black hole, the fall, a star's end, wormholes, the galaxies, the shelves |
 
 The look and the frame rate are checked in Chrome with `?debug`: comparison frames at fixed `?at=` spots and times against the concepts, and soak runs that log every frame over 25 ms with where its time went. PAFE's benchmark (knob profiles, soaks and BD-GPU scoring) is in `pafe/scripts/`.
 
@@ -380,6 +445,7 @@ The look and the frame rate are checked in Chrome with `?debug`: comparison fram
 - **Cornering.** At speed the car can't take a turn without slowing almost to a stop; better brakes and drifting (race-car and F1-like handling) are next (`PLAN.md`).
 - **Only sudoku** is playable among the calm games so far; the rest come one at a time.
 - **PAFE is proven on one device** (the M4 Air, Medium); its README lists what is not measured yet.
+- **Space** has been tried on one machine only, and nobody has listened to its sound yet.
 - **Phones** get the puzzles; no real phone has been tried yet, only Chrome's emulation.
 - **The cities are a first pass.** The buildings behind their main streets are boxes, and their stories are still to come.
 - **Generated 3D runs are rationed.** Weave's agent runs need an account with free runs or a paid plan; the free Hugging Face quota allows about two models a day. Four garage cars, three cafés, a bookstore and a lamp boat wait in the queue (see `PLAN.md`).
@@ -408,6 +474,7 @@ The look and the frame rate are checked in Chrome with `?debug`: comparison fram
 | [`CLAUDE.md`](CLAUDE.md) | Notes for coding agents: read `PLAN.md` first, keep `src/world/` pure, art through Figma (CC0 textures for ground, grass, trees and roads) |
 | `docs/superpowers/` | Design specs and implementation plans: the front page, accounts and the backend, Topic of the day |
 | `art-src/` | Masters and the scripts that turn them into what is in `public/` |
+| [`art-src/space/README.md`](art-src/space/README.md) | Where every picture and number in space comes from, and its terms |
 
 ---
 

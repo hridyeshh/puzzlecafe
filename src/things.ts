@@ -7,10 +7,11 @@ import { night } from './daylight.ts';
 import { readGround } from './groundmaps.ts';
 import { mirrorable } from './mirror.ts';
 import { noise2 } from './noise.ts';
-import { type Sent, learnPiece, pieceOf } from './pieces.ts';
-import { AFLOAT, BRICK, CLOTH, COLOURS, HIDE, PAINT, PANE, PLANK, SCREEN, SOLAR, SUNLIT, TIN, VAST, WATER, WEAVE } from './shape.ts';
+import { type Sent, isMade, learnPiece, pieceOf } from './pieces.ts';
+import { AFLOAT, BRICK, CAR, CLAD, CLOTH, COLOURS, FINS, GLASS, HIDE, JAALI, PAINT, PANE, PANELS, PLANK, RIBBON, SCREEN, SOLAR, STOREY, SUNLIT, TIN, VAST, WATER, WEAVE } from './shape.ts';
 import { THING } from './tile.ts';
 import { cover, mist, snowCover, wet, winter } from './weather.ts';
+import { LAUNCH_KINDS } from './world/launch.ts';
 import { COURSE, KINDS, type Kind } from './world/things.ts';
 
 type Float = THREE.Node<'float'>;
@@ -266,14 +267,45 @@ const material = new THREE.MeshStandardNodeMaterial();
       dull.assign(0.05);
     }).ElseIf(what.equal(SUNLIT), () => {
       light.assign(paint.mul(night.oneMinus().mul(cover.mul(-0.85).add(1)).mul(5)));
+    }).ElseIf(what.greaterThan(GLASS - 0.5), () => {
+      // A big building's wall. Every edge is as soft as a pixel is wide, and from far off the windows run together.
+      const cell = vec2(p.x.div(3.3).add(0.5), p.y.div(STOREY)).toVar();
+      const [no, at] = [floor(cell).toVar(), fract(cell).toVar()];
+      const soft = pixel.div(3.3).max(0.004).toVar();
+      const band = (x: Float, from: number, to: number) => smoothstep(soft.negate().add(from), soft.add(from), x).mul(smoothstep(soft.negate().add(to), soft.add(to), x).oneMinus());
+      const is = (k: number) => step(0.5, what.sub(k).abs()).oneMinus();
+      const near = smoothstep(0.12, 0.03, pixel).toVar();
+      const hole = p.div(0.62).fract().sub(0.5).abs();
+      const pierced = mix(float(0.42), smoothstep(0.42, 0.34, hole.x.add(hole.y)), smoothstep(0.3, 0.08, pixel)).mul(band(at.x, 0.03, 0.97)).mul(band(at.y, 0.05, 0.95));
+      const open = is(GLASS).mul(band(at.x, 0.02, 0.98)).mul(band(at.y, 0.015, 0.985))
+        .add(is(RIBBON).mul(band(at.y, 0.3, 0.8)).mul(band(cell.x.mul(2).fract(), 0.03, 0.97)))
+        .add(is(FINS).mul(band(at.x, 0.3, 0.7)).mul(band(at.y, 0.08, 0.92)))
+        .add(is(JAALI).mul(pierced))
+        .add(is(PANELS).mul(band(at.x, 0.2, 0.8)).mul(band(at.y, 0.34, 0.76)));
+      const share = is(GLASS).mul(0.94).add(is(RIBBON).mul(0.47)).add(is(FINS).mul(0.34)).add(is(JAALI).mul(0.36)).add(is(PANELS).mul(0.25));
+      const pane = mix(open, share, smoothstep(0.9, 2.4, pixel)).mul(top.oneMinus()).toVar();
+      // The wall itself: the joints between its panels, the ribs of its sheet; its roof, where it looks up.
+      const joint = max(band(at.x, 0.012, 0.988), 0).mul(band(at.y, 0.01, 0.99)).oneMinus().mul(near);
+      hue.mulAssign(joint.mul(is(PANELS).add(is(CLAD).mul(0.5))).mul(-0.4).add(1));
+      hue.mulAssign(sin(p.x.mul(Math.PI * 2 / 0.32)).mul(0.1).mul(near).mul(is(CLAD)).add(1));
+      hue.assign(mix(hue, vec3(0.3, 0.29, 0.27).mul(worn.mul(0.16).add(1)), top.mul(is(CLAD).oneMinus())));
+      // Glass: the sky in it, higher up the lighter; blinds let down in some, as far as whoever works there likes.
+      const room = hash(no.x.mul(13).add(no.y.mul(37)).add(floor(tone.mul(997))).add(east.mul(411)).add(900)).toVar();
+      const blind = step(room.mul(0.9).add(0.34), at.y).mul(is(JAALI).oneMinus()).mul(step(0.4, room.mul(7.3).fract())).toVar();
+      const sky = mix(vec3(0.03, 0.05, 0.065), vec3(0.16, 0.25, 0.33), smoothstep(0, 46, p.y).mul(0.55).add(room.mul(0.3)).add(at.y.mul(0.15)));
+      const edge = is(GLASS).mul(smoothstep(0.2, 0.22, at.y).oneMinus());
+      hue.assign(mix(hue, mix(mix(mix(sky, paint, 0.16), vec3(0.5, 0.47, 0.41), blind.mul(0.7)), paint.mul(0.3), edge.mul(0.7)), pane));
+      dull.assign(mix(mix(float(0.86), float(0.42), is(CLAD)), mix(float(0.09), float(0.5), blind), pane.mul(is(JAALI).mul(-0.8).add(1))));
+      const used = step(0.5, hash(floor(no.x.mul(0.5)).mul(11).add(no.y.mul(53)).add(floor(tone.mul(331))).add(700)));
+      light.assign(mix(color(0xffc37a), color(0xcfe4ff), step(0.62, room.mul(3.7).fract())).mul(used).mul(pane).mul(edge.oneMinus()).mul(at.y.mul(0.8).add(0.35)).mul(is(JAALI).mul(-0.55).add(1)).mul(night.mul(0.75)));
     }).ElseIf(what.greaterThan(PAINT - 0.5), () => {
       const set = what.sub(PAINT);
       hue.mulAssign(colours.element(int(set.mul(6).add(floor(tone.mul(5.99))).add(0.5))));
       // An awning has white stripes; a cow, some white of her own.
-      const [cloth, hide] = [step(CLOTH - 0.5, what).mul(step(what, CLOTH + 0.5)), step(HIDE - 0.5, what)];
+      const [cloth, hide] = [step(CLOTH - 0.5, what).mul(step(what, CLOTH + 0.5)), step(HIDE - 0.5, what).mul(step(what, HIDE + 0.5))];
       hue.assign(mix(hue, vec3(0.75, 0.72, 0.64), step(0.5, fract(p.x.div(0.62))).mul(top).mul(cloth)));
       hue.assign(mix(hue, vec3(0.62, 0.57, 0.48), smoothstep(0.1, 0.3, grain).mul(hide)));
-      dull.assign(mix(float(0.55), float(0.92), step(CLOTH - 0.5, what)));
+      dull.assign(select(what.equal(CAR), float(0.3), mix(float(0.55), float(0.92), step(CLOTH - 0.5, what))));
     });
     // Rain darkens and slicks it; snow lies on what looks up.
     hue.mulAssign(wet.mul(-0.22).add(1));
@@ -290,7 +322,8 @@ const material = new THREE.MeshStandardNodeMaterial();
 
 const SHAPE = ['position', 'normal', 'color', 'skin'];
 const MOVED = 20; // m the camera goes before the pieces near it are sorted again
-const SHADED = 78; // m from the camera within which a piece casts a shadow: the shadow map reaches 60 m from the car
+const SHADED = 78; // m from the camera within which a piece casts a shadow: the shadow map reaches 60 m from the car (a big one, from further by its size)
+const LATE = new Set<Kind>(LAUNCH_KINDS); // the launch centre's: their shapes are made only once some are in sight
 
 /** All the pieces of a kind in one draw, `room` of them at most. */
 function batch(kind: Kind, room: number) {
@@ -308,7 +341,8 @@ function batch(kind: Kind, room: number) {
   mesh.castShadow = kind !== 'wire';
   mesh.receiveShadow = true;
   mesh.name = `piece ${kind}`; // for devtools and benches
-  const made = { at, own, room, mesh, count: 0, cast: 0 };
+  pieceOf(kind).shape.computeBoundingSphere();
+  const made = { at, own, room, mesh, count: 0, cast: 0, reach: pieceOf(kind).shape.boundingSphere!.radius };
   // Only the nearest go into the shadow map: they come in order, so its first few.
   mesh.onBeforeShadow = () => void (geometry.instanceCount = made.cast);
   mesh.onAfterShadow = () => void (geometry.instanceCount = made.count);
@@ -368,15 +402,20 @@ function scatter(name: Scattered, least: number) {
 
 /** Every loaded tile's pieces, drawn about `origin` (the floating origin's world place). */
 export function createThings(scene: THREE.Scene, origin: { x: number; z: number }) {
-  if (typeof Worker !== 'undefined') {
-    // The shapes are made on a thread of their own, long before the first tiles are in.
+  const threads = typeof Worker !== 'undefined';
+  /** Have these kinds' shapes made, on a thread of their own. */
+  const make = (kinds: readonly Kind[]) => {
     const maker = new Worker(new URL('./shapeworker.ts', import.meta.url), { type: 'module' });
-    let left = KINDS.length;
+    let left = kinds.length;
     maker.onmessage = (e: MessageEvent<Sent>) => {
       learnPiece(e.data);
+      if (LATE.has(e.data.kind)) sorted.x = Infinity; // it is waited for
       if (--left === 0) maker.terminate();
     };
-  }
+    maker.postMessage(kinds);
+  };
+  if (threads) make(KINDS.filter((k) => !LATE.has(k))); // long before the first tiles are in
+  let late = false; // the others are asked for
   const tiles = new Map<string, { x: number; z: number; records: Float32Array }>();
   const batches = new Map<number, ReturnType<typeof batch>>();
   const scattered = Object.fromEntries(NAMES.map((n) => [n, scatter(n, 64)])) as Record<Scattered, ReturnType<typeof scatter>>;
@@ -391,6 +430,11 @@ export function createThings(scene: THREE.Scene, origin: { x: number; z: number 
       for (let i = 0; i < r.length; i += THING) lists[r[i + 5]].push({ d: Math.hypot(t.x + r[i] - x, t.z + r[i + 2] - z), r, i, x: t.x - origin.x, z: t.z - origin.z });
     }
     lists.forEach((list, kind) => {
+      if (threads && list.length > 0 && LATE.has(KINDS[kind]) && !isMade(KINDS[kind])) {
+        if (!late) make(LAUNCH_KINDS);
+        late = true;
+        list.length = 0; // until it has a shape
+      }
       const n = list.length;
       let b = batches.get(kind);
       if (n > (b?.room ?? 0)) {
@@ -405,7 +449,8 @@ export function createThings(scene: THREE.Scene, origin: { x: number; z: number 
         b.own.array.set([r[i + 3], r[i + 7], r[i + 8], r[i + 6]], k * 4);
       }
       b.count = n;
-      b.cast = list.findIndex((o) => o.d > SHADED);
+      const shaded = Math.max(SHADED, 70 + b.reach);
+      b.cast = list.findIndex((o) => o.d > shaded);
       if (b.cast < 0) b.cast = n;
       for (const a of [b.at, b.own]) {
         a.clearUpdateRanges();

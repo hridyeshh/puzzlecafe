@@ -1,7 +1,7 @@
 // One solid world, from orbit down to its stones: squares of ground on the six faces of a cube blown up to a ball, each
 // split in four as the ship nears it. Workers build them (tileworker.ts). Everything is lit in the world's own frame.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraNear, cubeTexture, dot, float, max, mix, normalize, positionLocal, positionView, pow, smoothstep, step, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, attribute, cameraNear, cubeTexture, dot, float, int, interleavedGradientNoise, max, mix, normalize, positionLocal, positionView, pow, screenCoordinate, smoothstep, step, texture, uniform, vec2, vec3, vec4, vogelDiskSample } from 'three/tsl';
 import { PEBBLES, ROCK, SAND, SCREE, SNOW } from '../groundlayers.ts';
 import { readGround } from '../groundmaps.ts';
 import { type AirView, NIGHT } from './air.ts';
@@ -9,7 +9,7 @@ import type { Body } from './bodies.ts';
 import { noise3 } from './noise3.ts';
 import type { Dem } from './ground.ts';
 import { starTone } from './sky.ts';
-import { type Ask, N, type Tile, triangles } from './tileworker.ts';
+import { type Ask, type Tile, deepest, triangles } from './tileworker.ts';
 
 const KEEP = 700; // tiles held at most
 
@@ -41,15 +41,40 @@ export interface HomeView {
   beyond: THREE.Texture; // ten degrees of it, on the flat
 }
 
-export function createGlobe(b: Body, dem: Dem, air: AirView | null, pictures: { map?: THREE.CubeTexture; night?: THREE.CubeTexture; home?: HomeView }, detail = 1.5, webgl = false) {
+/** The shadow of what the ship's light falls on (the ship, its car), for the ground under it and the dust round it: looked up in the light's own map (stage.ts). */
+export function createCast() {
+  const blank = new THREE.DepthTexture(1, 1); // until there is one
+  blank.compareFunction = THREE.LessEqualCompare;
+  const cast = {
+    on: uniform(0), // 1: something stands or flies low there
+    to: uniform(new THREE.Matrix4()), // from the eye's axes into the map
+    deep: uniform(new THREE.Vector4()), // of the map: how deep in it that stands, m to a depth of 1, and of its width to a metre; and how soft an edge must be to hide its squares
+    map: texture(blank),
+    /** 0–1 of the light there is at `at` (the eye's axes, m), its edge as soft as the sun is wide. */
+    lit(at: THREE.Node<'vec3'>, taps: number) {
+      const s = cast.to.mul(vec4(at, 1)).xyz.toVar();
+      const soft = max(s.z.sub(cast.deep.x).max(0).mul(cast.deep.y).mul(0.0047).mul(cast.deep.z), cast.deep.w).toVar();
+      const phi = interleavedGradientNoise(screenCoordinate.xy).mul(2 * Math.PI).toVar();
+      const lit = float(0).toVar();
+      for (let k = 0; k < taps; k++) lit.addAssign(cast.map.sample(vec2(s.x, s.y.oneMinus()).add(vogelDiskSample(int(k), int(taps), phi).mul(soft))).compare(s.z.sub(0.0006).min(0.9999)));
+      const off = max(s.x.sub(0.5).abs(), s.y.sub(0.5).abs());
+      return mix(float(1), lit.div(taps), step(off, 0.495).mul(step(0, s.z)));
+    },
+  };
+  return cast;
+}
+export type Cast = ReturnType<typeof createCast>;
+
+export function createGlobe(b: Body, dem: Dem, air: AirView | null, pictures: { map?: THREE.CubeTexture; night?: THREE.CubeTexture; home?: HomeView }, cast: Cast, detail = 1.5, webgl = false) {
   const group = new THREE.Group();
   const U = {
     sun: uniform(new THREE.Vector3(1, 0, 0)), // the way to it, in the world's frame
     light: uniform(new THREE.Vector3(1, 1, 1)),
     toOwn: uniform(new THREE.Matrix3()), // from the eye's axes to the world's
-    ship: uniform(new THREE.Vector3(0, 0, 1e9)), // the ship from the eye, in the world's frame: its shadow
-    wide: uniform(0), // m: how wide the ship is; 0 for no shadow
-    glow: uniform(new THREE.Vector3()), // light from the ship's engine on the ground
+    fire: uniform(new THREE.Vector3(0, 0, 1e9)), // an engine that blows down on the ground, from the eye in the world's frame, and its light
+    glow: uniform(new THREE.Vector3()),
+    lamp: uniform(new THREE.Vector3(0, 0, 1e9)), // the car's headlights, and the way they shine, as long as they are strong
+    beam: uniform(new THREE.Vector3()),
   };
   const material = new THREE.NodeMaterial();
   reversed(material, webgl);
@@ -101,11 +126,9 @@ export function createGlobe(b: Body, dem: Dem, air: AirView | null, pictures: { 
 
     const mu = dot(up, U.sun).toVar();
     const facing = dot(n, U.sun).max(0).toVar();
-    // The ship's shadow: a soft round one, where the line to the sun passes it.
-    const gap = U.ship.sub(U.toOwn.mul(positionView)).toVar();
-    const past = dot(gap, U.sun).toVar();
-    const miss = gap.sub(U.sun.mul(past)).length().div(U.wide.add(past.max(0).mul(0.0093)).add(0.01));
-    const shadow = smoothstep(1.05, 0.55, miss).mul(step(0, past)).mul(step(0.01, U.wide)).mul(0.92).oneMinus();
+    const here = U.toOwn.mul(positionView).toVar();
+    const shadow = float(1).toVar(); // of the ship and its car
+    If(cast.on.greaterThan(0), () => void shadow.assign(cast.lit(positionView, 12)));
     const light = vec3(0).toVar();
     const sky = vec3(0).toVar();
     if (air) {
@@ -132,7 +155,11 @@ export function createGlobe(b: Body, dem: Dem, air: AirView | null, pictures: { 
       lit.assign(mix(lit, water, sea));
     }
     lit.mulAssign(U.light);
-    lit.addAssign(albedo.mul(U.glow).mul(float(1).div(gap.length().mul(gap.length()).add(30))));
+    lit.addAssign(albedo.mul(U.glow).div(dot(U.fire.sub(here), U.fire.sub(here)).add(12)));
+    const from = U.lamp.sub(here).toVar();
+    const reach = from.length().max(0.1).toVar();
+    const power = U.beam.length().toVar();
+    lit.addAssign(albedo.mul(vec3(1, 0.95, 0.86)).mul(power.mul(smoothstep(0.84, 0.985, dot(from, U.beam).negate().div(reach.mul(power).add(1e-6)))).mul(dot(n, from).max(0)).div(reach.pow(3).add(1))));
     if (b.skin.lava) {
       // Seas of rock: a dark crust, broken, and what is under it.
       const hot = starTone(b.skin.lava);
@@ -157,8 +184,7 @@ export function createGlobe(b: Body, dem: Dem, air: AirView | null, pictures: { 
   function square(face: number, level: number, i: number, j: number): Square {
     return { id: 0, face, level, i, j, mesh: null, tile: null, asked: false, seen: 0, four: null };
   }
-  const max0 = (b.radius * Math.PI) / 2 / N; // m between the points of the coarsest
-  const deepest = Math.max(1, Math.ceil(Math.log2(max0 / Math.min(1.6, b.radius / 300))));
+  const most = deepest(b);
 
   const workers = Array.from({ length: Math.min(3, Math.max(1, (navigator.hardwareConcurrency ?? 4) - 3)) }, () => new Worker(new URL('./tileworker.ts', import.meta.url), { type: 'module' }));
   const busy = workers.map(() => 0);
@@ -207,7 +233,7 @@ export function createGlobe(b: Body, dem: Dem, air: AirView | null, pictures: { 
     const away = Math.max(0, Math.hypot(eye.x - cx, eye.y - cy, eye.z - cz) - tile.round);
     if (away > hidden + tile.round) return true; // beyond the horizon: nothing of it shows
     const size = (b.radius * Math.PI) / 2 / 2 ** s.level;
-    if (s.level < deepest && away < size * detail) {
+    if (s.level < most && away < size * detail) {
       s.four ??= [0, 1, 2, 3].map((k) => square(s.face, s.level + 1, s.i * 2 + (k & 1), s.j * 2 + (k >> 1)));
       let ready = true;
       for (const f of s.four) {

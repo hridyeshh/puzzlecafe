@@ -64,6 +64,8 @@ interface Heard {
   mood: Feel;
   engine: number; // 0–1: how hard it pushes
   jets: boolean; // the small ones, that turn it
+  wheels: number; // m/s that the car's go round at
+  bears: number; // 0–1: how hard they are pressed to the ground
   rocket: number; // 0–1: a launch, seen from outside
   air: number; // Pa: how hard the air presses on it
   burn: number; // 0–1: how much of that glows
@@ -74,7 +76,7 @@ interface Heard {
   beam: { every: number; phase: number } | null; // a pulsar: s to a turn, and how much of one since its beam went over
   shelf: { place: number; hour: number } | null; // which, and where along it
 }
-const QUIET: Heard = { mood: 'still', engine: 0, jets: false, rocket: 0, air: 0, burn: 0, inside: false, mouth: 0, tide: 0, days: NaN, beam: null, shelf: null };
+const QUIET: Heard = { mood: 'still', engine: 0, jets: false, wheels: 0, bears: 0, rocket: 0, air: 0, burn: 0, inside: false, mouth: 0, tide: 0, days: NaN, beam: null, shelf: null };
 
 const hertz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
@@ -117,6 +119,12 @@ export function createSound(ctx: BaseAudioContext, to: AudioNode) {
   for (const hz of [43.6, 65.6]) tone('sawtooth', hz, hum);
   const jets = gain(0, bus);
   white.connect(filter('bandpass', 1900, 0.8, jets));
+  // The car: a motor in each wheel, that sings higher the faster it goes, and the ground under them. Both come up through its frame.
+  const motors = gain(0, bus);
+  const sings = [1, 2.98].map((k) => ({ k, o: tone('triangle', 60, gain(k > 1 ? 0.3 : 1, motors)) }));
+  const roll = gain(0, bus);
+  const ground = filter('lowpass', 120, 0.6, roll);
+  brown.connect(ground);
   // The air: a rush that rises with speed, and a roar when it burns.
   const rush = gain(0, bus);
   const wind = filter('bandpass', 400, 0.5, rush);
@@ -263,6 +271,11 @@ export function createSound(ctx: BaseAudioContext, to: AudioNode) {
       go(engine.gain, loud * 1.5, 0.18);
       go(hum.gain, loud * 0.05, 0.18);
       go(jets.gain, s.jets ? 0.022 * near : 0, 0.04);
+      const pace = Math.abs(s.wheels);
+      go(motors.gain, 0.016 * Math.min(1, pace / 2) * near, 0.1);
+      for (const { k, o } of sings) go(o.frequency, (52 + 9 * Math.min(pace, 90)) * k, 0.06);
+      go(roll.gain, Math.min(1, pace / 14) * s.bears * 0.42 * near, 0.06);
+      go(ground.frequency, 90 + 9 * Math.min(pace, 60), 0.1);
       const press = Math.min(1, Math.max(0, Math.log10(Math.max(1, s.air)) / 4.4)); // 25,000 Pa is as hard as it gets
       go(rush.gain, press ** 1.6 * 0.24, 0.2);
       go(wind.frequency, 240 + 900 * press ** 2, 0.2);

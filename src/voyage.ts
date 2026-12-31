@@ -35,7 +35,7 @@ export function createVoyage(o: {
   shelves: () => Shelf[];
   land: (s: Shelf, hours: number, season: string) => void;
 }) {
-  const { site } = o;
+  const { pad: site } = o.site;
   let phase: Phase = 'off';
   let t = 0; // s of the count (up to 0) or since it lifted
   let [h, v] = [0, 0];

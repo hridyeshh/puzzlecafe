@@ -410,7 +410,7 @@ export function makeRoads(f: Fields) {
     for (const c of f.cities) take(c, streets, (c) => cityStreets(f, c, ringTees(c)));
     for (const t of f.tracks) take(t, circuits, (t) => trackRoads(f, t, ringTees(t)));
     if (f.airport) take(f.airport, runways, (a) => straightRoads(f, a, airportRoads(), 79, ringTees(a)));
-    if (f.launch) take(f.launch, runways, (l) => straightRoads(f, l, launchRoads(), 81, ringTees(l)));
+    if (f.launch) take(f.launch, runways, (l) => straightRoads(f, l, launchRoads(), 81, ringTees(l), l.pad));
     for (const i of f.isles.list) take({ x: i.x, z: i.z, ring: i.r + LINKS, isle: i }, crossings, ({ isle }) => linkRoads(f, isle), i);
     return { roads, junctions };
   }
@@ -495,27 +495,27 @@ const trackRoads = (f: Fields, t: Track, tees: Junction[]) =>
     const [ring, [px, pz]] = accessLane(t);
     piece(straight(ring, [px, pz]), LOCAL_HALF, 1);
     junctions.push({ x: px, z: pz, h: t.level, half: TRACK_HALF });
-    return Math.atan2(pz - t.z, px - t.x);
+    return [Math.atan2(pz - t.z, px - t.x)];
   });
 
-/** The airport's (its runway, taxiways and apron) or the launch site's: straight pieces, the first of them the lane in from the ring. */
-const straightRoads = (f: Fields, a: Airport, all: ReturnType<typeof airportRoads>, salt: number, tees: Junction[]) =>
-  siteRoads(f, a, tees, salt, (piece, junctions) => {
-    all.forEach((r, k) => {
-      const [from, to] = [airportAt(a, ...r.from), airportAt(a, ...r.to)];
+/** The airport's (its runway, taxiways and apron) or the launch centre's: straight pieces in the frame `o`; those with an end on the ring lead in from it. */
+const straightRoads = (f: Fields, a: Airport, all: ReturnType<typeof airportRoads>, salt: number, tees: Junction[], o = a) =>
+  siteRoads(f, a, tees, salt, (piece, junctions) =>
+    all.flatMap((r, k) => {
+      const [from, to] = [airportAt(o, ...r.from), airportAt(o, ...r.to)];
       piece(straight(from, to), r.half, 1000 + k);
-      for (const [x, z] of k ? [from, to] : [to]) junctions.push({ x, z, h: a.level, half: r.half }); // its end on the ring is the ring's
-    });
-    const [x, z] = airportAt(a, ...all[0].from);
-    return Math.atan2(z - a.z, x - a.x);
-  });
+      const onIt = ([x, z]: [number, number]) => Math.abs(Math.hypot(x - a.x, z - a.z) - a.ring) < 1;
+      for (const p of [from, to]) if (!onIt(p)) junctions.push({ x: p[0], z: p[1], h: a.level, half: r.half }); // an end on the ring is the ring's
+      return [from, to].filter(onIt).map(([x, z]) => Math.atan2(z - a.z, x - a.x));
+    }),
+  );
 
 /**
- * The roads of a site (a track, the airport), flat at its level: those `within`, which says at what angle its lane leaves
- * the ring, and the perimeter road on the ring, in arcs between everything that meets it (that lane and the inland
+ * The roads of a site (a track, the airport), flat at its level: those `within`, which says at what angles its lanes leave
+ * the ring, and the perimeter road on the ring, in arcs between everything that meets it (those lanes and the inland
  * roads' T-junctions, `tees`).
  */
-function siteRoads(f: Fields, t: Site, tees: Junction[], salt: number, within: (piece: Piece, junctions: Junction[]) => number): Made {
+function siteRoads(f: Fields, t: Site, tees: Junction[], salt: number, within: (piece: Piece, junctions: Junction[]) => number[]): Made {
   const roads: Road[] = [];
   const boxes: number[][] = [];
   const junctions: Junction[] = [];
@@ -536,9 +536,9 @@ function siteRoads(f: Fields, t: Site, tees: Junction[], salt: number, within: (
     roads.push(r);
     boxes.push([Math.min(...r.x), Math.min(...r.z), Math.max(...r.x), Math.max(...r.z)]);
   };
-  const a = within(piece, junctions);
-  // The perimeter, in arcs between the lane and the tees.
-  const meets = [a, ...tees.map((j) => Math.atan2(j.z - t.z, j.x - t.x))].sort((p, q) => p - q);
+  const lanes = within(piece, junctions);
+  // The perimeter, in arcs between the lanes and the tees.
+  const meets = [...lanes, ...tees.map((j) => Math.atan2(j.z - t.z, j.x - t.x))].sort((p, q) => p - q);
   const around = (u: number): [number, number] => [t.x + Math.cos(u) * t.ring, t.z + Math.sin(u) * t.ring];
   meets.forEach((u, k) => {
     const next = k + 1 < meets.length ? meets[k + 1] : meets[0] + Math.PI * 2;

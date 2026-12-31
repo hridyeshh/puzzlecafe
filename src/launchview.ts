@@ -2,7 +2,7 @@
 // stand with the ship on top, its tower, lightning masts, the assembly hall, tanks, the countdown board, and the pad the
 // ship comes back to. In the site's own frame: x to the left of the way out to sea, z along it, the rocket at (0, 0).
 import * as THREE from 'three/webgpu';
-import { attribute, cameraWorldMatrix, color, exp, fract, mix, mx_fractal_noise_float, positionLocal, smoothstep, step, texture, time, uniform, uv, varying, vec3, vec4 } from 'three/tsl';
+import { attribute, cameraWorldMatrix, color, exp, fract, mix, mx_fractal_noise_float, positionLocal, smoothstep, step, texture, time, uniform, varying, vec3, vec4 } from 'three/tsl';
 import { lamp, std } from './airportview.ts';
 import { night } from './daylight.ts';
 import { RAPIER, addFixed } from './physics.ts';
@@ -16,7 +16,7 @@ const STAND = 8.4; // m up: where the booster's engines hang
 export const SEAT = STAND + 1.8 + BOOSTER.long + 9.2; // m up the ship's middle is, on top of it all
 const PUFFS = 56;
 
-export function createLaunchView(physics: RAPIER.World, l: Launch, origin: { x: number; z: number }) {
+export function createLaunchView(physics: RAPIER.World, { pad: l }: Launch, origin: { x: number; z: number }) {
   const group = new THREE.Group();
   const body = physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(l.x - origin.x, 0, l.z - origin.z).setRotation({ x: 0, y: Math.sin(l.yaw / 2), z: 0, w: Math.cos(l.yaw / 2) }));
   const placed = { x: origin.x, z: origin.z };
@@ -190,7 +190,7 @@ export function createLaunchView(physics: RAPIER.World, l: Launch, origin: { x: 
   k.add(beacon, new THREE.SphereGeometry(0.6, 10, 8), hx, y0 + hh + 0.8, hz);
   block(plaster, 26, 14, 40, hx + hw / 2 + 13, 0, hz);
 
-  // ---------- tanks, the water tower, the control building, floodlights
+  // ---------- tanks, the water tower, floodlights
 
   for (const i of [0, 1, 2]) {
     const [x, z] = [190 + i * 20, 150];
@@ -203,13 +203,6 @@ export function createLaunchView(physics: RAPIER.World, l: Launch, origin: { x: 
   k.add(plaster, new THREE.CylinderGeometry(9, 9, 6, 28), -120, y0 + 51, 150);
   k.add(plaster, new THREE.CylinderGeometry(2.4, 3, 40, 18), -120, y0 + 20, 150);
   solid(6, 40, 6, -120, 20, 150);
-  const glass = std(0x24323d, 0.12, 0.4);
-  glass.emissiveNode = color(0xffdca8).mul(night.mul(step(0.12, fract(uv().x.mul(12))).mul(0.6).add(0.1)));
-  block(plaster, 44, 9, 18, -90, 0, -336);
-  k.add(glass, new THREE.PlaneGeometry(40, 4), -90, y0 + 5.4, -336 + 9.08);
-  block(grey, 46, 0.5, 21, -90, 9, -335, false);
-  const name = words(l.name.toUpperCase(), 1024, 96, 60);
-  k.add(written(name, 0x2a2e34, 3), new THREE.PlaneGeometry(38, 3.6), -90, y0 + 11.6, -336 + 8);
   for (const [x, z] of [[-26, -52], [26, -52], [-44, 20]]) {
     k.add(grey, new THREE.CylinderGeometry(0.22, 0.38, 24, 8), x, y0 + 12, z);
     k.add(flood, new THREE.BoxGeometry(2.6, 1.8, 0.5), x, y0 + 24.4, z, Math.atan2(-x, -z));

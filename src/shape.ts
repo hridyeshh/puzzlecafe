@@ -14,10 +14,20 @@ export const SCREEN = 25; // a cinema screen, a film on it at night
 export const SOLAR = 26; // a solar panel's cells
 export const WATER = 27; // still water
 export const SUNLIT = 28; // shining by day, with sunlight sent to it
+/** The walls of a big building, storeys of 3.9 m from the piece's foot and bays of 3.3 m from its middle: windows, their
+ * blinds and the rooms lit at night, and a flat roof on top. */
+export const GLASS = 40; // glass from floor to ceiling, a panel at each floor's edge
+export const RIBBON = 41; // a strip of windows along each floor
+export const FINS = 42; // tall narrow ones between fins
+export const JAALI = 43; // a pierced screen
+export const CLAD = 44; // ribbed metal sheet, no windows
+export const PANELS = 45; // panels, a window in each
+export const STOREY = 3.9;
 /** Colours picked by the piece's own number from a set of six (COLOURS). */
 export const PAINT = 30; // a lorry's, a shutter's
 export const CLOTH = 31; // awnings, washing
 export const HIDE = 32; // cattle
+export const CAR = 33; // a parked car's
 /** Added to a skin: how the vertex moves. */
 export const FLUTTER = 100; // blown about, by its `glow`
 export const SPIN = 200; // turning about the piece's own z
@@ -33,6 +43,7 @@ export const COLOURS: number[][] = [
   [0xc8662b, 0x2f5f8c, 0x3c6f4a, 0x9c3128, 0xd0a03a, 0x3a7f86],
   [0xb8483a, 0x2f6f9c, 0xd9a83e, 0xe6e0d2, 0x4d8a63, 0xa84f7c],
   [0xddd5c6, 0xa9825c, 0x5a4433, 0xc6b8a2, 0x3b332d, 0xb9977a],
+  [0xe8e6e0, 0xb4b8ba, 0x5b6066, 0x8c2f2a, 0x2b4a73, 0x2a2c2f],
 ];
 
 export interface Look {
@@ -59,7 +70,7 @@ export class Shape {
   lamps: Lamp[] = [];
   beacons: Beacon[] = [];
   vents: Vent[] = [];
-  fine = 1.3; // m: the longest edge of a face near a lamp, so the light can fall off across it
+  fine = 1.3; // m: the longest edge of a face near a lamp, so the light can fall off across it; further than 5 m off, longer in proportion
   /** Light falls from here on the rest of the shape after dark, and in a pool on the ground (things.ts). */
   lamp(...l: Lamp): this {
     this.lamps.push(l);
@@ -172,7 +183,7 @@ export class Shape {
   }
 }
 
-/** What `lamps` throw on each vertex that has no light of its own, as a glow below 0; faces near them are cut to `fine` m. */
+/** What `lamps` throw on each vertex that has no light of its own, as a glow below 0; faces near them are cut to `fine` m, those further off less. */
 function lamplit(g: THREE.BufferGeometry, lamps: Lamp[], fine: number): THREE.BufferGeometry {
   const names = ['position', 'normal', 'color', 'skin'];
   const from = names.map((n) => g.getAttribute(n) as THREE.BufferAttribute);
@@ -180,12 +191,13 @@ function lamplit(g: THREE.BufferGeometry, lamps: Lamp[], fine: number): THREE.Bu
   const out: number[][] = names.map(() => []);
   type Vertex = number[][]; // per attribute
   const reach = (v: Vertex) => Math.min(...lamps.map(([x, y, z, p]) => Math.hypot(v[0][0] - x, v[0][1] - y, v[0][2] - z) / Math.sqrt(p)));
+  const off = (v: Vertex) => Math.min(...lamps.map(([x, y, z]) => Math.hypot(v[0][0] - x, v[0][1] - y, v[0][2] - z)));
   const cut = (t: Vertex[]) => {
     const long = (i: number) => Math.hypot(...[0, 1, 2].map((k) => t[i][0][k] - t[(i + 1) % 3][0][k]));
     const [a, b, c] = [long(0), long(1), long(2)];
     const i = a >= b && a >= c ? 0 : b >= c ? 1 : 2;
     const plain = t.every((v) => v[3][0] === 0 && v[3][1] < 100);
-    if (plain && Math.max(a, b, c) > fine && Math.min(...t.map(reach)) < 6 + Math.max(a, b, c) / 2) {
+    if (plain && Math.max(a, b, c) > fine * Math.max(1, Math.min(...t.map(off)) / 5) && Math.min(...t.map(reach)) < 6 + Math.max(a, b, c) / 2) {
       const [p, q, r] = [t[i], t[(i + 1) % 3], t[(i + 2) % 3]];
       const m = p.map((v, n) => v.map((x, k) => (x + q[n][k]) / 2));
       cut([p, m, r]);

@@ -7,7 +7,8 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { Fn, dot, float, floor, fract, mix, normalize, outputStruct, positionWorld, property, renderOutput, screenUV, select, smoothstep, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { type AirView, createAir } from './air.ts';
 import { BODIES, type Body, body, place, turned, upAt } from './bodies.ts';
-import { type Globe, type HomeView, createGlobe } from './globe.ts';
+import { makeFloor } from './floor.ts';
+import { type Globe, type HomeView, createCast, createGlobe } from './globe.ts';
 import { type Dem, type Spot, makeGround } from './ground.ts';
 import { bake, bandsOf, cubeOf, forget, loadFlat, loadHeights } from './pictures.ts';
 import { type Galaxies, OURS, crowd, readGalaxies, shapeOf, whereIs } from './galaxies.ts';
@@ -40,6 +41,9 @@ interface Shot {
   /** By a black hole: how fast the eye goes there (of light, along the hole's axes), and the time of its disc. */
   fall?: { v: [number, number, number]; time: number };
   bare?: boolean; // without the hole: what it bends
+  /** The car's headlights (m from the sun, and the way they shine, as long as they are strong), and an engine that blows down on the ground, 0–1. */
+  lamps?: { at: THREE.Vector3; way: THREE.Vector3 };
+  fire?: { at: THREE.Vector3; hard: number };
   pace?: number; // s of the ship's clock to one of ours
   /** Its star as it blows up (nova.ts): how wide its face and how warm (K), how bright here (Suns from the Earth), and how wide its wreck. */
   nova?: { face: number; warm: number; here: number; wide: number; t: number; seed: number };
@@ -54,6 +58,8 @@ interface Near {
   haze: THREE.QuadMesh | null; // the pass that works out its air, at half size
   /** m the ground stands at along `up` (its own frame), over its mean radius. */
   ground: (up: THREE.Vector3) => number;
+  /** The same as it is drawn close to, under a point of that frame: what the ship stands on and the car drives on. */
+  floor: ReturnType<typeof makeFloor> | null;
   /** Whether that is water. */
   wet: (up: THREE.Vector3) => boolean;
 }
@@ -94,12 +100,12 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 1e13);
   (camera as unknown as { _reversedDepth: boolean })._reversedDepth = true;
   const close = new THREE.PerspectiveCamera(60, 1, 0.4, 80_000); // for the ship, and the station
-  const layer = (depth: boolean) => {
+  const layer = () => {
     const t = new THREE.RenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true });
-    if (depth) t.depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
+    t.depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
     return t;
   };
-  const [first, second] = [layer(true), layer(false)];
+  const [first, second] = [layer(), layer()]; // (both alike, so that a shader for one does for the other)
   // The air, at half size: the light it adds and how far off its pixel's ray ends (km), and what it lets through.
   const thin = new THREE.RenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, count: 2 });
   for (const t of thin.textures) t.minFilter = t.magFilter = THREE.NearestFilter;
@@ -114,13 +120,14 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
   key.shadow.normalBias = 0.05;
   const fill = new THREE.HemisphereLight(0x000000, 0x000000, 1);
   hangar.add(key, key.target, fill);
+  const cast = createCast(); // the shadow it throws on the ground
   /** How far round the light's target there are shadows, m. */
   function shade(half: number) {
     const { camera: c, mapSize } = key.shadow;
     if (c.right === half) return;
     Object.assign(c, { left: -half, right: half, top: half, bottom: -half, far: 60 + half * 3 });
     c.updateProjectionMatrix();
-    mapSize.setScalar(half > 20 ? 2048 : 1024);
+    mapSize.setScalar(half > 14 ? 2048 : 1024);
     key.shadow.normalBias = half > 20 ? half / 700 : 0.05;
   }
 
@@ -136,6 +143,9 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
   // Laid over the picture from the four half-size pixels about each pixel, those as far off as it is counting most: so
   // a ridge keeps its edge against the sky.
   const over = new THREE.QuadMesh(new THREE.NodeMaterial());
+  // How deep the ground is, as the ship's own camera reckons it: so that hills hide what is behind them.
+  const sunk = depth.mul(-close.near / camera.near).add(1).mul(close.far / (close.far - close.near)).clamp(0, 1);
+  (over.material as THREE.NodeMaterial).depthNode = sunk;
   (over.material as THREE.NodeMaterial).fragmentNode = Fn(() => {
     const grid = thinSize;
     const p = screenUV.mul(grid).sub(0.5).toVar();
@@ -151,6 +161,10 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
     }
     return vec4(texture(first.texture, screenUV).rgb.mul(through.div(sum)).add(light.div(sum)), 1);
   })();
+
+  // The same where there is no air to lay over it.
+  const bare = new THREE.QuadMesh(new THREE.NodeMaterial());
+  Object.assign(bare.material, { fragmentNode: texture(first.texture, screenUV), depthNode: sunk });
 
   // Light bent on its way here: drawn from one target into the other.
   const mouth = createMouth();
@@ -256,7 +270,7 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
       const dem = { all, home: own?.dem };
       const land = skin.gas ? null : makeGround(b, dem);
       const spot = {} as Spot;
-      const globe = skin.gas ? null : createGlobe(b, dem, air, { map, night, home: own?.view }, detail, webgl);
+      const globe = skin.gas ? null : createGlobe(b, dem, air, { map, night, home: own?.view }, cast, detail, webgl);
       let haze: THREE.QuadMesh | null = null;
       if (air) {
         const m = new THREE.NodeMaterial();
@@ -269,7 +283,7 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
         m.fragmentNode = outputStruct(added, vec4(kept, 1)) as never;
         haze = new THREE.QuadMesh(m);
       }
-      return { body: b, air, globe, haze, ground: (up) => (land ? land.at(up.x, up.y, up.z, 2, spot).h : 0), wet: (up) => !!land && land.at(up.x, up.y, up.z, 60, spot).sea > 0.4 };
+      return { body: b, air, globe, haze, ground: (up) => (land ? land.at(up.x, up.y, up.z, 2, spot).h : 0), floor: land && makeFloor(b, land), wet: (up) => !!land && land.at(up.x, up.y, up.z, 60, spot).sea > 0.4 };
     })()));
     return p;
   }
@@ -294,11 +308,14 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
 
   const [rel, way, tmp, fromShip] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const [q, qi] = [new THREE.Quaternion(), new THREE.Quaternion()];
-  const m4 = new THREE.Matrix4();
+  const [m4, shift] = [new THREE.Matrix4(), new THREE.Matrix4()];
   const size = new THREE.Vector2();
   const eyeOwn = new THREE.Vector3();
   const light = new THREE.Vector3(SUNLIGHT, SUNLIGHT * 0.97, SUNLIGHT * 0.93);
   let exposure = 0.5;
+  // The light that fell on the ship in the last picture: where its box stood, and the way from there into its map.
+  const shone = { on: false, target: new THREE.Vector3(), matrix: new THREE.Matrix4() };
+  let laid = false; // the picture's depth is as the ship's camera has it
 
   /** Everything but the ship, as bright as it is, `w` by `h`: the target it ended up in. */
   function paint(shot: Shot, w: number, h: number): THREE.RenderTarget {
@@ -460,8 +477,21 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
         U.sun.value.copy(way).applyQuaternion(qi);
         U.light.value.copy(light);
         U.toOwn.value.setFromMatrix4(m4.makeRotationFromQuaternion(qi.multiply(shot.turn)));
-        if (shot.ship) U.ship.value.copy(shot.ship.at).sub(shot.eye).applyQuaternion(qi.copy(q).invert());
-        U.wide.value = shot.ship && h < 3000 ? 6 : 0;
+        qi.copy(q).invert();
+        const { camera: c, map, mapSize } = key.shadow;
+        cast.on.value = shone.on && map?.depthTexture && h < 4000 ? 1 : 0;
+        if (cast.on.value) {
+          cast.map.value = map!.depthTexture!;
+          // Things move with the light's box, near enough, from one picture to the next.
+          cast.to.value.copy(shone.matrix).multiply(shift.makeTranslation(tmp.copy(shone.target).sub(key.target.position))).multiply(camera.matrixWorld);
+          cast.deep.value.set((key.position.distanceTo(key.target.position) - c.near) / (c.far - c.near), c.far - c.near, 1 / (c.right - c.left), 1.6 / mapSize.x);
+        }
+        U.glow.value.set(0.5, 0.72, 1).multiplyScalar((shot.fire?.hard ?? 0) * 160);
+        if (shot.fire) U.fire.value.copy(shot.fire.at).sub(shot.eye).applyQuaternion(qi);
+        if (shot.lamps) {
+          U.lamp.value.copy(shot.lamps.at).sub(shot.eye).applyQuaternion(qi);
+          U.beam.value.copy(shot.lamps.way).applyQuaternion(qi);
+        } else U.beam.value.set(0, 0, 0);
         near.globe.update(eyeOwn);
       }
     }
@@ -484,13 +514,16 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
     renderer.autoClear = false;
     if ((near && !hole) || shot.ice) renderer.render(ground, camera);
     renderer.setClearDepth(1);
-    let top = near?.haze ? second : first;
     if (near?.haze) {
       renderer.setRenderTarget(thin);
       near.haze.render(renderer);
+    }
+    laid = !!near?.haze || (!!near?.globe && !!shot.ship && eyeOwn.length() < near.body.radius + 40_000);
+    let top = laid ? second : first;
+    if (laid) {
       renderer.setRenderTarget(second);
       renderer.autoClear = true;
-      over.render(renderer);
+      (near!.haze ? over : bare).render(renderer);
       renderer.autoClear = false;
     }
     if (front.children.length) {
@@ -511,6 +544,7 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
       pass.render(renderer);
       renderer.autoClear = false;
       top = next;
+      laid = false;
     }
     renderer.autoClear = clear;
     renderer.toneMapping = tone;
@@ -534,9 +568,12 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
       renderer.setRenderTarget(top);
       renderer.autoClear = false;
       renderer.setClearDepth(1);
-      renderer.clearDepth();
+      if (!laid) renderer.clearDepth();
       renderer.render(hangar, close);
+      shone.target.copy(key.target.position);
+      shone.matrix.copy(key.shadow.matrix);
     }
+    shone.on = !!shot.ship;
     last.value = top.texture;
     if (!shot.exposure) measure(!dt); // (a picture that only makes things ready has no time to it)
     renderer.setRenderTarget(null);
@@ -699,7 +736,17 @@ export async function createStage(renderer: THREE.WebGPURenderer, detail = 1.5) 
     get exposure() {
       return exposure;
     },
-    stars, galaxies: others, draw, other, around, mouth, approach, prepare, hangar, key, fill, shade, sky, camera, veil, cloud, glow,
+    stars, galaxies: others, draw, other, around, mouth, approach, prepare, hangar, key, fill, shade, cast, sky, camera, veil, cloud, glow, webgl,
+    /** m to the ground at a pixel, along the way the eye looks. */
+    behind: float(camera.near).div(depth.max(1e-12)),
+    /** Make the shaders for something that is to join the ship's scene, without holding a frame up. */
+    warm(o: THREE.Object3D) {
+      const was = renderer.getRenderTarget();
+      renderer.setRenderTarget(second);
+      const made = renderer.compileAsync(o, close, hangar);
+      renderer.setRenderTarget(was);
+      return made;
+    },
     scenes: [sky.scene, ground, front, hangar],
     /** How much of what the last picture wanted is still on its way: squares of ground, other worlds' pictures. */
     get coming() {

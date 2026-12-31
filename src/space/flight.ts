@@ -7,6 +7,8 @@ import { type Body, G0, airTop, around, body, density, iceAt, kelvin, meet, plac
 import { DECK, PADS, clearance } from './chakra.ts';
 
 export const FOOT = 2.3; // m from the ship's middle to its skids
+export const SKIDS = [[0, 5.3], [4.3, -3.4], [-4.3, -3.4]]; // about where those are: m to its left and forward
+const LEAN = 0.42; // rad: no steeper than this does it stand
 const MASS = 45_000;
 const [FLOOR, SIDE, FRONT] = [150, 45, 9]; // m² it shows the air from below and beside, and what its nose drags
 const CRUISE = G0;
@@ -86,6 +88,7 @@ export function createFlight(bodies: () => Iterable<Body>, ground: (b: Body, up:
     heading: null as Vector3 | null,
     warp: 1,
     bias: 1, // the clock, as the player has set it: times what it would be
+    wait: 1, // how fast it may go while the ship stands: the car has the say, if that is out
     safe: null as Safe | null,
     /** The station's pad with another ship on it; -1: none. */
     parked: -1,
@@ -584,8 +587,10 @@ export function createFlight(bodies: () => Iterable<Body>, ground: (b: Body, up:
     if (f.down) {
       f.t += span;
       turned(b, f.t, Q);
-      f.at.copy(f.down.at).applyQuaternion(Q);
-      f.turn.copy(Q).multiply(f.down.turn);
+      settled = Math.min(1, settled + dt / 1.2);
+      const k = smooth(0, 1, settled);
+      f.at.lerpVectors(came.at, f.down.at, k).applyQuaternion(Q);
+      f.turn.slerpQuaternions(came.turn, f.down.turn, k).premultiply(Q);
       hold(b);
       f.vel.copy(spin).cross(f.at);
       read();
@@ -680,17 +685,36 @@ export function createFlight(bodies: () => Iterable<Body>, ground: (b: Body, up:
       f.vel.addScaledVector(U, Math.max(0, sink)); // it is leaving
       return false;
     }
-    // Down: level with the ground, facing the way it did.
-    fwd.set(0, 0, 1).applyQuaternion(f.turn);
-    fwd.addScaledVector(U, -fwd.dot(U)).normalize();
-    f.turn.setFromRotationMatrix(M.makeBasis(A.copy(U).cross(fwd), U, fwd));
-    f.down = { at: f.at.clone().applyQuaternion(q1), turn: q1.clone().multiply(f.turn) };
+    // Down, facing the way it did; from as it came it settles on its legs.
+    came.at.copy(f.at).applyQuaternion(q1);
+    came.turn.copy(q1).multiply(f.turn);
+    settled = 0;
+    f.down = footing(b, U.applyQuaternion(q1), fwd.set(0, 0, 1).applyQuaternion(came.turn));
     f.vel.copy(spin).cross(f.at);
     if (f.goal?.land) f.goal = null;
     f.phase = '';
     return true;
   }
   const M = new Matrix4();
+  const came = { at: new Vector3(), turn: new Quaternion() }; // how it was as it touched the ground
+  let settled = 1; // 0–1: how far it has come from that to how it stands
+  /** How the ship stands with its middle over `up` (the world's own frame) and its nose about `nose`: on its skids, as the ground lies under them. */
+  function footing(b: Body, up: Vector3, nose: Vector3) {
+    const z = nose.clone().addScaledVector(up, -nose.dot(up)).normalize();
+    const x = up.clone().cross(z);
+    const spot = (i: number, j: number) => {
+      const p = up.clone().multiplyScalar(b.radius).addScaledVector(x, i).addScaledVector(z, j).normalize();
+      return p.multiplyScalar(b.radius + ground(b, p));
+    };
+    const [front, left, right] = SKIDS.map(([i, j]) => spot(i, j));
+    const top = left.clone().sub(front).cross(right.clone().sub(front)).normalize();
+    const lean = top.angleTo(up);
+    if (lean > LEAN) top.lerp(up, 1 - LEAN / lean).normalize();
+    const at = front.multiplyScalar(3.4 / 8.7).addScaledVector(left.add(right), 5.3 / 17.4);
+    at.addScaledVector(top, Math.max(0, spot(0, 0).sub(at).dot(top) - 0.7)); // (no rock through its belly)
+    z.addScaledVector(top, -z.dot(top)).normalize();
+    return { at: at.addScaledVector(top, FOOT), turn: new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(top.clone().cross(z), top, z)) };
+  }
   /** Against the station: a slow touch pushes the ship off, a fast one breaks it. True if there is no more of this step to fly. */
   function bump(b: Body): boolean {
     if (f.down || f.goal || f.at.length() > 110) return !!f.down; // (the autopilot knows its way)
@@ -796,7 +820,14 @@ export function createFlight(bodies: () => Iterable<Body>, ground: (b: Body, up:
     if (turnBy > 1e-7) f.turn.multiply(q2.setFromAxisAngle(A.copy(rates).normalize(), turnBy));
   }
 
+  const [there, back] = [new Quaternion(), new Quaternion()];
+  let then = NaN; // when those two were so
   return Object.assign(f, {
+    /** What gravity does at a place in the frame of the world that holds the ship, which turns: m from its middle, m/s². */
+    pull(at: Vector3, out: Vector3) {
+      if (then !== f.t) back.copy(turned(f.of, (then = f.t), there)).invert();
+      return gravity(E.copy(at).applyQuaternion(there), f.t, out).applyQuaternion(back);
+    },
     /** Nothing but turning it, for where something else moves it (plunge.ts). */
     turnBy(dt: number, i: Input) {
       Object.assign(input, i);
@@ -815,8 +846,10 @@ export function createFlight(bodies: () => Iterable<Body>, ground: (b: Body, up:
       f.togo = 1e4;
       if (goal && f.down && !(goal.land && goal.to === f.of)) lift();
     },
+    footing,
     /** Set it down at a place (own frame, metres from the middle), standing as `turn` has it. */
     stand(b: Body, at: Vector3, turn: Quaternion) {
+      settled = 1;
       f.of = b;
       f.down = { at: at.clone(), turn: turn.clone() };
       f.goal = null;
@@ -833,7 +866,7 @@ export function createFlight(bodies: () => Iterable<Body>, ground: (b: Body, up:
       f.lost = '';
       f.phase = '';
       hot = 0;
-      f.warp = 1;
+      f.warp = f.wait = 1;
       rates.set(0, 0, 0);
       hold(f.of);
       read();
@@ -881,7 +914,7 @@ export function createFlight(bodies: () => Iterable<Body>, ground: (b: Body, up:
       if (f.lost) return;
       if (f.down && (input.push > 0 || input.rise > 0)) lift();
       // The clock: as fast as there is nothing to miss, by what is near and how soon it comes nearer.
-      if (f.down) auto = 1;
+      if (f.down) auto = f.wait;
       else if (f.goal) auto = wish;
       else {
         const r = f.at.length();

@@ -7,6 +7,7 @@ import { DECK, PADS, SPIN, clearance } from './chakra.ts';
 import { FOOT, type Goal, IDLE, type Input, createFlight, parking, tiny } from './flight.ts';
 import { createHud, degrees, far, fast, long, years } from './hud.ts';
 import { LOOKS } from './looks.ts';
+import { createOuting } from './outing.ts';
 import { createBooster, createShip, flown } from './ship.ts';
 import { createStation } from './station.ts';
 import { SITE, compass, createStage } from './stage.ts';
@@ -67,9 +68,17 @@ export async function createSpace(host: Host) {
   const sound = host.audio && createSound(host.audio.ctx, host.audio.to);
   const flight = createFlight(
     () => bodies,
-    (b, up) => (stage.near?.body === b ? stage.near.ground(up) : 0),
+    (b, up) => {
+      if (stage.near?.body !== b) return 0;
+      if (!stage.near.floor || f.h > 500) return stage.near.ground(up);
+      // Near it, the ground as it is drawn: what the skids stand on and the car drives on.
+      stage.near.floor(under.at.copy(up).multiplyScalar(b.radius), under);
+      return under.at.length() - b.radius;
+    },
   );
+  const under = { at: new THREE.Vector3(), up: new THREE.Vector3(), wet: false, ice: false };
   const f = flight;
+  const outing = createOuting({ f, stage, hud, ship: () => ship, knock: (level) => sound?.knock(level), log: host.log });
   const plunge = createPlunge(f); // instead of flying, by a black hole
 
   let open = false;
@@ -462,7 +471,7 @@ export async function createSpace(host: Host) {
       push: (on('KeyW') ? 1 : 0) - (on('KeyS') ? 1 : 0) + (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0),
       yaw: (on('KeyA') ? 1 : 0) - (on('KeyD') ? 1 : 0) - axis(0),
       pitch: (on('ArrowDown') ? 1 : 0) - (on('ArrowUp') ? 1 : 0) + axis(3),
-      roll: (on('ArrowRight') ? 1 : 0) - (on('ArrowLeft') ? 1 : 0) + axis(2),
+      roll: (on('ArrowLeft') ? 1 : 0) - (on('ArrowRight') ? 1 : 0) - axis(2),
       rise: (on('KeyR') ? 1 : 0) - (on('KeyF') ? 1 : 0),
       boost: on('ShiftLeft', 'ShiftRight') || !!pad?.buttons[0]?.pressed,
       hold: on('Space') || !!pad?.buttons[1]?.pressed,
@@ -508,7 +517,7 @@ export async function createSpace(host: Host) {
     if (FLY.includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
-    if (hold > 0) return;
+    if (hold > 0 || outing.press(e.code)) return;
     if (FLY.includes(e.code) && f.goal && !f.stack) {
       aim(null);
       hud.title('Your controls', '', 2);
@@ -525,6 +534,7 @@ export async function createSpace(host: Host) {
     if (e.code === 'KeyH') void ask();
     if (e.code === 'KeyN') end();
     if (e.code === 'KeyM') {
+      e.preventDefault(); // or it is typed into the map's search
       keys.clear();
       map.show();
     }
@@ -693,6 +703,7 @@ export async function createSpace(host: Host) {
 
   /** How bright its light is where the ship watches from, as the Sun's here is 1. */
   const sunLit = (light: number) => light / (nova!.run.far / 1.496e11) ** 2;
+  const mid = new THREE.Vector3(); // of what it falls on, from the ship
   /** The sun on the ship, and what the world under it throws up at it. */
   function light(dt: number) {
     const b = world(f.of); // at the station, the world it goes round
@@ -729,7 +740,8 @@ export async function createSpace(host: Host) {
       stage.fill.intensity = 1;
       return;
     }
-    const high = U.copy(f.at); // the way up from that world
+    const out = outing.lit(mid); // the car, as well or instead
+    const high = out ? outing.where(U) : U.copy(f.at); // the way up from that world
     if (f.of.built) high.add(around(f.of, f.t, W));
     const r = high.length();
     high.divideScalar(r);
@@ -737,7 +749,7 @@ export async function createSpace(host: Host) {
     const dip = -Math.sqrt(Math.max(0, 1 - (b.radius / r) ** 2));
     const clear = b.of ? THREE.MathUtils.smoothstep(mu, dip - 0.01, dip + 0.02) : 1;
     const a = b.air?.haze;
-    const km = (f.of.built ? r - b.radius : f.h) / 1000;
+    const km = (f.of.built ? r - b.radius : out ? outing.r.h : f.h) / 1000;
     const thick = 1 / Math.max(0.06, mu + 0.08);
     const through = [0, 1, 2].map((k) => (a ? Math.exp(-(a.gas[k] * a.gasFade * Math.exp(-km / a.gasFade) + (a.dust[k] * 0.3 + a.soot[k]) * a.dustFade * Math.exp(-km / a.dustFade)) * thick) : 1));
     stage.key.color.setRGB(through[0], through[1] * 0.97, through[2] * 0.93);
@@ -753,17 +765,20 @@ export async function createSpace(host: Host) {
       stage.key.target.position.copy(beside).multiplyScalar(0.5).sub(eye);
       stage.key.position.copy(toSun).multiplyScalar(90 + off).add(stage.key.target.position);
     } else {
-      stage.key.target.position.copy(eye).negate();
-      stage.key.position.copy(toSun).multiplyScalar(60).sub(eye);
+      if (out) stage.shade(out);
+      else mid.set(0, 0, 0);
+      stage.key.target.position.copy(mid).sub(eye);
+      stage.key.position.copy(toSun).multiplyScalar(60).add(stage.key.target.position);
     }
     const day = Math.max(0, mu + 0.05) * (b.radius / r) ** 2;
     const tone = b.skin.tones[1];
     const veil = a ? Math.exp(-km / (a.gasFade * 2)) : 0;
     stage.fill.position.copy(high);
     stage.fill.groundColor.setRGB(0.05 + tone[0] * day * 5, 0.055 + tone[1] * day * 5, 0.07 + tone[2] * day * 5.4);
-    if (f.burn > 0) {
+    const burn = Math.max(f.burn, outing.burn);
+    if (burn > 0) {
       const c = stage.fill.groundColor; // the glow under it
-      c.setRGB(c.r + f.burn * 0.9, c.g + f.burn * 0.3, c.b + f.burn * 0.1);
+      c.setRGB(c.r + burn * 0.9, c.g + burn * 0.3, c.b + burn * 0.1);
     }
     stage.fill.color.setRGB(0.06 + veil * day * 1.1, 0.065 + veil * day * 1.6, 0.08 + veil * day * 2.6);
     stage.fill.intensity = 1;
@@ -795,6 +810,7 @@ export async function createSpace(host: Host) {
     const mood = feel();
     if (beyond) sound.hear({ mood, shelf: { place: beyond.at.place, hour: beyond.at.w } });
     else if (map.open || nova) sound.hear({ mood });
+    else if (outing.out) sound.hear({ mood, inside: view === 1, ...outing.heard() });
     else
       sound.hear({
         mood,
@@ -820,6 +836,7 @@ export async function createSpace(host: Host) {
   }
   function say(dt: number) {
     if (nova) return sayNova();
+    if (outing.out) return outing.say();
     const b = f.of;
     // Whose pull it is in, and what air.
     let quiet = !!b.built; // the station is no world: nothing to say of its air, nor of the world's round it
@@ -866,7 +883,7 @@ export async function createSpace(host: Host) {
       const t = f.togo;
       hint = f.stack ? `${f.phase}: the booster has it` : `${f.phase}${f.goal.to === b || t < 60 ? '' : ` · ${long(t)} to go`} · fly it yourself with any key`;
     } else if (docked()) hint = [`${LOOKS.map((l, k) => `[${k + 1}] ${l.name}`).join(' · ')}`, '[W] or [R] lift off', offered?.say, '[M] choose where next'].filter(Boolean).join(' · ');
-    else if (f.down) hint = ['[W] or [R] lift off', offered?.say, ...others].filter(Boolean).join(' · ');
+    else if (f.down) hint = [outing.offer(), '[W] or [R] lift off', offered?.say, ...others].filter(Boolean).join(' · ');
     else if (f.low > 0.4) hint = ['[W] forward · [R] [F] up and down · [Space] hold still', offered?.say].filter(Boolean).join(' · ');
     else hint = [offered?.say, ...others].filter(Boolean).join(' · ');
     if (gate || opening) hint = gate && gate.l < 0 ? '' : 'Hold on';
@@ -973,6 +990,7 @@ export async function createSpace(host: Host) {
       list.push({ kind: 'world', x, y, name: 'Home', note: years(system.at.length() * 3.26156) });
     }
     if (!f.down && f.speed > 60 && f.low < 0.98) list.push({ kind: 'way', x: 0, y: 0, name: '' });
+    list.push(...outing.marks(eye, spot));
     const way = list.at(-1);
     if (way?.kind === 'way') [way.x, way.y] = spot(V.copy(f.vel).normalize());
     hud.marks(list);
@@ -995,13 +1013,14 @@ export async function createSpace(host: Host) {
   function frame(dt: number, all = false) {
     bring(dt);
     const turn = look(dt);
+    outing.look(dt, eye, turn, drag, zoom, view);
     if (all) off = beside.set(0, 0, -160).applyQuaternion(turn).add(eye).length();
     light(dt);
     const other = ships[1 - flown.k];
     const seen = off < 61_000;
     station.group.visible = seen;
     other.group.visible = seen;
-    ship.group.visible = view !== 1;
+    ship.group.visible = view !== 1 || outing.out;
     here.turn = ship.group.quaternion;
     if (seen) {
       station.turn(spun);
@@ -1012,12 +1031,12 @@ export async function createSpace(host: Host) {
       other.pose(0, 0, 1, 0);
     }
     // The ship, about the eye.
-    ship.group.position.copy(eye).negate();
+    ship.group.position.set(0, outing.tall, 0).applyQuaternion(f.turn).sub(eye);
     ship.group.quaternion.copy(f.turn);
     const rare = f.of.air ? Math.min(1, Math.max(0, f.h / 60_000)) : 1;
     ship.U.thin.value = rare;
     if (all) ship.pose(1, 1, 1, 1, f.wind);
-    else ship.pose(f.stack ? 0 : Math.min(1, f.push / (2.2 * G0)), f.low > 0.02 || f.lift > 2 ? Math.min(1, f.lift / (2.2 * G0)) : 0, f.down ? 1 : f.of.built ? THREE.MathUtils.smoothstep(off, 320, 220) : f.h < 700 && f.climb < 2 ? Math.min(1, (700 - f.h) / 200) : 0, f.burn, f.wind);
+    else ship.pose(f.stack ? 0 : Math.min(1, f.push / (2.2 * G0)), f.low > 0.02 || f.lift > 2 ? Math.min(1, f.lift / (2.2 * G0)) : 0, f.down ? 1 : f.of.built ? THREE.MathUtils.smoothstep(off, 320, 220) : f.h < 700 && f.climb < 2 ? Math.min(1, (700 - f.h) / 200) : 0, f.burn, f.wind, outing.tall);
     if (f.stack) booster.pose(1, rare);
     else if (drop < 0 && booster.group.parent === ship.group) {
       // Let go: it falls back, turning slowly over.
@@ -1037,12 +1056,12 @@ export async function createSpace(host: Host) {
         drop = -1;
       }
     }
-    fov += ((f.push > 25 && !f.goal ? 66 : 60) - fov) * (1 - Math.exp(-3 * dt));
+    fov += ((outing.out ? outing.fov : f.push > 25 && !f.goal ? 66 : 60) - fov) * (1 - Math.exp(-3 * dt));
     place(f.of, f.t, at).add(f.at);
     here.at.copy(at);
     const from = V.copy(at).add(eye);
     const deck = f.of.air?.haze.deck;
-    const cloud = deck && deck.cover < 1 ? 0 : deck ? 1 - THREE.MathUtils.smoothstep(Math.abs(f.h / 1000 - deck.at), 0, deck.thick * 0.6) : 0;
+    const cloud = deck && deck.cover < 1 ? 0 : deck ? 1 - THREE.MathUtils.smoothstep(Math.abs((outing.out ? outing.r.h : f.h) / 1000 - deck.at), 0, deck.thick * 0.6) : 0;
     stage.veil.value = Math.max(white, dark, (nova?.run.flash ?? 0) * 0.94);
     if (nova) stage.cloud.value.set(1, 0.98, 0.95);
     if (dark > 0) stage.cloud.value.setScalar(0);
@@ -1055,7 +1074,7 @@ export async function createSpace(host: Host) {
       for (const [k, d] of [out, along].entries()) through[k] = (through[k] + flow.dot(d) * dt * f.warp) % (TILE * 64);
       ice = { of: planet, r: r + eye.dot(out), z: z + eye.dot(pole), out, pole, shift: [through[0] + eye.dot(out), through[1] + eye.dot(along)] };
     }
-    stage.draw({ t: f.t, eye: from.clone(), turn, fov, exposure: 0, cloud, ice, mouth: mouthNow(), fall: fallNow(), pace: f.warp, nova: nova ? { face: nova.run.face, warm: nova.run.warm, here: sunLit(nova.run.light), wide: nova.run.wide, t: Math.max(0, nova.run.t), seed: nova.to.wreck!.seed } : undefined, ship: view === 1 ? undefined : here, beside: seen }, dt);
+    stage.draw({ ...outing.show(dt, eye), t: f.t, eye: from.clone(), turn, fov, exposure: 0, cloud, ice, mouth: mouthNow(), fall: fallNow(), pace: f.warp, nova: nova ? { face: nova.run.face, warm: nova.run.warm, here: sunLit(nova.run.light), wide: nova.run.wide, t: Math.max(0, nova.run.t), seed: nova.to.wreck!.seed } : undefined, ship: view === 1 && !outing.out ? undefined : here, beside: seen }, dt);
     mark(turn, from);
   }
 
@@ -1067,6 +1086,7 @@ export async function createSpace(host: Host) {
   function close() {
     open = false;
     keys.clear();
+    outing.reset();
     hud.show(false);
     map.close();
   }
@@ -1077,6 +1097,7 @@ export async function createSpace(host: Host) {
       return open;
     },
     flight,
+    outing,
     plunge,
     stage,
     /**
@@ -1119,6 +1140,7 @@ export async function createSpace(host: Host) {
     },
     /** Straight into orbit, for looking at things (?space=mars). */
     begin(b: Body, land?: { lon: number; lat: number }) {
+      outing.reset();
       f.t = left = sinceJ2000(new Date());
       f.orbit(world(b));
       if (b.built) {
@@ -1189,7 +1211,10 @@ export async function createSpace(host: Host) {
           dark = Math.min(1, dark + dt / 1.6);
           if (dark >= 1) return enter();
         }
-      } else if (!f.lost) f.tick(dt, f.stack || opening ? IDLE : read());
+      } else if (!f.lost) {
+        f.tick(dt, f.stack || opening || outing.out ? IDLE : read());
+        outing.tick(dt, read());
+      }
       if (opening) tank = Math.max(0, tank - dt / 3);
       else if (!gate) tank = Math.min(1, tank + (dt / FILL) * (1 + 3 * Math.min(1.5, sunshine())));
       if (f.lost && hold <= 0) {

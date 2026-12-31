@@ -212,7 +212,8 @@ export function makeFields(seed: number): Fields {
   const launch = placeLaunch(probe, (x, z, r) => {
     if (cityAt(x, z, r + 1100) || trackAt(x, z, r + 1300) || isles.at(x, z, r + 700) || (rail && offLine(rail, x, z) < r + 950)) return false;
     const { courses, lakes } = rivers.near(x - r, z - r, x + r, z + r, 60);
-    return courses.length + lakes.length === 0;
+    // By the water itself, not the box it lies in: a river that only bends round it is no hindrance.
+    return !courses.some((w) => w.x.some((wx, k) => Math.hypot(wx - x, w.z[k] - z) < r + w.half[k] + 60)) && !lakes.some((w) => Math.hypot(w.x - x, w.z - z) < r + 1.6 * w.r + 60);
   });
   if (launch) sites.push(launch);
   const nodes = makeNodes(seed, open, NODE_C, COAST_C, rivers.frozen);

@@ -1741,6 +1741,34 @@ or any name on the star map: `space=kaal`, `space=crab`, `space=betelgeuse`, `sp
       (Metal finishes a shader when it is first drawn with). On High FXAA rubs out nearly all the stars at night, as it did
       before.
 
+Asked for by the user on 2026-12-31, in the order they are being built:
+
+11. [ ] The ship's car, for every solid world: roll it out where the ship has landed, drive it, fly it on thrusters, come back and
+    leave. All its physics is real (each world's gravity, grip from the weight on the wheels, springs, that world's air, heat,
+    dust that falls in clean arcs where there is no air; fast enough on a tiny moon and it is in orbit); only its engine is the
+    ship's invented one. Of three looks (Figma "puzzlecafe — space car", QgOpwedaWECqHRZlNQciIf; `art-src/space/car/`) the user
+    picked the wedge; Tripo H3.1 detailed in Weave made the model (68 credits, 14 left). To be tried on the Moon, Mars, Titan, a
+    tiny moon and the Earth.
+12. [ ] A larger Akashganga Launch Centre ("bigger in area ... more offices and research labs and everything that is there in a real
+    like isro or nasa").
+13. [ ] The Earth and space as one place, "critical": from the pad to orbit with no cut, no loading screen and no jump. The ground and
+    the site stay in sight and shrink; cloud goes by the ship; the sky darkens and the stars come out with height; the Earth's
+    curve and blue edge appear bit by bit; Chakra comes up and can be docked at. The same the other way: the Earth grows, the
+    air heats the ship, clouds and land come up, down on the pad and back in the car. Kept through it: the world's seed, the
+    car's place, the hour, weather and season, map pins and finds; the ship's place and speed, the worlds' places, the station.
+    Position and velocity carry over exactly; detail by height; no stalls for shaders or files; PAFE goes on working.
+14. [ ] A planetary journal, "high": a dark, quiet atlas. Sections: the solar system (planets, moons and asteroids visited, first and
+    last visit, how often, time spent exploring, where landed), stars (class, distance, known planets, first found), galaxies
+    (name, catalogue number, distance, first explored). A world's page: kind, what is known of it, its picture, found or not,
+    first and last visit, visits, landing places, time on the ground, gravity, air, conditions, saved places. An overview of the
+    system with its orbits, a list with filters and sorting (date found, kind, visits), a history by date, saved landing places.
+    Worlds not yet visited show as undiscovered. Visits and landings are written down by themselves; a landing place can be
+    marked, and gone back to, from the journal. Kept in the browser, no account needed, one entry a place by its catalogue id,
+    apart from the terrain; syncing through accounts comes later.
+15. [ ] Put off by the user on 2026-12-31 ("keep the current one, we will work on it later"): new panels, buttons and map, "artsy not
+    bland". Three looks were made and shown, each as the map, the space readouts and the drive: painted (gouache), miniature, cut
+    paper (https://claude.ai/artifact/SjnzcammMn9u5P6HUMAuBQ). None is picked. Until then everything new keeps today's look.
+
 What it moved on the ground: the launch site stands where the farm nearest the start was, and Durgapur Wind Farm is where Chitra
 Array was.
 

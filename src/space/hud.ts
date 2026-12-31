@@ -36,9 +36,10 @@ export const degrees = (k: number) => `${Math.round(k - 273.15).toLocaleString('
 /** Keys written in `[ ]` become keycaps. */
 const caps = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>');
 
-const KEYS: [string, string][] = [
+/** The ship's. */
+export const KEYS: [string, string][] = [
   ['W S', 'engine, forward and back'], ['A D', 'turn'], ['↑ ↓', 'nose down and up'], ['← →', 'roll'], ['R F', 'rise and sink'], ['Shift', 'boost, 4 g'], ['Space', 'hold still'],
-  ['Q', 'autopilot'], ['M', 'star map'], ['H', 'wormhole'], [', .', 'clock slower, faster'], ['C', 'camera'], ['E', 'music'], ['V', 'sound'], ['Drag', 'look around'], ['Esc', 'these keys'],
+  ['Q', 'autopilot'], ['G', 'the car, once down'], ['M', 'star map'], ['H', 'wormhole'], [', .', 'clock slower, faster'], ['C', 'camera'], ['E', 'music'], ['V', 'sound'], ['Drag', 'look around'], ['Esc', 'these keys'],
 ];
 
 const card = (keys: [string, string][]) => keys.map(([k, what]) => `<div><kbd>${k}</kbd> ${what}</div>`).join('');
@@ -82,11 +83,11 @@ export function createHud() {
       clearTimeout(shrink);
       if (on) shrink = setTimeout(() => keys.classList.add('mini'), 40_000);
     },
-    /** The card of keys: shorter, or whole again; or another card. */
-    keys(other?: [string, string][]) {
+    /** The card of keys: shorter, or whole again; or another card, whole if it is `news`, else as short as this one is. */
+    keys(other?: [string, string][], news = true) {
       if (other) keys.innerHTML = card(other);
-      if (other) keys.classList.remove('mini');
-      else keys.classList.toggle('mini');
+      if (!other) keys.classList.toggle('mini');
+      else if (news) keys.classList.remove('mini');
     },
     read(r: Reading) {
       put(where, r.where);
@@ -146,3 +147,4 @@ export function createHud() {
     },
   };
 }
+export type Hud = ReturnType<typeof createHud>;

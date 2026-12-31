@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Quaternion, Vector3 } from 'three';
 import { BODIES, body, density, lonLat, sinceJ2000, turned, upAt } from './bodies.ts';
-import { FOOT, type Goal, IDLE, type Input, createFlight, parking, tiny } from './flight.ts';
+import { FOOT, type Goal, IDLE, type Input, SKIDS, createFlight, parking, tiny } from './flight.ts';
 import { build } from './systems.ts';
 
 const DAY = sinceJ2000(new Date('2026-12-31T06:00:00Z'));
@@ -145,6 +145,24 @@ test('it can be lost: into a giant, into the ground; and there is always somewhe
   hands(g, 1.6, { pitch: -1 });
   hands(g, 200, { push: 1, boost: true });
   assert.equal(g.lost, 'crash');
+});
+
+test('it stands as the ground lies, all its skids on it', () => {
+  const moon = body('moon');
+  const mid = upAt(20, 10, new Vector3());
+  const along = new Vector3(0, 1, 0).cross(mid).normalize();
+  const slope = (_: unknown, p: Vector3) => p.clone().sub(mid).dot(along) * moon.radius * 0.2;
+  const f = createFlight(() => BODIES.values(), slope);
+  for (const nose of [along, along.clone().cross(mid)]) {
+    const { at, turn } = f.footing(moon, mid.clone(), nose);
+    const lean = new Vector3(0, 1, 0).applyQuaternion(turn).angleTo(mid);
+    assert.ok(Math.abs(Math.tan(lean) - 0.2) < 0.01, `leans ${lean} on a slope of one in five`);
+    for (const [x, z] of SKIDS) {
+      const foot = new Vector3(x, -FOOT, z).applyQuaternion(turn).add(at);
+      const off = foot.length() - moon.radius - slope(0, foot.clone().normalize());
+      assert.ok(Math.abs(off) < 0.05, `a skid ${off} m off the ground`);
+    }
+  }
 });
 
 test('the ground turns with its world', () => {

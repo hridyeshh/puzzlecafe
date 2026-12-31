@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { MUD, ROCK, SAND, SNOW, STRAW } from './groundlayers.ts';
 import { LANDMARKS } from './landmarkpieces.ts';
+import { LAUNCHSITE } from './launchpieces.ts';
 import { BRICK, CLOTH, FLUTTER, HIDE, PAINT, PANE, PLANK, SCREEN, SHY, SOME, Shape, TIN, WATER, WEAVE, WIRE, arch, pavilion } from './shape.ts';
 import { SEASIDE } from './seapieces.ts';
 import { TOWNS } from './townpieces.ts';
@@ -81,6 +82,7 @@ const PIECES: Record<Kind, () => Shape> = {
   ...WONDERLAND,
   ...SEASIDE,
   ...TOWNS,
+  ...LAUNCHSITE,
   // A kilometre stone: white with a yellow head, painted afresh now and then.
   stone() {
     const s = new Shape();
@@ -662,6 +664,7 @@ export function learnPiece({ kind, arrays, ...rest }: Sent) {
   for (const [name, array, size] of arrays) shape.setAttribute(name, new THREE.BufferAttribute(array, size));
   made.set(kind, { ...rest, shape });
 }
+export const isMade = (kind: Kind) => made.has(kind);
 /** The shape of a kind, its lamps, beacons and smoke; made here if it is asked for before it was sent. */
 export function pieceOf(kind: Kind) {
   let it = made.get(kind);
