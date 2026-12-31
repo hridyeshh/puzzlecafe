@@ -80,5 +80,3 @@ export function liningMesh(l: Lining): THREE.Mesh {
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }
-/** A scrap of it, for compiling its shader before any streams in. */
-export const liningSample = () => liningMesh({ position: new Float32Array(9), normal: new Float32Array(9).fill(0.6), at: new Float32Array(12), face: new Float32Array(12) });

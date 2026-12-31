@@ -19,18 +19,22 @@ import { createMap } from './map.ts';
 import { regrade, tone } from './grade.ts';
 import { createMirror, mirrorable } from './mirror.ts';
 import { createOcean } from './ocean.ts';
+import { createShaders } from './shaders.ts';
 import { Shafts } from './shafts.ts';
 import { createPoliceView } from './police.ts';
 import { createStory } from './story.ts';
 import { createTouch } from './touch.ts';
 import { createTrackView } from './track.ts';
 import { createAirportView } from './airportview.ts';
+import { type LaunchView, createLaunchView } from './launchview.ts';
+import { shelvesOf } from './journal.ts';
+import { createVoyage } from './voyage.ts';
+import { launchStart } from './world/launch.ts';
 import { found, todaysDrive } from './today.ts';
 import { type Kind, stamp } from './travel.ts';
 import { dayKey } from './progress.ts';
 import { createCar, createWorld, keyedSteer, type Intent } from './physics.ts';
-import { type CityModels, blockMesh, createCityView, disposeBlocks, disposeProps, loadCityModels, propMeshes, setCityLook } from './city.ts';
-import { disposeHouses, houseMesh } from './houses.ts';
+import { type CityModels, createCityView, loadCityModels, setCityLook } from './city.ts';
 import { createCorn } from './corn.ts';
 import { type Loose, createTrail } from './trail.ts';
 import { createFlies } from './flies.ts';
@@ -39,18 +43,17 @@ import { createDroneView } from './droneview.ts';
 import { createCover } from './cover.ts';
 import { createGrass, newGround } from './grass.ts';
 import { loadGround } from './groundmaps.ts';
-import { floraSamples, foliageReady, takePictures } from './plants.ts';
+import { foliageReady, takePictures } from './plants.ts';
 import { type Strip, createPlanes } from './planes.ts';
 import { createPlaneView, loadJet } from './planeview.ts';
 import { createBalloons } from './balloons.ts';
 import { createBalloonView } from './balloonview.ts';
 import { createTrain } from './train.ts';
 import { createRailView } from './railview.ts';
-import { createFairView, fairSample } from './fairview.ts';
+import { createFairView } from './fairview.ts';
 import type { Fair } from './world/villages.ts';
-import { ISLAND_X, loadModels, makeProp, makeSign } from './props.ts';
-import { barrierSamples, createStreaming, paving, spraySample, townAt } from './streaming.ts';
-import { pieceSamples } from './things.ts';
+import { ISLAND_X, loadModels } from './props.ts';
+import { createStreaming, paving, townAt } from './streaming.ts';
 import { indoors } from './tunnelview.ts';
 import { CHUNK } from './world/chunk.ts';
 import { LAMPS, newLay } from './world/earthworks.ts';
@@ -62,7 +65,7 @@ import { EARTH, laneOf } from './world/roads.ts';
 import { cover as cloud, createWeather, damp, dust, mirage, mist, riverRise, snow, vale, valeFloor, wet, winter } from './weather.ts';
 import { newSample } from './world/fields.ts';
 import { newFlow } from './world/rivers.ts';
-import { BIOMES, type Biome, SIGHTS, type Sight, biomeAt, cityStart, findPlace, findSight, isleStart, regionAt, skywayStart, wonderStart } from './world/places.ts';
+import { BIOMES, type Biome, SIGHTS, type Sight, biomeAt, cityStart, findPlace, findSight, isleStart, regionAt, roadNear, skywayStart, wonderStart } from './world/places.ts';
 import { ISLES, type Isle, ROOFED, TUBE } from './world/isles.ts';
 import { WONDERS } from './world/wonders.ts';
 import { SIGHT as ISLE_SIGHT, along, createIsleView, cuttings } from './isleview.ts';
@@ -141,6 +144,7 @@ const undersea = createDeep(scene);
 // Render through a pipeline: lights bloom, sun and headlights show in the air (shafts.ts); then, after tone mapping, a
 // grade by place, hour and weather (grade.ts) and a soft vignette.
 const pipeline = new THREE.RenderPipeline(renderer);
+const shaders = createShaders(renderer, scene);
 // MSAA: 4 samples on a 1x screen; at 1.5x and up the pixels are fine enough for 2, which costs ~2.5 ms less a frame
 // (2880×1620: 86 fps against 71 with the GPU unthrottled).
 const occluded = quality.ao && !params.has('noao');
@@ -150,7 +154,8 @@ if (occluded) {
   // High: ambient occlusion from the depth and normals of the same pass, at half resolution: corners, eaves and the
   // ground under things darken a little. It cannot read a multisampled depth, so this tier smooths edges with FXAA
   // after the grade instead of MSAA.
-  scenePass.setMRT(mrt({ output, normal: normalView }));
+  // Smoke and dust blend into the normals as into the picture: three's default writes over them, a puff's clear corners too.
+  scenePass.setMRT(mrt({ output, normal: vec4(normalView, output.a) }).setBlendMode('normal', new THREE.BlendMode(THREE.MaterialBlending)));
   const occlusion = ao(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
   occlusion.resolutionScale = 0.5;
   hdr = vec4(hdr.rgb.mul(occlusion.getTextureNode().r), hdr.a);
@@ -199,6 +204,8 @@ const echo =
   params.get('echo') !== 'off' && (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend
     ? createEcho({ renderer, camera, depth: scenePass.renderTarget.depthTexture!, lens: vignette })
     : null;
+/** The drive as it is now, on the screen (and kept, for the echo). */
+const render = () => (echo ? echo.draw(() => pipeline.render(), carModel) : pipeline.render());
 
 // ---------- terrain tiles, streamed around the car
 
@@ -225,18 +232,24 @@ tiles.landed = (x0, z0, x1, z1) => {
 };
 scene.add(grass.mesh, corn.mesh, corn.shell, corn.edges);
 const facing = new THREE.Vector3();
+/** The grass, the ferns and the corn round the camera. */
+function plant() {
+  camera.getWorldDirection(facing);
+  grass.update(camera.position.x, camera.position.z, facing.x, facing.z);
+  cover.update(camera.position.x, camera.position.z, facing.x, facing.z);
+  corn.update(camera.position.x, camera.position.z, facing.x, facing.z, carModel.position.x, carModel.position.z);
+}
 // The cities' set pieces (rivers, ghats, landmarks, light-forms; their streets and buildings stream in with the tiles):
 // each is built when the car first comes within sight of it, and let go again far behind.
 const SIGHT = 6500; // m beyond a city's ring from which its set pieces show
 const views = new Map<City, ReturnType<typeof createCityView>>();
 let cityModels: Promise<CityModels | null> | null = null; // Prakashi's spire and palace, loaded when first needed
 const building = new Set<City>();
-async function showCity(c: City, compile: boolean) {
+async function showCity(c: City) {
   if (views.has(c) || building.has(c)) return;
   building.add(c);
   const models = themeOf(c).old ? await (cityModels ??= loadCityModels().catch(() => null)) : null;
   const view = createCityView(physics, c, world.buildings(c), origin, models);
-  if (compile) await renderer.compileAsync(view.group, camera, scene).catch(() => undefined); // its shaders, before it is seen
   view.update(camera, 0);
   scene.add(view.group);
   views.set(c, view);
@@ -254,7 +267,7 @@ function nearestCity(x: number, z: number): [City | null, number] {
 let city: City | null = null; // the nearest, if in sight: the ground and the buildings are drawn as its
 let cityHaze = 0;
 /** Draw the ground, the buildings and the haze as the nearest city's; build its set pieces, drop those far behind. */
-function lookAround(x: number, z: number, compile: boolean) {
+function lookAround(x: number, z: number) {
   const [c, d] = nearestCity(x, z);
   for (const [o, view] of views) {
     if (Math.hypot(x - o.x, z - o.z) - o.ring < SIGHT + 3000) continue;
@@ -271,22 +284,21 @@ function lookAround(x: number, z: number, compile: boolean) {
     smogNight.value.setHex(look.smog[1]);
     cityHaze = look.haze;
   }
-  return showCity(c, compile);
+  return showCity(c);
 }
 
 // The race tracks' trackside (kerbs, barriers, stands, pits, paddock): made within 500 m of a track's ring, let go 900 m
-// out. The airport the same way, but from farther off: its tower and planes stand up over the land.
-const airport = world.fields.airport;
+// out. The airport and the launch site the same way, but from farther off: their towers stand up over the land.
+const { airport, launch } = world.fields;
 const trackViews = new Map<Site, ReturnType<typeof createTrackView>>();
-async function trackside(x: number, z: number, compile: boolean) {
-  for (const t of [...world.fields.tracks, ...(airport ? [airport] : [])]) {
+function trackside(x: number, z: number) {
+  for (const t of [...world.fields.tracks, ...(airport ? [airport] : []), ...(launch ? [launch] : [])]) {
     const d = Math.hypot(x - t.x, z - t.z) - t.ring;
     const view = trackViews.get(t);
-    const far = t === airport ? 1200 : 500;
+    const far = t === launch ? 1500 : t === airport ? 1200 : 500;
     if (!view && d < far) {
-      const made = t === airport ? createAirportView(physics, airport, origin) : createTrackView(physics, t as Track, origin);
+      const made = t === launch ? createLaunchView(physics, launch, origin) : t === airport ? createAirportView(physics, airport, origin) : createTrackView(physics, t as Track, origin);
       trackViews.set(t, made);
-      if (compile) await renderer.compileAsync(made.group, camera, scene).catch(() => undefined); // its shaders, before it is seen
       scene.add(made.group);
     } else if (view && d > far + 400) {
       view.dispose();
@@ -299,18 +311,13 @@ async function trackside(x: number, z: number, compile: boolean) {
 const { isles } = world.fields;
 const isleViews = new Map<Isle, ReturnType<typeof createIsleView>>();
 const cuts = cuttings(isles.links); // where the sea is left out
-async function seaside(x: number, z: number, compile: boolean) {
+function seaside(x: number, z: number) {
   for (const i of isles.list) {
     const d = Math.hypot(x - i.x, z - i.z);
     const view = isleViews.get(i);
     if (!view && d < ISLE_SIGHT) {
       const made = createIsleView(physics, i, world, origin);
       isleViews.set(i, made);
-      if (compile) {
-        made.group.traverse((o) => (o.frustumCulled = false)); // all of its shaders, before any of it is seen
-        await renderer.compileAsync(made.group, camera, scene).catch(() => undefined);
-        made.group.traverse((o) => (o.frustumCulled = true));
-      }
       scene.add(made.group);
     } else if (view && d > ISLE_SIGHT + 800) {
       view.dispose();
@@ -320,7 +327,7 @@ async function seaside(x: number, z: number, compile: boolean) {
 }
 
 // Start in the right lane of the coast road; at ?at=x,z,yaw; or on the nearest road in ?place=coast|country|rainforest|
-// mountains|desert, where ?place=today's drive starts, on ?place=airport's runway, on the bridge to an island (?place=motidweep|agnidweep|stambha), in its tunnel (?place=tunnel&isle=…), on a city's skyway (?place=skyway or skyway-saptadweep), before a landscape (?place=haathi and the like: world/wonders.ts) or by the nearest ?place=river|lake|waterfall|glacier, to ?from=x,z (the spawn if not given). The origin moves there.
+// mountains|desert, where ?place=today's drive starts, on ?place=airport's runway, before ?place=launch's rocket, on the bridge to an island (?place=motidweep|agnidweep|stambha), in its tunnel (?place=tunnel&isle=…), on a city's skyway (?place=skyway or skyway-saptadweep), before a landscape (?place=haathi and the like: world/wonders.ts) or by the nearest ?place=river|lake|waterfall|glacier, to ?from=x,z (the spawn if not given). The origin moves there.
 const at = params.get('at')?.split(',').map(Number);
 const place = params.get('place') as Biome | null;
 const from = params.get('from')?.split(',').map(Number);
@@ -336,6 +343,8 @@ const start =
       ? (today?.start ?? spawn)
     : (place as string) === 'airport'
       ? (airport ? airportStart(airport) : spawn)
+    : (place as string) === 'launch'
+      ? (launch ? launchStart(launch) : spawn)
     : place && (ISLES.some((i) => i.id === place) || (place as string) === 'tunnel')
       ? ((place as string) === 'tunnel' ? isleStart(world, params.get('isle') ?? 'motidweep', 'tunnel') : isleStart(world, place)) ?? spawn
     : place?.startsWith('skyway')
@@ -354,9 +363,9 @@ const start =
 origin.x = Math.floor(start.x / CHUNK) * CHUNK;
 origin.z = Math.floor(start.z / CHUNK) * CHUNK;
 await models;
-await lookAround(start.x, start.z, false);
-await trackside(start.x, start.z, false);
-await seaside(start.x, start.z, false);
+await lookAround(start.x, start.z);
+trackside(start.x, start.z);
+seaside(start.x, start.z);
 while (!tiles.ready(start.x, start.z)) {
   tiles.update(start.x, start.z, start, 50);
   await new Promise((resolve) => setTimeout(resolve, 16));
@@ -393,10 +402,12 @@ let flames = createFlames(tail());
 carModel.add(flames);
 scene.add(mirrorable(carModel));
 
+let swapped: (() => void) | null = null; // a car was just taken in the garage: to be called once nothing of it is missing
 /** Drive another garage car from here on (the garage's Enter): its model in place of this one, on the same body. */
 async function swapCar(name: CarName) {
   const next = await loadCar(name).catch(() => null);
   if (!next) return;
+  const place = scene.children.indexOf(carModel);
   scene.remove(carModel);
   next.group.remove(next.beam, next.beam.target);
   headlight.position.copy(next.beam.position);
@@ -407,8 +418,10 @@ async function swapCar(name: CarName) {
   carModel.position.copy(currPos);
   carModel.quaternion.copy(currQuat);
   scene.add(mirrorable(carModel));
+  scene.children.splice(place, 0, scene.children.pop()!); // where the last one was: with its lights in another order three makes every shader anew
   kept('puzzlecafe.car', name);
-  await renderer.compileAsync(scene, camera);
+  await Promise.race([new Promise<void>((done) => (swapped = done)), new Promise((done) => setTimeout(done, 5000))]); // (a shader that fails never comes)
+  swapped = null;
 }
 
 // ---------- fixed-step physics, interpolated for rendering
@@ -449,7 +462,7 @@ const hud = createHud();
 // Chase mode (P): police, then a helicopter, chase you. Off unless picked on the landing page or with
 // ?chase=easy|normal|hard; P switches it on (at the level last picked, else normal) and off.
 const chase = createChase(physics, world, origin, car, rescue);
-const police = createPoliceView(scene, chase, renderer, camera);
+const police = createPoliceView(scene, chase);
 // The cornfields' drone: near one, it turns up ahead and lures you into the corn after it.
 const drone = createDrone((x, z) => world.standAt(x, z)); // over a bridge, not through it
 const droneView = createDroneView(scene);
@@ -495,13 +508,12 @@ const train = world.railway && createTrain(world.railway, world.rails!);
 const railView = train && createRailView(scene, physics, world, train);
 const fairViews = new Map<string, { fair: Fair; view: ReturnType<typeof createFairView> }>();
 /** Make the fairs near world (x, z), and let go of those left behind. */
-async function fairground(x: number, z: number) {
+function fairground(x: number, z: number) {
   for (const fair of tiles.fairs()) {
     const key = `${fair.x},${fair.z}`;
     if (Math.hypot(fair.x - x, fair.z - z) > 1000 || fairViews.has(key)) continue;
     const view = createFairView(physics, fair, world.heightAt, origin);
     fairViews.set(key, { fair, view });
-    await renderer.compileAsync(view.group, camera, scene).catch(() => undefined); // its shaders, before it is seen
     scene.add(view.group);
   }
   for (const [key, { fair, view }] of fairViews) {
@@ -547,6 +559,28 @@ let turnKey = 0; // [ and ]: the way autodrive takes at the next junction, for 2
 let turnUntil = 0;
 const autodrive = createAutodrive(world);
 const audio = createAudio();
+// The rocket (voyage.ts): on computers only, as it takes a keyboard. ?space=mars and the like starts out there.
+const voyage =
+  launch && !touch
+    ? createVoyage({
+        renderer,
+        shaders,
+        site: launch,
+        view: () => trackViews.get(launch) as LaunchView | undefined,
+        origin,
+        detail: tier === 'low' ? 2.2 : 1.5,
+        hours: () => hours,
+        setHours: (h) => (hours = h),
+        say: (text) => hud.place(text),
+        audio,
+        log: (name, of) => SEED === 1 && stamp({ kind: 'space', name, of, day, x: launch.x, z: launch.z }),
+        shelves: () => shelvesOf(world, launch, day, hours),
+        land(s, h, season) {
+          const road = roadNear(world, s.x, s.z) ?? spawn;
+          location.search = `?play&at=${road.x.toFixed(1)},${road.z.toFixed(1)},${road.yaw.toFixed(3)}&t=${h.toFixed(2)}&season=${season}&car=${carName}&chase=off`;
+        },
+      })
+    : null;
 const DRIVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
 const keys = new Set<string>();
 let lastInput = performance.now(); // a key, a click or a drive input: someone is at the controls
@@ -554,11 +588,14 @@ addEventListener('pointerdown', () => (lastInput = performance.now()));
 addEventListener('keydown', (e) => {
   lastInput = performance.now();
   if (e.repeat) return;
-  if (e.code === 'KeyB' && !map.open) {
+  if (e.code === 'KeyB' && !map.open && !voyage?.away && !voyage?.busy) {
     if (garage.open) garage.close();
     else void garage.show(carName);
   }
-  if (garage.open) return; // its own keys
+  if (e.code === 'KeyV' && !garage.open && !(e.target instanceof HTMLInputElement)) audio.toggle();
+  if (garage.open || voyage?.away) return; // their own keys
+  if (e.code === 'KeyF') voyage?.press(camera, carModel.position);
+  if (voyage?.busy) return;
   keys.add(e.code);
   if (DRIVE_KEYS.includes(e.code)) auto = false;
   if (e.code === 'KeyQ') auto = !auto;
@@ -570,7 +607,6 @@ addEventListener('keydown', (e) => {
     if (map.open) map.back();
     else hud.toggleHelp(); // the key people try first when lost
   }
-  if (e.code === 'KeyV') audio.toggle();
   if (e.code === 'KeyE') hud.place(audio.radio());
   if (e.code === 'KeyL') share();
   if (e.code === 'BracketLeft' || e.code === 'BracketRight') [turnKey, turnUntil] = [e.code === 'BracketLeft' ? -1 : 1, performance.now() + 20_000];
@@ -770,7 +806,7 @@ function debugOverlay() {
   const totals = { frames: 0, over25: 0, over50: 0 };
   const perf = { js: 0 }; // ms a frame of this thread's work, smoothed (it includes waiting on the GPU when that is behind)
   let before = { ...laps };
-  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, drone, birds, planes, audio, balloons, train, fairViews, corn, garage, tiles, slow, totals, perf, pipeline, glow, fidelity, echo, mirror } }); // for devtools and soak tests
+  Object.assign(globalThis, { puzzlecafe: { renderer, scene, camera, origin, world, car, physics, chase, drone, birds, planes, audio, balloons, train, fairViews, corn, garage, tiles, slow, totals, perf, pipeline, glow, fidelity, echo, mirror, voyage } }); // for devtools and soak tests
   return (now: number, dt: number) => {
     const ms = dt * 1000;
     totals.frames++;
@@ -799,57 +835,26 @@ function debugOverlay() {
   };
 }
 
-// ---------- warm-up, while the landing page still shows
+// ---------- the first view, while the landing page still shows
 
-// Compile the shaders of everything that streams in later (props, plants), so nothing stalls when it first comes into view.
-const warm = new THREE.Group();
-for (const [kind, pick] of [['cafe', 0], ['station', 0], ['hoarding', 0], ['hoarding', 16], ['bookstore', 0]] as const) {
-  warm.add(makeProp({ kind, x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick }).object); // pick 0 is the tall board, 16 the small one
-}
 takePictures(renderer); // of the plants, for those far off (their atlas is in: `models` waited for it)
-const warmPlants = floraSamples();
-const warmBarriers = barrierSamples();
-const warmHouses = houseMesh(new Float32Array([0, 0, 0, 0, 8, 6.3, 6, 0.5]));
-const warmBlocks = blockMesh(new Float32Array([0, 0, 12, 0, 10, 13, 12, 0.5]));
-const warmPieces = pieceSamples();
-const warmKit = propMeshes(new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 1, 20])); // a tank, and a sign and a lamp's pool of light (shaders of their own)
-warm.add(...warmPlants.meshes, ...warmBarriers, spraySample(), warmHouses, warmBlocks, ...warmPieces.meshes, ...warmKit);
-for (let kind = 0; kind < 6; kind++) warm.add(makeSign(kind).object);
-for (const variant of ['country', 'mountains', 'desert']) warm.add(makeProp({ kind: 'cafe', x: 0, z: 0, h: 0, yaw: 0, pad: 0, pick: 0, variant }).object);
-warm.add(...police.warmers(), droneView.warmer(), ...planeView.warmers(), fairSample());
-birdView.mesh.visible = true; // its shader too (no bird in it yet)
-for (const o of [...balloonView.meshes, ...(railView?.warm() ?? [])]) o.visible = true; // and the balloons' and the train's
-for (const m of flies.meshes) m.visible = true;
-trail.mesh.visible = corn.mesh.visible = corn.shell.visible = corn.edges.visible = true; // their shaders too (nothing in them yet); the first frame hides them again away from a field
-flames.visible = true; // and the nitro's
-warm.position.copy(currPos);
-warm.traverse((o) => (o.frustumCulled = false));
-scene.add(warm);
-tiles.warm(true);
-for (const v of views.values()) v.warm(true);
-for (const v of trackViews.values()) v.group.traverse((o) => (o.frustumCulled = false));
-undersea.warm(true);
-// Pose everything as the first frame will see it: the car, the camera, the sky and the sea around them.
+// Pose everything as the first frame will see it: the car, the camera, the sky, the sea and the plants around them.
 carModel.position.copy(currPos);
 carModel.quaternion.copy(currQuat);
 updateCamera(1);
 daylight.update(hours, camera.position, currPos);
 ocean.follow(camera.position.x, camera.position.z, origin);
-await renderer.compileAsync(scene, camera);
-pipeline.render();
+tiles.update(start.x, start.z, start);
+plant();
+dive(1);
+// Its shaders; the rest are made while driving, as things come into view.
+await shaders.first(() => {
+  mirror.draw(1, null);
+  render();
+});
+await renderer.readRenderTargetPixelsAsync(scenePass.renderTarget, 0, 0, 1, 1); // resolves once the GPU has drawn it (Metal's part of the shaders is made then)
 physics.step(); // the first step builds the collision tree for every collider loaded so far
-scene.remove(warm);
-tiles.warm(false);
-for (const v of views.values()) v.warm(false);
-for (const v of trackViews.values()) v.group.traverse((o) => (o.frustumCulled = true));
-undersea.warm(false);
-flames.visible = false;
-warmPlants.dispose();
-for (const b of warmBarriers) b.geometry.dispose();
-disposeHouses(warmHouses);
-disposeBlocks(warmBlocks);
-for (const m of warmKit) disposeProps(m);
-warmPieces.dispose();
+if (params.has('space')) await voyage?.begin(params.get('space') || 'earth'); // not before: its shaders and the drive's at once took 13 s on High
 
 // ---------- one anonymous performance report a drive, 30 s in (public/privacy.html), so a lag on a player's computer
 // shows up without asking them for a screenshot. No cookie goes with it, and none at all under Global Privacy Control.
@@ -926,17 +931,28 @@ function airs(dt: number) {
 }
 renderer.setAnimationLoop((time) => {
   // Paced by the fidelity engine (see fidelity.ts); parked with nobody at the controls, half the frames.
-  const idle = !auto && Math.abs(car.speed()) < 0.3 && performance.now() - lastInput > 5000;
+  const idle = !auto && !voyage?.away && !voyage?.busy && Math.abs(car.speed()) < 0.3 && performance.now() - lastInput > 5000;
   if (!fidelity.draw(time, idle)) return;
+  fidelity.scene(voyage?.away ? 'space' : voyage?.busy ? 'launch' : 'drive');
   const now = performance.now();
   // Timed by the frame's own timestamp (its vsync), not by when this callback got to run: a callback held up by other
   // work would otherwise take a longer step and the next a shorter one, and motion on a steady display would judder.
   const interval = Math.max(0, time - last) / 1000;
   const dt = Math.min(interval, 0.1);
   last = time;
+  shaders.frame(interval * 1000);
   lapAt = now;
   if (garage.open) {
+    // The drive with the new car, under the garage's picture, until all of it is there.
+    if (swapped) shaders.hurry();
+    if (swapped && shaders.attempt(render)) swapped();
     garage.render(dt); // the drive waits
+    return;
+  }
+  if (voyage?.away) {
+    voyage.render(dt); // and for this
+    fidelity.frame(interval * 1000, performance.now() - now, false);
+    debug?.(now, interval);
     return;
   }
   // The map and the journal cover the drive: it goes on only if autodrive has the car (its marker moves); else everything waits.
@@ -951,7 +967,7 @@ renderer.setAnimationLoop((time) => {
   const turn = pad?.turn || (now < turnUntil ? turnKey : 0);
   if (auto) intent = { ...(autodrive.drive(currPos.x + origin.x, currPos.z + origin.z, carYaw(), car.speed(), turn ? null : (gps?.path[0] ?? null), cruise, turn, currPos.y) ?? intent), boost: intent.boost };
   if (!zen && fuel <= 0 && car.speed() > 5.5) intent = { ...intent, throttle: 0 }; // empty: limp at 20 km/h
-  if (chase.phase === 'busted') intent = { steer: 0, throttle: 0, brake: 0 }; // held where they stopped you
+  if (chase.phase === 'busted' || voyage?.busy) intent = { steer: 0, throttle: 0, brake: 0, handbrake: 1 }; // held where they stopped you, or parked by the rocket
   // Thin air: up high the engine loses power, up to a third of it (Himmarg's road, the passes).
   const thin = Math.min(0.33, Math.max(0, (currPos.y - 250) / 700));
   // And the corn holds the car back, off the field's road.
@@ -1028,6 +1044,7 @@ renderer.setAnimationLoop((time) => {
   else if (!zen && fuel < 0.2) message = 'Fuel low: look out for a FUEL sign';
   else if (auto) message = touch ? 'Autodrive' : 'Autodrive: press any drive key to take over';
   else if (thin > 0.12) message = `Thin air: the engine gives ${Math.round((1 - thin) * 100)}%`;
+  message = voyage?.step(dt, currPos.x + origin.x, currPos.z + origin.z, v) || message;
   hud.update(v * 3.6, zen ? null : fuel, hours, message, nitro);
   hud.wanted(chase.heat, chase.time, chase.lost > 0);
   const aim = gps?.path[0];
@@ -1053,10 +1070,10 @@ renderer.setAnimationLoop((time) => {
     const r = regionAt(world.fields, currPos.x + origin.x, currPos.z + origin.z);
     here = biomeAt(world.fields, currPos.x + origin.x, currPos.z + origin.z);
     const [wx, wz] = [currPos.x + origin.x, currPos.z + origin.z];
-    void lookAround(wx, wz, true);
-    void trackside(wx, wz, true);
-    void seaside(wx, wz, true);
-    void fairground(wx, wz);
+    void lookAround(wx, wz);
+    trackside(wx, wz);
+    seaside(wx, wz);
+    fairground(wx, wz);
     inCity = world.fields.cityAt(wx, wz, 0);
     cornfield = tiles.cornfield(wx, wz);
     corn.field(cornfield);
@@ -1122,10 +1139,10 @@ renderer.setAnimationLoop((time) => {
   // The boost widens the view.
   camera.fov += ((boosting ? 66 : 60) - camera.fov) * (1 - Math.exp(-4 * dt)); // wider costs the GPU: 66° shows ~1.25× the scene
   camera.updateProjectionMatrix();
-  updateCamera(dt);
+  if (!voyage?.look(camera, carModel.position)) updateCamera(dt);
   const warmSeason = winter.value < 0.1 && weather.season !== 'winter';
   flies.update(camera.position.x, camera.position.y, camera.position.z, [warmSeason && night.value < 0.25 && wet.value < 0.15, warmSeason && weather.season !== 'autumn' && night.value > 0.45 && wet.value < 0.5]);
-  if (echo && !map.open && near > 250 && heli > 500 && (drone.d.phase === 'off' || drone.d.gap > 250) && birds.near > 60 && planes.near > 900 && chance > 250 && echo.fits()) {
+  if (echo && !map.open && !voyage?.busy && near > 250 && heli > 500 && (drone.d.phase === 'off' || drone.d.gap > 250) && birds.near > 60 && planes.near > 900 && chance > 250 && echo.fits()) {
     // Nothing near by moves but the car: this frame is the last one, moved. The time it saves goes to the tiles coming in,
     // which the frame drawn next then need not wait for.
     lap('camera');
@@ -1162,17 +1179,13 @@ renderer.setAnimationLoop((time) => {
   lap('light');
   if (!echoed) tiles.update(carModel.position.x + origin.x, carModel.position.z + origin.z, { x: camera.position.x + origin.x, z: camera.position.z + origin.z });
   echoed = 0;
-  camera.getWorldDirection(facing);
-  grass.update(camera.position.x, camera.position.z, facing.x, facing.z);
-  cover.update(camera.position.x, camera.position.z, facing.x, facing.z);
-  corn.update(camera.position.x, camera.position.z, facing.x, facing.z, carModel.position.x, carModel.position.z);
+  plant();
   lap('tiles');
 
-  if (!map.open) {
+  if (!map.open) { // it covers the whole screen
     mirror.draw(since, wet.value > 0.25 && !undersea.on ? carModel.position.y - 0.77 : null);
-    if (echo) echo.draw(() => pipeline.render(), carModel); // the map covers the whole screen
-    else pipeline.render();
-    fidelity.frame(interval * 1000, performance.now() - now, idle);
+    render();
+    if (!shaders.busy) fidelity.frame(interval * 1000, performance.now() - now, idle || !!voyage?.preparing);
   }
   lap('render');
   debug?.(now, interval);
@@ -1196,7 +1209,7 @@ function dive(dt: number) {
   const t = isles.on(x, z);
   const under = !!t && t.l.kind === 'tunnel' && t.h < ROOFED - 1.9 && camera.position.y < t.h + TUBE.high + 1; // 20 m in from the portal's mouth
   weather.roofed = under;
-  undersea.update(dt, camera, under, under ? (s) => along(t.l, t.s + s, origin) : null);
+  undersea.update(dt, camera, t?.l.kind === 'tunnel', under, under ? (s) => along(t.l, t.s + s, origin) : null);
   const cut = cuts.reduce<(typeof cuts)[number] | null>((a, b) => (a && Math.hypot(a.x - x, a.z - z) < Math.hypot(b.x - x, b.z - z) ? a : b), null);
   ocean.leave(cut && { ...cut, x: cut.x - origin.x, z: cut.z - origin.z });
 }
@@ -1264,3 +1277,6 @@ function fly(dt: number) {
 function clock(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
+
+// The loading screen goes when this module is done (landing.ts), so not until frames come: with ?space= the first makes all its shaders.
+for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);

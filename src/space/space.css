@@ -1,0 +1,56 @@
+/* What stands over the picture out in space; the drive's own look (index.html). */
+body.in-space :is(#hud, #hint, #help, #wanted, #laps, #place, #gps, #story, #panel) { display: none !important; }
+#space { position: fixed; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; font: 500 13px/1.35 system-ui, sans-serif; color: var(--ink); font-variant-numeric: tabular-nums; }
+#space[hidden] { display: none; }
+#space .left { position: absolute; left: 20px; bottom: 20px; display: flex; gap: var(--gap); align-items: stretch; }
+#space .read { display: grid; grid-template-columns: repeat(4, auto); gap: 2px 18px; }
+#space .read b { font-size: 19px; font-weight: 600; min-width: 4.2em; }
+#space .read .hot { color: var(--low); }
+#space .hole { width: 128px; }
+#space .hole[hidden] { display: none; }
+#space .hole .bar { height: 6px; margin-top: 7px; border-radius: 3px; background: var(--track); overflow: hidden; }
+#space .hole i { display: block; height: 100%; background: linear-gradient(90deg, #7d6bff, #8fe3ff); }
+#space .hint { position: absolute; left: 50%; bottom: 136px; translate: -50% 0; max-width: min(760px, 88vw); padding: 10px 16px; border-radius: var(--round); background: var(--glass); backdrop-filter: blur(10px); font-size: 14px; text-align: center; text-wrap: balance; }
+#space .hint:empty { display: none; }
+#space kbd { display: inline-block; min-width: 1.2em; padding: 1px 6px; margin: 0 3px; border-radius: 5px; background: rgb(243 239 230 / 0.16); font: 600 12px/1.4 ui-monospace, monospace; text-align: center; }
+#space .title { position: absolute; left: 50%; top: 15%; width: min(900px, 90vw); translate: -50% 0; text-align: center; opacity: 0; transition: opacity 0.7s; text-shadow: 0 2px 18px rgb(0 0 0 / 0.75); }
+#space .title.on { opacity: 1; }
+#space .title b { display: block; font: 600 clamp(26px, 3.6vw, 44px)/1.15 ui-serif, Georgia, serif; }
+#space .title span { display: block; margin-top: 8px; font-size: clamp(14px, 1.3vw, 17px); color: var(--ink); text-wrap: balance; }
+#space .warn { position: absolute; left: 50%; top: 30%; translate: -50% 0; padding: 10px 18px; border-radius: var(--round); background: rgb(120 20 10 / 0.72); font-weight: 600; font-size: 16px; text-align: center; text-wrap: balance; }
+#space .warn:empty { display: none; }
+#space .mark { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; text-shadow: 0 1px 6px rgb(0 0 0 / 0.9); font-size: 12.5px; will-change: transform; }
+#space .mark i { flex: none; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border: 1.5px solid rgb(243 239 230 / 0.75); border-radius: 50%; }
+#space .mark span { translate: 0 -50%; }
+#space .mark small { color: var(--dim); font-size: 12px; }
+#space .mark.goal i { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-color: var(--nitro); }
+#space .mark.goal span { font-weight: 600; font-size: 13.5px; }
+#space .mark.way i { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 0; border-color: var(--fuel); rotate: 45deg; }
+#space .fade { position: absolute; inset: 0; display: grid; place-items: center; background: #000; opacity: 0; transition: opacity 0.9s; font: 600 clamp(20px, 2.4vw, 30px)/1.3 ui-serif, Georgia, serif; text-align: center; }
+#space .fade.on { opacity: 1; }
+#space .fade p { max-width: 26em; margin: 0; padding: 0 24px; text-wrap: balance; }
+#space .keys { position: absolute; right: 20px; bottom: 20px; display: grid; gap: 4px; padding: 10px 14px; border-radius: var(--round); background: var(--glass); backdrop-filter: blur(10px); }
+#space .keys.mini > div:not(:last-child) { display: none; }
+#space .top { position: absolute; left: 20px; top: 18px; }
+#space .top b { font-size: 17px; font-weight: 600; }
+#starmap { position: fixed; inset: 0; z-index: 4; display: grid; grid-template-columns: minmax(320px, 420px) 1fr; background: rgb(6 8 12 / 0.82); backdrop-filter: blur(6px); color: var(--ink); font: 500 14px/1.4 system-ui, sans-serif; }
+#starmap[hidden] { display: none; }
+#starmap .list { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--track); }
+#starmap header { padding: 18px 20px 12px; border-bottom: 1px solid var(--track); }
+#starmap h2 { margin: 0 0 10px; font: 600 24px/1.2 ui-serif, Georgia, serif; }
+#starmap input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--track); border-radius: 10px; background: rgb(0 0 0 / 0.3); color: inherit; font: inherit; }
+#starmap input:focus-visible, #starmap button:focus-visible { outline: 2px solid var(--nitro); outline-offset: 1px; }
+#starmap .rows { flex: 1; overflow: auto; padding: 8px 10px 20px; scrollbar-color: var(--track) transparent; }
+#starmap h3 { margin: 14px 10px 4px; font: 700 11px/1.4 system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+#starmap button { display: grid; grid-template-columns: 1fr auto; gap: 1px 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#starmap button:hover, #starmap button.at { background: var(--hover); }
+#starmap button:active { background: var(--press); }
+#starmap button b { font-weight: 600; }
+#starmap button .far { color: var(--dim); font-size: 13px; }
+#starmap button small { grid-column: 1 / -1; color: var(--dim); font-size: 13px; text-wrap: pretty; }
+#starmap .moons { padding-left: 16px; }
+#starmap canvas { width: 100%; height: 100%; display: block; }
+#starmap .foot { padding: 10px 20px 14px; border-top: 1px solid var(--track); color: var(--dim); font-size: 13px; }
+#starmap .tabs { display: flex; gap: 6px; margin-top: 12px; }
+#starmap .tabs button { width: auto; display: block; padding: 6px 12px; border-radius: 999px; background: var(--hover); font-size: 13px; }
+#starmap .tabs button[aria-selected='true'] { background: var(--ink); color: #14161c; }

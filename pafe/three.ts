@@ -64,6 +64,9 @@ export function gpuTimer(renderer: THREE.WebGPURenderer): () => Promise<number |
   const backend = renderer.backend as unknown as { trackTimestamp?: boolean; isWebGPUBackend?: boolean; timestampQueryPool?: { render?: Pool } };
   let patched = false;
   let busy = false;
+  // WebGL's passes overlap as well, but it says only how long each took, not when: added up they read 23 ms a frame at a
+  // steady 60 fps, and the engine gave up half the picture for it. Without a timer it goes by the frame interval.
+  if (!backend.isWebGPUBackend) backend.trackTimestamp = false;
   return async () => {
     if (!backend.trackTimestamp || busy) return null;
     const pool = backend.timestampQueryPool?.render;

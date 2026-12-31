@@ -6,6 +6,7 @@ import { hash, rand } from './hash.ts';
 import type { Isle } from './isles.ts';
 import { GRID, MS, type Point, catmullRom } from './nodes.ts';
 import { type Airport, airportAt, airportRoads } from './airport.ts';
+import { launchRoads } from './launch.ts';
 import { skyway } from './skyway.ts';
 import { type Site, type Track, accessLane, circuit } from './tracks.ts';
 
@@ -408,7 +409,8 @@ export function makeRoads(f: Fields) {
     };
     for (const c of f.cities) take(c, streets, (c) => cityStreets(f, c, ringTees(c)));
     for (const t of f.tracks) take(t, circuits, (t) => trackRoads(f, t, ringTees(t)));
-    if (f.airport) take(f.airport, runways, (a) => runwayRoads(f, a, ringTees(a)));
+    if (f.airport) take(f.airport, runways, (a) => straightRoads(f, a, airportRoads(), 79, ringTees(a)));
+    if (f.launch) take(f.launch, runways, (l) => straightRoads(f, l, launchRoads(), 81, ringTees(l)));
     for (const i of f.isles.list) take({ x: i.x, z: i.z, ring: i.r + LINKS, isle: i }, crossings, ({ isle }) => linkRoads(f, isle), i);
     return { roads, junctions };
   }
@@ -496,10 +498,9 @@ const trackRoads = (f: Fields, t: Track, tees: Junction[]) =>
     return Math.atan2(pz - t.z, px - t.x);
   });
 
-/** The airport's: its runway, taxiways and apron, and the lane in from the ring. */
-const runwayRoads = (f: Fields, a: Airport, tees: Junction[]) =>
-  siteRoads(f, a, tees, 79, (piece, junctions) => {
-    const all = airportRoads();
+/** The airport's (its runway, taxiways and apron) or the launch site's: straight pieces, the first of them the lane in from the ring. */
+const straightRoads = (f: Fields, a: Airport, all: ReturnType<typeof airportRoads>, salt: number, tees: Junction[]) =>
+  siteRoads(f, a, tees, salt, (piece, junctions) => {
     all.forEach((r, k) => {
       const [from, to] = [airportAt(a, ...r.from), airportAt(a, ...r.to)];
       piece(straight(from, to), r.half, 1000 + k);

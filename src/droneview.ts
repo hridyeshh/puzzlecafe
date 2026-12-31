@@ -45,8 +45,6 @@ export function createDroneView(scene: THREE.Scene) {
   group.visible = false;
   scene.add(group);
   return {
-    /** A copy to compile its shaders with during the warm-up. */
-    warmer: () => Object.assign(group.clone(), { visible: true }),
     /** Place it as it flies; `origin` is the floating origin. */
     update(d: ReturnType<typeof createDrone>['d'], origin: { x: number; z: number }, dt: number) {
       group.visible = d.phase !== 'off';

@@ -2,7 +2,7 @@
 import { APPROACH, type Blocks, FOOT, makeBlocks } from './blocks.ts';
 import type { City } from './cities.ts';
 import { type Area, CHUNK, type Grid, type Level, RES, buildChunk, farAt, latticeDist, sampleGrid, shape, tread, trees } from './chunk.ts';
-import { CORN_HALF, makeCornfields } from './corn.ts';
+import { CORN_HALF, inField, makeCornfields } from './corn.ts';
 import { type Spot, type Works, laysAt, makeEarthworks } from './earthworks.ts';
 import { makeFarmland } from './farmland.ts';
 import { COAST_C, type Sample, makeFields, newSample } from './fields.ts';
@@ -133,7 +133,11 @@ export function makeWorld(seed: number) {
   );
   // The land they work round the villages and over the plains; not the cornfields', nor the railway's.
   const farmland = makeFarmland(fields, villages.middles, (x, z) => !!corn.near(x, z, CORN_HALF * Math.SQRT2 + 60) || underRail(x, z, 45));
-  const things = makeThings(fields, area, villages, landmarks, works, farmland, heightAt, roadBy, (x, z, r) => !underRail(x, z, r), (c) => buildings(c).landmarks());
+  const inCorn = (x: number, z: number) => {
+    const c = corn.near(x, z, CORN_HALF * Math.SQRT2 + 12);
+    return !!c && inField(c, x, z, -8); // a crown's width clear
+  };
+  const things = makeThings(fields, area, villages, landmarks, works, farmland, heightAt, roadBy, (x, z, r) => !underRail(x, z, r), inCorn, (c) => buildings(c).landmarks());
   /** The railway's points and the fairs' grounds in and about a box, as footprints. */
   const cleared = (x0: number, z0: number, x1: number, z1: number) => [
     ...(rails?.inBox(x0, z0, x1, z1) ?? []).map((k) => ({ x: railway!.x[k], z: railway!.z[k], w: 8, d: 8 })),

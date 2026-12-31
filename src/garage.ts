@@ -54,6 +54,7 @@ export function createGarage(renderer: THREE.WebGPURenderer, choose: (name: CarN
   label.id = 'garage';
   label.hidden = true;
   let open = false;
+  let leaving = false; // a car was taken: open until it can be shown
   let at = 0;
   let current: CarName = names[0];
   let loading: Promise<void> | null = null;
@@ -83,19 +84,21 @@ export function createGarage(renderer: THREE.WebGPURenderer, choose: (name: CarN
   }
 
   function close() {
-    open = false;
+    open = leaving = false;
     label.hidden = true;
     document.body.classList.remove('in-garage');
   }
 
   addEventListener('keydown', (e) => {
-    if (!open || e.repeat) return;
+    if (!open || leaving || e.repeat) return;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') at = Math.max(0, at - 1);
     else if (e.code === 'ArrowRight' || e.code === 'KeyD') at = Math.min(names.length - 1, at + 1);
     else if (e.code === 'Escape') return close();
     else if (e.code === 'Enter') {
-      if (names[at] !== current) void choose((current = names[at]));
-      return close();
+      if (names[at] === current) return close();
+      leaving = true; // once the car is ready
+      label.textContent = 'Leaving the garage…';
+      return void choose((current = names[at])).then(() => leaving && close());
     } else return;
     caption();
   });

@@ -10,7 +10,8 @@ sudoku, crossword and etc. keeping the open world car game that has the smoothne
 option 4, "scene with floating cards", built 2026-11-28 (6.5): the drive and sudoku today, the other puzzles as each
 is built. The bike game is gone.
 The site and its puzzles are for web and phones; the open-world drive is desktop only, and no games are built inside
-the drive (the user, 2026-11-28).
+the drive (the user, 2026-11-28); space, reached by rocket from the drive, is the one exception (the user, 2026-12-30:
+Phase 13).
 
 Single player. Roads are empty: no traffic and no traffic lights (only the opt-in chase mode's police).
 Lanes, road signs and petrol pumps are in.
@@ -178,7 +179,8 @@ Exit status (2026-10-26):
     stalled 50–120 ms. Plants are now plain meshes with an InstancedBufferGeometry and per-instance attributes, all
     sharing one shader.
   - A rebase moved thousands of colliders one by one (~69 ms). Each tile's colliders now hang off one fixed body.
-  - First sight of a café, station, wall or plant compiled its shader. A warm-up compiles them behind the landing.
+  - First sight of a café, station, wall or plant compiled its shader. A warm-up compiled them behind the landing; since
+    2026-12-31 they are made as they come into view (`src/shaders.ts`, Phase 13 step 10).
   - Starting the AudioContext blocked ~130 ms on the first key. It is created at load and resumed on the first key.
 - The map lag: tiles are drawn by two workers into cached bitmaps (`src/mapworker.ts`), so panning and zooming only
   move pictures; the 3D scene is not rendered while the map covers it; POI road clearance uses the bucketed index
@@ -1649,6 +1651,102 @@ Notes:
   woods and ground; the map; 154 tests.
 - Not checked: the new sounds by ear; a real phone.
 - Everything is shaped in code, for the user to judge; any piece could be replaced by a picked model.
+
+### Phase 13: space (approved 2026-12-30, built 2026-12-31, awaiting review)
+
+From Open Road by rocket to the planets, the stars, a black hole and back. Real: gravity, orbits, where the planets are
+today, air and entry heat, bent light, slowed time, the star and galaxy catalogues. Invented, only these: an engine that
+pushes 1 g for days, the wormhole maker, what lies past the singularity, and a station that always comes by just as a ship
+gets to orbit (`meet` in `bodies.ts`; a real one would take hours to catch). This drops the rule of 2026-11-28 that no other
+game lives inside the drive. Computers only. Everything is in `src/space/`, loaded when a rocket is boarded; the drive waits.
+
+Try it: `?play&place=launch` (stop on the yellow box, F), or straight out there with `?play&space=mars` (any id in `bodies.ts`,
+the station's `chakra` too,
+or any name on the star map: `space=kaal`, `space=crab`, `space=betelgeuse`, `space=andromeda`; `space=shelves` for the end).
+
+1. Proof (done 2026-12-30, not kept): timed on the M4 Air at 2880×1620: the air 3.7 to 6.8 ms, the black hole 6.0 to 6.3 ms,
+   against PAFE's 11.7. The library named in the plan, `@takram/three-atmosphere`, does only the Earth by its own README, so
+   the air is ours (`air.ts`): no new dependency.
+2. Launch and return (2026-12-31): the launch site (`src/world/launch.ts`, `src/launchview.ts`), 3.4 km from the start,
+   on the coast north of the first road; the count, the climb into the cloud and the way home (`src/voyage.ts`); flight
+   (`flight.ts`, pure and tested): one Newtonian ship, air with drag and heat, an autopilot that goes up, across, round and down.
+3. The solar system: 38 worlds (`bodies.ts`), where they are today, each with its own air and ground (`globe.ts`, `ground.ts`). Saturn's
+   rings are ice you can fly among (`rings.ts`), and one moonlet stands in for the propellers Cassini saw there.
+4. Wormholes (2026-12-31): a tank that fills in three minutes, faster near a star; M is the star map (`starmap.ts`, `atlas.ts`),
+   H opens one to the place chosen, or to the star the nose is on. The other side is seen in its mouth before you go through
+   (`wormhole.ts`, after James and others 2015). 119,625 stars, 6,445 planets known round them; a star with none known gets
+   some from its number, and its note says so (`systems.ts`).
+5. The black hole (2026-12-31): Kaal, 100 million Suns, in the heart of Andromeda; its light is followed ray by ray through
+   Kerr's space (`hole.ts`; `kerr.ts` is the same in plain numbers, tested), outside and inside. W and S go down and up a turn
+   at a time to the last stable orbit, where an hour is seven years at home; hold W there to let go (`plunge.ts`). Three real
+   ones too (Sagittarius A*, Cygnus X-1, Gaia BH1): the light ones tear the ship apart first, as they would.
+6. The shelves (2026-12-31): past the end of the fall, the travel log as books in four directions (`fourth.ts`, pure and tested;
+   `tesseract.ts` draws it): Q and E go along a shelf's hours, Space pushes the book out, and the drive begins again on that
+   road at that hour of that season.
+7. The rest of the sky (2026-12-31): 43,535 galaxies where 2MRS measured them, each to be entered (`galaxies.ts`, pure and tested;
+   `whirl.ts` works out once what each looks like from where the ship is). A wormhole comes out by a star over its disc; its own
+   stars and the black hole in its middle are on the map's second tab, and the third shows the walls and rooms the galaxies near
+   us make. Three pulsars (the Crab, Vela, B1919+21), by hand like the black holes. At a star of more than eight Suns N runs its
+   clock on to its end (`nova.ts`, pure and tested; `burst.ts` draws the wreck and the beams): the ship watches from a quarter of
+   a light year, then goes in to what is left; a wormhole from there comes back to now. Nothing large on the screen flickers
+   faster than about twice a second: a pulsar that turns faster is drawn as the two cones its beams go round.
+8. Finish (2026-12-31): all sound is made as it plays, no files (`sound.ts`): the engine through the hull, the
+   air by its real pressure, a pulsar at its real rate, a tick for every day that goes by at home at the last orbit, and an organ
+   that plays our own chords. E turns the music off and on, V all sound; every key is on the card (Esc). Trips are stamped in
+   the travel log.
+
+   Measured on the M4 Air at 2880×1620, Medium: seven minutes at Mars, mostly low over it, then Kaal and the Crab, 60 fps with no
+   late frame at full scale, the GPU at 7 to 10 ms a frame (95 of 100 frames under 11.5; PAFE's limit is 11.7). A wormhole takes the
+   scale to 0.75 while it is open; the first one of a visit drops about eight frames as the black hole's shader is made. The
+   whole way (launch, orbit, Kaal, the fall, the shelves, a road again) was played by keys in one go, about five minutes; the
+   launch, the landing and one of each kind of place were also seen on WebGL 2. Not heard by anyone yet, nor tried on another machine.
+
+9. The station (2026-12-31). Of three looks for the ship (Figma "puzzlecafe — ship", GMpFtDJ8XCkogu8ffplWME) the user kept all
+   three: the wheel, Chakra, is a station, and the other two, Hamsa and Garuda, stand on it. It is 136 m across and 420 km up.
+   The wheel turns once in 16.3 seconds, which makes weight as at home on its floor; the hub and the deck on it stand still, so
+   that a ship can land. A launch goes there: the booster, orbit, the station coming up out of the dark, and down on to the deck
+   by itself (or by hand; a slow touch pushes the ship off, a fast one breaks it). There 1 and 2 choose the ship, W or R lifts
+   off, Q goes home, M anywhere else. The pad at home shows the ship last flown. Numbers in `chakra.ts` (pure, tested with
+   `flight.ts` in `chakra.test.ts`), the picture in `station.ts`. Both ships fly the same.
+
+10. Fixes after the checks (2026-12-31).
+    - High: the booster had no flame (a `fragmentNode` writes one target, and High draws the drive into two). Smoke, dust and
+      near rain wrote over the normals that ambient occlusion reads, which left hard-edged dark boxes on the pad and black
+      raindrops; they blend now.
+    - WebGL 2: the Earth from the station was flecked and banded. Depth there goes from −1 to 1, so one step at 420 km was some
+      60 km; worlds and rings now write their own (`reversed` in `globe.ts`). Its GPU timer read twice too much, and PAFE held it
+      at 30 fps and half scale; without that timer it holds 60 at full scale (1440×810).
+    - Space stayed at half scale for 25 s after a launch's smoke. PAFE now keeps separate levels for the drive, a launch and
+      space. By the player's way on a 3840×2160 screen, 60 fps in space: Medium at 2880×1620 (was 1440×810), High at 2304×1296
+      (was 1920×1080).
+    - The loading screen stays until frames come: `?space=` on High froze for 13 s after it.
+    - Loading. The loading screen waited for every shader in the game, some 165, and `compileAsync` made them for the canvas, not
+      for the pass the drive is drawn in, so all were made twice. It now waits for what the first view shows; the rest are made
+      as things come into view (`src/shaders.ts`), one at a time with rests between, and a thing whose shader is not there yet is
+      left out of the picture until it is: a few frames, far off as a rule. The warm-up is gone, and a new kind of thing needs no
+      sample in it. By the rocket on WebGL 2 (Medium, 1440×810, M4): 45 → 10.5 s the first time (macOS keeps the compiled
+      shaders), 10 to 14 → 3.5 to 5 s later; High at twice the pixels 13 to 14 → 4 to 6 s later. WebGPU the first time: 31.5 →
+      6.5 to 9 s. PAFE is not shown the frames that shaders took time of (`shaders.busy`): it would take them for a slow
+      processor and halve the frame rate.
+    - The climb. During the count space's first picture is drawn under the drive's, with everything on the way up in it, until
+      nothing is missing from it. The count holds at seven until then: about 3 s the first time, a second or so later. On WebGL 2
+      the climb stopped for up to 4.1 s the first time and 0.4 s later; from ignition on there are no stops now, on Medium and
+      High, there and on WebGPU, nor with the processor slowed 2.5 times (it lost 1.4 s of the climb there).
+    - Found on the way: things of a plain material kept the mist and the darkness there were when they were first drawn
+      (`daylight.ts`: its uniforms go out with every drawing now); smoke hung still over the landing pad after coming home;
+      another car from the garage remade every shader, a stop of 0.7 s (three makes them anew when the lights change order).
+    - Traps: a light added, taken away or moved to another place among the scene's children remakes every shader. Something
+      additive that is dark must have an alpha of 0 too, or what is behind it blooms.
+    - Left: the first time ever on WebGL 2, single stops of 0.1 to 0.2 s as new kinds of things come into view, and in the count
+      (Metal finishes a shader when it is first drawn with). On High FXAA rubs out nearly all the stars at night, as it did
+      before.
+
+What it moved on the ground: the launch site stands where the farm nearest the start was, and Durgapur Wind Farm is where Chitra
+Array was.
+
+Data and credits (`art-src/space/README.md` has each file's source): planets' maps from Solar System Scope (CC BY 4.0) and
+NASA/USGS; stars from HYG 4.1 (CC BY-SA 4.0); planets of other stars from the NASA Exoplanet Archive; galaxies from 2MRS.
+The first two must be named on the site.
 
 ### Not planned
 Photo mode, interiors, multiplayer, shared sticky notes. No traffic and no traffic lights, by

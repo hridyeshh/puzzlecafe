@@ -181,7 +181,7 @@ export function createCorn(ground: (x: number, z: number, out: Ground) => boolea
   body.setAttribute('normal', new THREE.BufferAttribute(normals, 3).setUsage(THREE.DynamicDrawUsage));
   body.setAttribute('lift', new THREE.BufferAttribute(lift, 1).setUsage(THREE.DynamicDrawUsage));
   body.setIndex(new THREE.BufferAttribute(index, 1).setUsage(THREE.DynamicDrawUsage));
-  body.setDrawRange(0, 3); // one empty triangle, so its shader is made before the drive with the rest
+  body.setDrawRange(0, 0);
   body.boundingSphere = new THREE.Sphere(new THREE.Vector3(), CORN_HALF * 2);
   const shell = new THREE.Mesh(body, shellMaterial);
   shell.name = 'corn shell';
@@ -198,7 +198,7 @@ export function createCorn(ground: (x: number, z: number, out: Ground) => boolea
   const edgeAttrs = [new THREE.InstancedBufferAttribute(edgeAt, 4), new THREE.InstancedBufferAttribute(edgePick, 1)];
   edgeGeometry.setAttribute('cAt', edgeAttrs[0]);
   edgeGeometry.setAttribute('cPick', edgeAttrs[1]);
-  edgeGeometry.instanceCount = 1; // an empty plant, so its shader is made before the drive with the rest
+  edgeGeometry.instanceCount = 0;
   const edges = new THREE.Mesh(edgeGeometry, edgeMaterial);
   edges.name = 'corn edges';
   edges.frustumCulled = false;

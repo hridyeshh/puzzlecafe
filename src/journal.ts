@@ -1,4 +1,5 @@
 // What the journal (J) and the map say of a place in the travel log: a line on each. Pure: from the stamp and the world.
+import type { Shelf } from './space/fourth.ts';
 import { type Stamp, stamps } from './travel.ts';
 import type { Mark } from './world/landmarks.ts';
 import type { World } from './world/world.ts';
@@ -43,6 +44,7 @@ const OTHERS: Partial<Record<Stamp['kind'], string[]>> = {
   lake: ['Still enough to hold the whole sky.'],
   glacier: ['It is moving too, only slower than you.'],
   airport: ['Everyone here is on the way to somewhere. The runway is open to cars.'],
+  launch: ['The road ends here. The rest of the way is up.'],
   balloons: ['They go up before the sun does, and nobody steers.'],
   train: ['You got there first. The train did not seem to mind.'],
   fair: ['Lights, a wheel, sugar in the air. By morning it is a field again.'],
@@ -61,7 +63,17 @@ export function lineOf(world: World, s: Stamp): string {
     const o = f.wonders.list.find((w) => w.name === s.name);
     return o ? `${sentence(o.tag)} After ${o.after}.` : '';
   }
+  if (s.kind === 'space') return s.of || 'Farther out than any road goes.';
   if (s.kind === 'island') return sentence(f.isles.list.find((i) => i.name === s.name)?.tag ?? 'an island');
   const lines = (s.kind === 'landmark' ? LANDMARKS[s.of as Mark] : OTHERS[s.kind]) ?? [''];
   return lines[Math.abs(Math.round(s.x) * 7 + Math.round(s.z)) % lines.length];
+}
+
+/** The log as the shelves past a black hole have it (space/fourth.ts): where the ship left from and when, then what was found, newest first; and the cities on the map while that is little. */
+export function shelvesOf(world: World, site: { name: string; x: number; z: number }, day: string, hour: number): Shelf[] {
+  const found = places(world).filter((s) => s.kind !== 'space' && s.kind !== 'launch').reverse().map((s): Shelf => ({ name: s.name, note: lineOf(world, s), day: s.day, x: s.x, z: s.z }));
+  const known: Shelf[] = [{ name: 'Where you set out', note: 'The coast road, and no idea yet how far it went.', day, ...world.spawn() }, ...world.fields.cities.map((c) => ({ name: c.name, note: CITIES[c.kind] ?? '', day, x: c.x, z: c.z }))];
+  const list = [{ name: site.name, note: OTHERS.launch![0], day, hour, x: site.x, z: site.z }, ...found];
+  if (list.length < 12) list.push(...known.filter((c) => !found.some((s) => s.name === c.name)));
+  return list.slice(0, 64); // as many as there is room for on the page of names (space/tesseract.ts)
 }

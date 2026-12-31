@@ -48,8 +48,7 @@ const LINKS = { causeway: 'Causeway', leap: 'Leaping Bridge', red: 'Red Bridge',
 export function regionAt(f: Fields, x: number, z: number): { id: string; name: string; biome: Biome; x: number; z: number } {
   const c = f.cityAt(x, z, 50);
   if (c) return { id: `city ${c.kind}`, name: c.name, biome: 'country', x: c.x, z: c.z };
-  const p = f.airport;
-  if (p && Math.hypot(x - p.x, z - p.z) < p.ring + 50) return { id: 'airport', name: p.name, biome: 'country', x: p.x, z: p.z };
+  for (const p of [f.airport, f.launch]) if (p && Math.hypot(x - p.x, z - p.z) < p.ring + 50) return { id: p.name, name: p.name, biome: 'country', x: p.x, z: p.z };
   const link = f.isles.on(x, z);
   if (link) return { id: `isle ${link.isle.id} ${link.l.kind}`, name: `${link.isle.name} ${LINKS[link.l.kind]}`, biome: 'coast', x: link.isle.x, z: link.isle.z };
   const isle = f.isles.at(x, z, 250);

@@ -365,24 +365,6 @@ function scatter(name: Scattered, least: number) {
     },
   };
 }
-/** Small meshes in the pieces' materials, to compile their shaders before any stream in. */
-export function pieceSamples(): { meshes: THREE.Mesh[]; dispose(): void } {
-  const { mesh, at } = batch('stone', 1);
-  at.array[3] = 1;
-  mesh.onBeforeShadow = mesh.onAfterShadow = () => {};
-  (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 1;
-  const small = NAMES.map((n) => scatter(n, 1));
-  for (const o of small) o.fill([[0, 0, 0, 1, 1, 1, 1, 1]]);
-  const meshes = [mesh, ...small.map((o) => o.mesh)];
-  for (const m of meshes) m.visible = true;
-  return {
-    meshes,
-    dispose() {
-      drop(mesh);
-      for (const o of small) o.drop();
-    },
-  };
-}
 
 /** Every loaded tile's pieces, drawn about `origin` (the floating origin's world place). */
 export function createThings(scene: THREE.Scene, origin: { x: number; z: number }) {

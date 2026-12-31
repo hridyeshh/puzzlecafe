@@ -12,6 +12,7 @@ import type { Drive } from './today.ts';
 import { type Stamp, stamps } from './travel.ts';
 import { themeOf } from './world/cities.ts';
 import { airportStart } from './world/airport.ts';
+import { launchStart } from './world/launch.ts';
 import { CORN_HALF } from './world/corn.ts';
 import { type Site, circuit, trackStart } from './world/tracks.ts';
 import { BIOMES, type Biome, SIGHTS, biomeAt, findPlace, findSight, isleStart, regionAt, roadNear, skywayStart, wonderStart } from './world/places.ts';
@@ -84,15 +85,15 @@ const span = (m: number) => (m < 950 ? `${Math.max(50, Math.round(m / 50) * 50)}
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** Map badges by place kind: fill, letters, and what the legend calls it. */
-const BADGES = { cafe: ['#15171c', 'pb', 'café'], bookstore: ['#2f5d46', 'bk', 'books'], station: ['#1f8a83', 'F', 'fuel'], track: ['#d62828', 'RT', 'track'], airport: ['#3f5f8a', 'A', 'airport'] } as const;
+const BADGES = { cafe: ['#15171c', 'pb', 'café'], bookstore: ['#2f5d46', 'bk', 'books'], station: ['#1f8a83', 'F', 'fuel'], track: ['#d62828', 'RT', 'track'], airport: ['#3f5f8a', 'A', 'airport'], launch: ['#14161c', '↑', 'launch site'] } as const;
 
 /** What the travel log calls its stamps: one, several. */
 const STAMPS: Record<Stamp['kind'], [string, string]> = {
   today: ['Day’s drive', 'days’ drives'], waterfall: ['Waterfall', 'waterfalls'], pass: ['Mountain pass', 'passes'], city: ['City', 'cities'],
-  cafe: ['Café', 'cafés'], lake: ['Lake', 'lakes'], glacier: ['Glacier', 'glaciers'], airport: ['Airport', 'airport'],
+  cafe: ['Café', 'cafés'], lake: ['Lake', 'lakes'], glacier: ['Glacier', 'glaciers'], airport: ['Airport', 'airport'], launch: ['Launch site', 'launch site'],
   balloons: ['Balloons at dawn', 'balloons'], train: ['Beat the train', 'trains beaten'], fair: ['Village fair', 'fairs'],
   island: ['Island', 'islands'], tunnel: ['Undersea tunnel', 'tunnels'], skyway: ['Skyway', 'skyways'], landscape: ['Landscape', 'landscapes'], landmark: ['Landmark', 'landmarks'],
-  salt: ['Salt flat', 'salt flats'],
+  salt: ['Salt flat', 'salt flats'], space: ['Out in space', 'worlds in space'],
 };
 
 export function createMap(world: World, actions: MapActions, today: Drive | null) {
@@ -118,7 +119,7 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
     '<section><h3>Cities</h3><ul class="rows cities"></ul></section>' +
     '<section class="sights"><h3>Landscapes</h3></section>' +
     '<section><h3>Islands and sky roads</h3><ul class="rows wonders"></ul></section>' +
-    '<section><h3>Tracks and airport</h3><ul class="rows tracks"></ul></section>' +
+    '<section><h3>Tracks, airport and launch site</h3><ul class="rows tracks"></ul></section>' +
     '<section><h3>Nearest</h3><div class="chips"></div></section>' +
     '<section class="log"><h3>Travel log</h3><p></p><ul class="rows"></ul><div class="chips"><button type="button" class="chip diary" title="Every place found, and what the cities have told you (J)">Open the journal</button></div></section>' +
     '<section><h3>Your pins</h3><div class="inks" role="group" aria-label="Colour of new pins"></div><ul class="rows pins"></ul><p class="empty"></p></section>' +
@@ -290,6 +291,14 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
     );
     $('.tracks').append(r.li);
     trackRows.push({ t: airport, away: r.away });
+  }
+  const { launch } = world.fields;
+  if (launch) {
+    const r = row(launch.name, 'Launch site · drive to the rocket, and go', () =>
+      goTo({ x: launch.x, z: launch.z, title: launch.name, note: `Launch site · ${far(launch.x, launch.z)} away`, road: launchStart(launch), place: 'launch' }, 3),
+    );
+    $('.tracks').prepend(r.li);
+    trackRows.push({ t: launch, away: r.away });
   }
   $('.tracks').closest('section')!.hidden = trackRows.length === 0;
 
@@ -546,11 +555,11 @@ export function createMap(world: World, actions: MapActions, today: Drive | null
       name(city.name, x, y, `700 ${size * dpr}px ui-serif, Georgia, serif`, CITY, 6 * dpr);
       if (ZOOMS[zoom] <= 24) name(themeOf(city).tag, x, y + (size * 0.5 + 11) * dpr, `600 ${12 * dpr}px system-ui, sans-serif`, INK, 4 * dpr);
     }
-    // The race tracks and the airport: a badge at each, named when close enough to care.
-    for (const t of [...world.fields.tracks, ...(airport ? [airport] : [])]) {
+    // The race tracks, the airport and the launch site: a badge at each, named when close enough to care.
+    for (const t of [...world.fields.tracks, ...[airport, launch].filter((s) => s !== null)]) {
       const [x, y] = [ox + t.x / m, oy + t.z / m];
       if (x < -100 * dpr || x > w + 100 * dpr || y < -100 * dpr || y > h + 100 * dpr) continue;
-      const [fill, label] = t === airport ? BADGES.airport : BADGES.track;
+      const [fill, label] = t === airport ? BADGES.airport : t === launch ? BADGES.launch : BADGES.track;
       if (ZOOMS[zoom] <= 24) {
         badge(x, y, fill, label, dpr);
         name(t.name, x, y + 22 * dpr, `600 ${12 * dpr}px system-ui, sans-serif`, INK, 4 * dpr);

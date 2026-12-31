@@ -66,6 +66,7 @@
       #garage { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; font: 600 clamp(26px, 3.4vw, 38px) ui-serif, Georgia, serif; text-shadow: 0 2px 14px rgb(0 0 0 / 0.6); pointer-events: none; white-space: nowrap; }
       #garage > .dim:last-child { font: 500 14px system-ui, sans-serif; }
       body.in-garage :is(#hud, #hint, #help, #wanted, #laps, #place, #gps, #story) { display: none; }
+      body.aboard :is(#hud, #help, #wanted, #laps, #gps, #story, #panel) { display: none !important; }
       .clock { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
       #hint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); font: 500 14px/1.3 system-ui, sans-serif; pointer-events: none; }
       #help { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 4px; font: 13px/1.4 system-ui, sans-serif; pointer-events: none; }

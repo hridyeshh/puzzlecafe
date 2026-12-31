@@ -118,8 +118,6 @@ export function createPlaneView(scene: THREE.Scene, planes: ReturnType<typeof cr
   return {
     sky,
     low,
-    /** Copies to compile their shaders with during the warm-up. */
-    warmers: () => [Object.assign(low.clone(), { visible: true }), Object.assign(new THREE.Mesh(geometry, material), { frustumCulled: false })],
     /** Place them, `dt` s on, for a camera at local `eye`; `origin` is the floating origin. */
     update(dt: number, eye: THREE.Vector3, origin: { x: number; z: number }) {
       clock += dt;

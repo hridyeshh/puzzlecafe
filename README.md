@@ -43,6 +43,7 @@ Open today's puzzle, or get in a car and drive. The road never ends, the clock k
 - **Race tracks** by the road: kerbs, grandstands, pits and floodlights, and a lap timer that keeps your best.
 - **Smooth on any device.** PAFE, the adaptive fidelity engine, keeps the GPU at 70% of each frame by trading resolution, shadows and bloom, so frames stay on time and a fanless laptop stays cooler ([`pafe/`](pafe/README.md)).
 - **A garage** of cars made from the concept art (B), **nitro** (Shift), and an opt-in **chase mode** (P) with police cars and a helicopter.
+- **A rocket** on the coast north of the start (F beside it), and all of space past the clouds: a station that turns, with two ships to choose from, the planets where they are today, real stars and galaxies, wormholes to any of them, and a black hole with something past its end. Real physics but for four things, named in `PLAN.md` (Phase 13).
 - **A map** (M) of anywhere, drawn without loading it: badges for cafés, bookstores and fuel, region names, travel buttons, and pins in the stickynotes highlighter colours.
 
 ### The one rule
@@ -60,7 +61,7 @@ Generation code (`src/world/`) imports no DOM and no renderer and never calls `M
 | Store the world | Everything is recomputed from the seed, on demand |
 | Need a server to play | Puzzle progress, settings and pins live in the browser; accounts (coming) only sync them, and visitors never call a server |
 | Put the drive on phones | The site and its puzzles work on phones; the open-world drive is for computers |
-| Build games inside the drive | The drive is one card on the table; each puzzle is its own page |
+| Put puzzles inside the drive | The drive is one card on the table; each puzzle is its own page. The one way out of the drive is up, by the rocket |
 | Draw as fast as the screen refreshes | At most one frame per 1/60 s (a 120 Hz screen gets an even 60), and the GPU kept at 70% of each frame, not flat out |
 
 ---
@@ -299,6 +300,8 @@ A gamepad drives too (stick to steer, triggers for throttle and brake, A for nit
 | `?sudoku` (any game's id) | Straight to that game |
 | `?at=x,z,yaw` | Start there |
 | `?place=coast\|country\|mountains\|desert\|city` (`&from=x,z`) | Start on the nearest road of that kind |
+| `?place=launch` | Start by the rocket |
+| `?space=mars` (a world's id, the station's `chakra`, or any name on the star map: `kaal`, `betelgeuse`, `andromeda`; `shelves`) | Start out there |
 | `?t=17.5` | Start at that hour |
 | `?weather=clear\|cloudy\|fog\|rain\|snow`, `?season=spring\|summer\|autumn\|winter` | Start in it |
 | `?car=coupe\|roadster\|interceptor\|armoured` | Drive that car (also `champagne\|green\|silver\|red`, the procedural roadster) |

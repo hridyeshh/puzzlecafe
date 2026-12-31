@@ -53,7 +53,6 @@ export function createBalloonView(scene: THREE.Scene, flock: ReturnType<typeof c
   const m = new THREE.Matrix4();
 
   return {
-    meshes, // to be shown once in the warm-up, for their shaders
     update(origin: { x: number; z: number }) {
       for (const mesh of meshes) {
         mesh.visible = flock.up.length > 0;

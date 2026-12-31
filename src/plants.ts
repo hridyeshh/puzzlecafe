@@ -918,23 +918,6 @@ function pictureRecords(records: Float32Array, dx: number, dz: number) {
   return { at, own };
 }
 
-/** One of everything, for compiling the shaders before any plant is in sight. */
-export function floraSamples(): { meshes: THREE.Mesh[]; dispose(): void } {
-  const batches = [TREE, ROCK].map((kind) => plantBatch(kind, 1));
-  for (const m of batches.flatMap((b) => b.meshes)) {
-    (m.geometry as THREE.InstancedBufferGeometry).instanceCount = 1;
-    m.visible = true;
-  }
-  const far = pictureBatch(1);
-  far.mesh.geometry.instanceCount = 1;
-  return {
-    meshes: [...batches.flatMap((b) => b.meshes), far.mesh],
-    dispose() {
-      for (const b of batches) dropBatch(b.meshes);
-      dropPictures(far.mesh);
-    },
-  };
-}
 function dropPictures(mesh: THREE.Mesh) {
   mesh.removeFromParent();
   for (const name of ['position', 'uv', 'normal']) mesh.geometry.deleteAttribute(name); // shared

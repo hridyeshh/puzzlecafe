@@ -90,15 +90,13 @@ export function createDeep(scene: THREE.Scene) {
     get on() {
       return deep.value > 0.5;
     },
-    /** Show it all for the first frame, so its shaders are ready before it is needed. */
-    warm(on: boolean) {
-      dome.visible = life.visible = on;
-    },
-    /** `dt` s on: `under` the sea or not; `along(s)`: the point s m ahead along the tunnel from the camera (x, road's height, z and its direction), local. */
-    update(dt: number, camera: THREE.Camera, under: boolean, along: ((s: number) => [number, number, number, number, number]) | null) {
+    /** `dt` s on: `near` the tunnel, `under` the sea or not; `along(s)`: the point s m ahead along the tunnel from the camera (x, road's height, z and its direction), local. */
+    update(dt: number, camera: THREE.Camera, near: boolean, under: boolean, along: ((s: number) => [number, number, number, number, number]) | null) {
       deep.value = Math.min(1, Math.max(0, deep.value + (under ? dt : -dt) * 2.5));
-      dome.visible = deep.value > 0.5;
-      life.visible = dome.visible && !!along;
+      const on = deep.value > 0.5;
+      dome.visible = on || near; // on the way down at no size, for its shader to be there by the time it is all there is to see
+      dome.scale.setScalar(on ? 1 : 0);
+      life.visible = on && !!along;
       dome.position.copy(camera.position);
       if (!life.visible || !along) return;
       clock += dt;

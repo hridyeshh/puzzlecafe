@@ -14,9 +14,9 @@ const PAINT = 0.075; // m over the ground: just over the road's surface (chunk.t
 const STANDS = [-70, -20]; // where along the apron planes are parked
 const FRONT = 48; // the terminal's wall on the apron
 
-const std = (hex: number, roughness = 0.8, metalness = 0) => new THREE.MeshStandardNodeMaterial({ color: hex, roughness, metalness });
+export const std = (hex: number, roughness = 0.8, metalness = 0) => new THREE.MeshStandardNodeMaterial({ color: hex, roughness, metalness });
 /** Something that glows `strength` at night, and a little by day. */
-function lamp(hex: number, strength: number, day = 0.6) {
+export function lamp(hex: number, strength: number, day = 0.6) {
   const m = std(0x222222, 0.5);
   m.emissiveNode = color(hex).mul(night.mul(strength).add(day));
   return m;

@@ -147,8 +147,6 @@ export function createRailView(scene: THREE.Scene, physics: RAPIER.World, world:
   }
 
   return {
-    /** What to show once in the warm-up, for the shaders. */
-    warm: () => [...head, ...coaches, goal],
     /** The car is at world (x, z). */
     update(x: number, z: number, origin: { x: number; z: number }) {
       const by = rails.near(x, z, 1900);

@@ -25,9 +25,9 @@ const LONG = 11_000;
 const WORD: Record<Exclude<Goal, 'city'>, string> = { waterfall: 'falls', cafe: 'café', pass: 'pass', lake: 'lake', glacier: 'glacier' };
 
 /** What to call the `kind` at (x, z): the region's name and what it is. */
-function nameOf(world: World, kind: Goal | 'airport', x: number, z: number): string {
+function nameOf(world: World, kind: Goal | 'airport' | 'launch', x: number, z: number): string {
   const region = regionAt(world.fields, x, z).name || 'Seaside';
-  return kind === 'city' || kind === 'airport' || (kind === 'pass' && region.endsWith('Pass')) ? region : `${region} ${WORD[kind]}`;
+  return kind === 'city' || kind === 'airport' || kind === 'launch' || (kind === 'pass' && region.endsWith('Pass')) ? region : `${region} ${WORD[kind]}`;
 }
 
 /** The middle of pass p's crest. */
@@ -100,7 +100,7 @@ export interface Find {
 export function found(world: World, x: number, z: number, speed: number, y = 0): Find[] {
   const f = world.fields;
   const out: Find[] = [];
-  const add = (kind: Goal | 'airport', px: number, pz: number) => out.push({ kind, name: nameOf(world, kind, px, pz), x: px, z: pz });
+  const add = (kind: Goal | 'airport' | 'launch', px: number, pz: number) => out.push({ kind, name: nameOf(world, kind, px, pz), x: px, z: pz });
   const city = f.cityAt(x, z, 0);
   if (city) add('city', city.x, city.z);
   const sky = city && skyway(city);
@@ -111,11 +111,10 @@ export function found(world: World, x: number, z: number, speed: number, y = 0):
   if (under?.l.kind === 'tunnel' && under.h < -14) out.push({ kind: 'tunnel', name: `${under.isle.name} Undersea Tunnel`, x: under.l.x[0], z: under.l.z[0] });
   const sight = f.wonders.by(x, z);
   if (sight) out.push({ kind: 'landscape', name: sight.name, x: sight.x, z: sight.z });
-  for (const l of world.landmarks.known(x, z, 420)) if (l.name && Math.hypot(l.x - x, l.z - z) < l.r + 200) out.push({ kind: 'landmark', name: l.name, of: l.kind, x: l.x, z: l.z }); // seen from the road by it
+  for (const l of world.landmarks.known(x, z, 700)) if (l.name && Math.hypot(l.x - x, l.z - z) < l.r + 200) out.push({ kind: 'landmark', name: l.name, of: l.kind, x: l.x, z: l.z }); // seen from the road by it
   const pan = f.pans.on(x, z);
   if (pan) out.push({ kind: 'salt', name: saltName(f, pan), x: pan.x, z: pan.z });
-  const port = f.airport;
-  if (port && Math.hypot(port.x - x, port.z - z) < port.ring - 60) add('airport', port.x, port.z); // in by its lane, past the ring road
+  for (const [kind, port] of [['airport', f.airport], ['launch', f.launch]] as const) if (port && Math.hypot(port.x - x, port.z - z) < port.ring - 60) add(kind, port.x, port.z); // in by its lane, past the ring road
   for (const c of f.rivers.near(x - 200, z - 200, x + 200, z + 200).courses) {
     if (c.ice) continue;
     for (let k = 0; k + 1 < c.x.length; k++) if (c.level[k] - c.level[k + 1] > 7 && Math.hypot(c.x[k + 1] - x, c.z[k + 1] - z) < 200) add('waterfall', c.x[k + 1], c.z[k + 1]);

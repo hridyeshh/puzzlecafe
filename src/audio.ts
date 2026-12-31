@@ -7,9 +7,27 @@
 import type { Call } from './birds.ts';
 import { EARTH, SETTS } from './world/roads.ts';
 
+/** Two seconds of it, round and round: `brown` is deep, like surf. */
+export function noise(c: BaseAudioContext, brown: boolean) {
+  const buffer = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+  const data = buffer.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < data.length; i++) {
+    const white = Math.random() * 2 - 1;
+    last = brown ? (last + 0.02 * white) / 1.02 : white; // brown noise is a leaky walk: deep, like surf
+    data[i] = brown ? last * 3.5 : white;
+  }
+  const source = c.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+  source.start();
+  return source;
+}
+
 export function createAudio() {
   let ctx: AudioContext | null = null;
   let master: GainNode;
+  let land: GainNode; // all that is heard on the drive
   let engineA: OscillatorNode;
   let engineB: OscillatorNode;
   let engineTone: BiquadFilterNode;
@@ -49,27 +67,13 @@ export function createAudio() {
   let beat = 0; // the radio's next step and when it sounds
   let due = 0;
 
-  function noise(c: AudioContext, brown: boolean) {
-    const buffer = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-    const data = buffer.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < data.length; i++) {
-      const white = Math.random() * 2 - 1;
-      last = brown ? (last + 0.02 * white) / 1.02 : white; // brown noise is a leaky walk: deep, like surf
-      data[i] = brown ? last * 3.5 : white;
-    }
-    const source = c.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    source.start();
-    return source;
-  }
-
   function build() {
     const c = (ctx = new AudioContext());
     master = c.createGain();
     master.gain.value = muted ? 0 : 0.5;
     master.connect(c.destination);
+    land = c.createGain();
+    land.connect(master);
 
     engineA = c.createOscillator();
     engineA.type = 'sawtooth';
@@ -81,7 +85,7 @@ export function createAudio() {
     engineGain.gain.value = 0;
     engineA.connect(engineTone);
     engineB.connect(engineTone);
-    engineTone.connect(engineGain).connect(master);
+    engineTone.connect(engineGain).connect(land);
     engineA.start();
     engineB.start();
     // In a tunnel the engine comes back off the walls, duller each time.
@@ -93,7 +97,7 @@ export function createAudio() {
     dull.frequency.value = 900;
     back.gain.value = 0.62;
     engineGain.connect(caveGain).connect(there).connect(dull).connect(back).connect(there);
-    dull.connect(master);
+    dull.connect(land);
 
     windTone = c.createBiquadFilter();
     windTone.type = 'bandpass';
@@ -102,7 +106,7 @@ export function createAudio() {
     windGain.gain.value = 0;
     const white = noise(c, false);
     hiss = white.buffer!;
-    white.connect(windTone).connect(windGain).connect(master);
+    white.connect(windTone).connect(windGain).connect(land);
     // Tyres on loose earth: the same hiss, low and rough. On cut stones: deep noise let through once a stone.
     const crunch = c.createBiquadFilter();
     crunch.type = 'bandpass';
@@ -110,7 +114,7 @@ export function createAudio() {
     crunch.Q.value = 0.4;
     crunchGain = c.createGain();
     crunchGain.gain.value = 0;
-    white.connect(crunch).connect(crunchGain).connect(master);
+    white.connect(crunch).connect(crunchGain).connect(land);
     const thud = c.createBiquadFilter();
     thud.type = 'lowpass';
     thud.frequency.value = 210;
@@ -124,14 +128,14 @@ export function createAudio() {
     drumming.start();
     drumGain = c.createGain();
     drumGain.gain.value = 0;
-    noise(c, true).connect(thud).connect(beatGain).connect(drumGain).connect(master);
+    noise(c, true).connect(thud).connect(beatGain).connect(drumGain).connect(land);
     // Rain: the same hiss, high-passed, louder as it rains.
     const rainTone = c.createBiquadFilter();
     rainTone.type = 'highpass';
     rainTone.frequency.value = 1800;
     rainGain = c.createGain();
     rainGain.gain.value = 0;
-    white.connect(rainTone).connect(rainGain).connect(master);
+    white.connect(rainTone).connect(rainGain).connect(land);
 
     // Waves: brown noise, low-passed, swelling slowly.
     const surf = c.createBiquadFilter();
@@ -147,7 +151,7 @@ export function createAudio() {
     depth.gain.value = 0.45;
     lfo.connect(depth).connect(swell.gain);
     lfo.start();
-    noise(c, true).connect(surf).connect(swell).connect(waveGain).connect(master);
+    noise(c, true).connect(surf).connect(swell).connect(waveGain).connect(land);
 
     // Running water: the same noise without its lows and its swell; a waterfall is that, louder.
     const rapids = c.createBiquadFilter();
@@ -156,7 +160,7 @@ export function createAudio() {
     rapids.Q.value = 0.35;
     streamGain = c.createGain();
     streamGain.gain.value = 0;
-    noise(c, true).connect(rapids).connect(streamGain).connect(master);
+    noise(c, true).connect(rapids).connect(streamGain).connect(land);
 
     // Siren: a sawtooth swept up and down by a slow wail, or a fast yelp up close.
     const siren = c.createOscillator();
@@ -173,7 +177,7 @@ export function createAudio() {
     sirenTone.frequency.value = 2400;
     sirenGain = c.createGain();
     sirenGain.gain.value = 0;
-    siren.connect(sirenTone).connect(sirenGain).connect(master);
+    siren.connect(sirenTone).connect(sirenGain).connect(land);
     siren.start();
     sweep.start();
     // Helicopter: a deep rumble chopped by the blades, 18 times a second.
@@ -191,7 +195,7 @@ export function createAudio() {
     blades.start();
     rotorGain = c.createGain();
     rotorGain.gain.value = 0;
-    noise(c, true).connect(thump).connect(chop).connect(rotorGain).connect(master);
+    noise(c, true).connect(thump).connect(chop).connect(rotorGain).connect(land);
     // Nitro: a rushing hiss.
     const rush = c.createBiquadFilter();
     rush.type = 'bandpass';
@@ -199,7 +203,7 @@ export function createAudio() {
     rush.Q.value = 0.8;
     nitroGain = c.createGain();
     nitroGain.gain.value = 0;
-    white.connect(rush).connect(nitroGain).connect(master);
+    white.connect(rush).connect(nitroGain).connect(land);
     // Ambience. Crickets at night: a high tone chirping, in bursts. A city's hum: mains and far traffic.
     const cricket = c.createOscillator();
     cricket.frequency.value = 4300;
@@ -219,7 +223,7 @@ export function createAudio() {
     bursts.connect(burstDepth).connect(chirp.gain);
     cricketGain = c.createGain();
     cricketGain.gain.value = 0;
-    cricket.connect(chirp).connect(cricketGain).connect(master);
+    cricket.connect(chirp).connect(cricketGain).connect(land);
     for (const o of [cricket, trill, bursts]) o.start();
     // Cicadas: a thin band of hiss that throbs.
     const rasp = c.createBiquadFilter();
@@ -236,7 +240,7 @@ export function createAudio() {
     beats.start();
     cicadaGain = c.createGain();
     cicadaGain.gain.value = 0;
-    white.connect(rasp).connect(throb).connect(cicadaGain).connect(master);
+    white.connect(rasp).connect(throb).connect(cicadaGain).connect(land);
     // A plane low overhead: a deep roar, and the turbines' whine ahead of it.
     roar = c.createBiquadFilter();
     roar.type = 'lowpass';
@@ -249,17 +253,17 @@ export function createAudio() {
     jetPan = c.createStereoPanner();
     noise(c, true).connect(roar).connect(jetGain).connect(jetPan);
     white.connect(whine).connect(whineGain).connect(jetPan);
-    jetPan.connect(master);
+    jetPan.connect(land);
     trainGain = c.createGain();
     trainGain.gain.value = 0;
     trainPan = c.createStereoPanner();
     const low = c.createBiquadFilter();
     low.type = 'lowpass';
     low.frequency.value = 210;
-    noise(c, true).connect(low).connect(trainGain).connect(trainPan).connect(master);
+    noise(c, true).connect(low).connect(trainGain).connect(trainPan).connect(land);
     fairGain = c.createGain();
     fairGain.gain.value = 0;
-    fairGain.connect(master);
+    fairGain.connect(land);
     const mains = c.createOscillator();
     mains.frequency.value = 100;
     const rumble = c.createBiquadFilter();
@@ -271,7 +275,7 @@ export function createAudio() {
     mainsLevel.gain.value = 0.12;
     mains.connect(mainsLevel).connect(humGain);
     noise(c, true).connect(rumble).connect(humGain);
-    humGain.connect(master);
+    humGain.connect(land);
     mains.start();
     // The radio: notes go through a soft echo.
     radioGain = c.createGain();
@@ -280,9 +284,9 @@ export function createAudio() {
     echo.delayTime.value = 0.38;
     const feedback = c.createGain();
     feedback.gain.value = 0.35;
-    radioGain.connect(master);
+    radioGain.connect(land);
     radioGain.connect(echo).connect(feedback).connect(echo);
-    feedback.connect(master);
+    feedback.connect(land);
   }
   build();
 
@@ -343,7 +347,7 @@ export function createAudio() {
     far.frequency.value = 2500 + Math.min(1, level * 5) * 9000; // the air takes the highs of one far off
     gain.gain.value = level;
     pan.pan.value = side;
-    source.connect(far).connect(gain).connect(pan).connect(master);
+    source.connect(far).connect(gain).connect(pan).connect(land);
     source.start(ctx.currentTime + after);
   }
   const resume = () => void ctx?.resume();
@@ -385,7 +389,7 @@ export function createAudio() {
         beat.gain.setTargetAtTime(level * (1 - t / 1.9) ** 1.5 * (0.4 + 0.6 * Math.random()), now + t, 0.004);
         beat.gain.setTargetAtTime(0, now + t + 0.012, 0.012);
       }
-      source.connect(tone).connect(beat).connect(pan).connect(master);
+      source.connect(tone).connect(beat).connect(pan).connect(land);
       source.start(now, Math.random() * 0.05);
       source.stop(now + 2);
     },
@@ -404,7 +408,7 @@ export function createAudio() {
       if (!ctx || ctx.state !== 'running') return;
       const pan = ctx.createStereoPanner();
       pan.pan.value = side;
-      pan.connect(master);
+      pan.connect(land);
       for (const [after, long] of [[0.05, 0.9], [1.15, 1.7]]) for (const hz of [311, 370, 466]) note(ctx, ctx.currentTime + after, hz, long, level * 0.1, 'sawtooth', pan);
     },
     /** The fair's organ, a waltz of its own: `level` 0–1. */
@@ -434,6 +438,14 @@ export function createAudio() {
       roar.frequency.setTargetAtTime((260 + 900 * level) * pitch, t, 0.15);
       whine.frequency.setTargetAtTime(2300 * pitch, t, 0.15);
       jetPan.pan.setTargetAtTime(side, t, 0.1);
+    },
+    /** Where the ship's own sounds go (space/sound.ts): past the drive's. */
+    get out() {
+      return { ctx: ctx!, to: master };
+    },
+    /** How much of the drive is heard, 0–1: nothing of it from space. */
+    drive(level: number) {
+      if (ctx) land.gain.setTargetAtTime(level, ctx.currentTime, 0.5);
     },
     get muted() {
       return muted;

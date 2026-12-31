@@ -14,7 +14,7 @@ import { createFlora, plantCollider } from './plants.ts';
 import { makeProp, makeSign } from './props.ts';
 import { ARID, COLD, GRAVEL, ICE, LATERITE, RED_ROCK, ROCK, ROWS, SOIL, STRAND, TOWN, type TileMesh, VERGE, WOOD, terrainIndex } from './terrain.ts';
 import { createThings } from './things.ts';
-import { liningMesh, liningSample } from './tunnelview.ts';
+import { liningMesh } from './tunnelview.ts';
 import { LODS, THING, type Tile } from './tile.ts';
 import { grassTint, mirage, snowCover, spate, wet, winter } from './weather.ts';
 import { FOOT, ROOF, posts } from './world/blocks.ts';
@@ -479,19 +479,6 @@ const spray = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: fals
   spray.opacityNode = smoothstep(0.5, 0.08, at.length()).mul(billow.mul(0.5).add(0.6)).clamp(0, 1).mul(0.72);
 }
 
-/** Small meshes in the wall, guardrail and water materials, for compiling their shaders before any stream in. */
-export const barrierSamples = () => [liningSample(), ...[stone, steel, stream, brine].map((m) => {
-  const g = new THREE.BoxGeometry(1, 1, 1);
-  if (m === stream || m === brine) {
-    const n = g.getAttribute('position').count;
-    for (const [name, size] of [['flow', 4], ['run', 2]] as const) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * size), size));
-    g.setAttribute('dye', new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true));
-  }
-  return new THREE.Mesh(g, m);
-})];
-
-export const spraySample = () => new THREE.Sprite(spray); // the same for a waterfall's
-
 function roadGeometry(m: RoadMesh): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setIndex(new THREE.BufferAttribute(m.index, 1));
@@ -898,8 +885,6 @@ export function createStreaming(scene: THREE.Scene, physics: RAPIER.World, origi
     get count() {
       return loaded.size;
     },
-    /** For the warm-up: draw the lettering whether or not there is any. */
-    warm: (on: boolean) => lettering.warm(on),
   };
   return api;
 }

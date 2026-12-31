@@ -1764,10 +1764,5 @@ export function createCityView(physics: RAPIER.World, c: City, buildings: Blocks
         for (const l of f.layers) l.mesh.rotation.z += dt * l.spin;
       }
     },
-    /** Draw everything wherever it is (true), for compiling the shaders behind the landing page; or cull again (false). */
-    warm(on: boolean) {
-      group.visible = true;
-      group.traverse((o) => (o.frustumCulled = !on));
-    },
   };
 }

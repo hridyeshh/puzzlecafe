@@ -177,27 +177,18 @@ haze.opacityNode = night.mul(0.09).mul(smoothstep(0.2, 0.6, uv().y)).mul(normalV
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 
-export function createPoliceView(scene: THREE.Scene, chase: Chase, renderer: THREE.WebGPURenderer, camera: THREE.Camera) {
+export function createPoliceView(scene: THREE.Scene, chase: Chase) {
   const base = policeCar();
   const cars = Array.from({ length: MAX_UNITS }, () => copy(base));
   // The garage's cars, one copy per police slot each; which one a police car is, picked when it first shows.
   let fleet: ReturnType<typeof copy>[][] = [];
   let loading = false;
-  let warming = 0; // frames left showing one of each out of sight, so the real render compiles them before they are needed
   const picks = new WeakMap<Unit, number>();
-  const under = new THREE.Vector3(); // out of sight beneath the player's car
   async function load() {
     loading = true;
     const groups = (await Promise.all((Object.keys(GARAGE) as CarName[]).map((n) => garagePolice(n).catch(() => null)))).filter((g) => g !== null);
-    const next = groups.map((g) => Array.from({ length: MAX_UNITS }, () => copy(g)));
-    for (const set of next) for (const c of set) scene.add(c.group);
-    for (const set of next) {
-      set[0].group.position.copy(under);
-      [set[0].group.visible, set[0].group.frustumCulled] = [true, false];
-    }
-    await renderer.compileAsync(scene, camera);
-    fleet = next;
-    warming = 2;
+    fleet = groups.map((g) => Array.from({ length: MAX_UNITS }, () => copy(g)));
+    for (const set of fleet) for (const c of set) scene.add(c.group);
   }
   const heli = helicopter();
   const light = new THREE.SpotLight(0xfff2dc, 0, 300, 0.12, 0.4, 1.2);
@@ -210,22 +201,11 @@ export function createPoliceView(scene: THREE.Scene, chase: Chase, renderer: THR
   const [qa, qb, dir] = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Vector3()];
 
   return {
-    /** Copies of everything drawn, for the warm-up to compile. */
-    warmers: () => [copy(base).group, heli.group.clone(), beam.clone().translateY(8)].map((o) => ((o.visible = true), o)),
     /** Place the police between the last two physics steps (`alpha`), the rotors turned by `dt`; `target` is the player. */
     update(alpha: number, dt: number, target: THREE.Vector3) {
-      under.copy(target).y -= 20;
       if (chase.level && !loading) void load();
       for (const c of cars) c.group.visible = false;
       for (const set of fleet) for (const c of set) c.group.visible = false;
-      if (warming > 0) {
-        warming--;
-        for (const set of fleet) {
-          set[0].group.position.copy(under);
-          set[0].group.visible = warming > 0;
-          set[0].group.frustumCulled = warming === 0;
-        }
-      }
       for (const u of chase.units) {
         let pick = picks.get(u);
         if (pick === undefined && fleet.length) picks.set(u, (pick = Math.floor(Math.random() * fleet.length)));

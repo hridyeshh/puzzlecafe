@@ -3,6 +3,8 @@
 // into a city; and in a village its water tower, well, haystacks, cattle and washing. Pure: each is a piece of a kind
 // (drawn by ../things.ts) with its place, and the words painted on it. Decided per chunk from the roads, the stops
 // (pois.ts) and the villages.
+import { airportAt } from './airport.ts';
+import { LANDING as LAUNCH_PAD, PAD } from './launch.ts';
 import { type Area, BANYAN, CHUNK, type Footprint, GULMOHAR, PALM, type Worn } from './chunk.ts';
 import type { Landmark as Mark } from './blocks.ts';
 import type { City } from './cities.ts';
@@ -301,8 +303,8 @@ const OUT = 230; // m beyond its houses a village's own pieces may stand: its na
 export type Things = ReturnType<typeof makeThings>;
 
 /** The world's pieces; `area(cx, cz)`: the roads and stops around a chunk; `roadBy`: the point of the road nearest a place;
- * `offRail(x, z, r)`: is the railway more than r m away?; `marksOf(c)`: a city's own landmarks (blocks.ts). */
-export function makeThings(f: Fields, area: (cx: number, cz: number) => Area, villages: Villages, landmarks: Landmarks, works: Earthworks, farmland: Farmland, heightAt: (x: number, z: number) => number, roadBy: (x: number, z: number, y: number) => { x: number; z: number; h: number } | null, offRail: (x: number, z: number, r: number) => boolean, marksOf: (c: City) => Mark[]) {
+ * `offRail(x, z, r)`: is the railway more than r m away?; `inCorn(x, z)`: is it in or right by a cornfield?; `marksOf(c)`: a city's own landmarks (blocks.ts). */
+export function makeThings(f: Fields, area: (cx: number, cz: number) => Area, villages: Villages, landmarks: Landmarks, works: Earthworks, farmland: Farmland, heightAt: (x: number, z: number) => number, roadBy: (x: number, z: number, y: number) => { x: number; z: number; h: number } | null, offRail: (x: number, z: number, r: number) => boolean, inCorn: (x: number, z: number) => boolean, marksOf: (c: City) => Mark[]) {
   const seed = f.seed;
   const near: Near = { d: 0, h: 0 };
   const areaAt = (x: number, z: number) => area(Math.floor(x / CHUNK), Math.floor(z / CHUNK));
@@ -476,7 +478,7 @@ export function makeThings(f: Fields, area: (cx: number, cz: number) => Area, vi
           if (u(0) < 0.1 || works.at(r, k)) continue; // one has gone, or the road is in a cutting or on a viaduct
           const off = side * (r.half + 4.4 + u(1) * 0.8);
           const [x, z] = [r.x[k] + r.nx[k] * off, r.z[k] + r.nz[k] * off];
-          if (!owns(x, z) || f.water(x, z) < 12 || f.cityAt(x, z, 260) || f.trackAt(x, z, 40)) continue;
+          if (!owns(x, z) || f.water(x, z) < 12 || f.cityAt(x, z, 260) || f.trackAt(x, z, 40) || inCorn(x, z)) continue;
           if (junctions.some((j) => Math.hypot(j.x - x, j.z - z) < j.half + 16) || pois.some((p) => Math.hypot(p.x - x, p.z - z) < Math.max(p.pad, 8) + 9)) continue;
           if (index.near(x, z, near).d < r.half + 3 || Math.abs(heightAt(x, z) - r.h[k]) > 1.6) continue; // on another road, or up a cutting's side
           out.push([x, z, kind, (kind === BANYAN ? 0.8 : 0.95) + u(2) * 0.2, u(3) * Math.PI * 2]);
@@ -910,9 +912,16 @@ export function makeThings(f: Fields, area: (cx: number, cz: number) => Area, vi
           return k % 2 === 0 && to > k && (near(r, k) || near(r, to)) ? [{ x0: r.x[k], z0: r.z[k], x1: r.x[to], z1: r.z[to], r: r.half + 2.2, red: true }] : [];
         }),
       );
+      // The launch site's pads: nothing grows through the concrete.
+      const l = f.launch;
+      const pads = !l || Math.hypot(l.x - x0 - CHUNK / 2, l.z - z0 - CHUNK / 2) > l.ring + CHUNK ? [] : [{ u: 0, v: 0, r: PAD }, LAUNCH_PAD].map(({ u, v, r }): Worn => {
+        const [x, z] = airportAt(l, u, v);
+        return { x0: x, z0: z, x1: x, z1: z, r: r + 6 };
+      });
       return [
         ...yards,
         ...lanes,
+        ...pads,
         ...villages.near(x0, z0, x0 + CHUNK, z0 + CHUNK, 140).flatMap((v) => dress(v).worn),
         ...landmarks.near(x0, z0, x0 + CHUNK, z0 + CHUNK, TRACK).flatMap((l) => partsOf(l).worn),
         ...[...scenic(x0, z0, x0 + CHUNK, z0 + CHUNK), ...quartersIn(x0, z0, x0 + CHUNK, z0 + CHUNK)].flatMap((s) => s.worn),

@@ -152,7 +152,9 @@ PAFE steps the render scale down to stay under it, then climbs back as soon as t
 
 1. **Measure every frame.** Its interval (from `requestAnimationFrame`), the main thread's work, and the GPU's time
    from timestamp queries. three.js adds the passes' timestamps up, but on Apple GPUs passes overlap, so a night frame's
-   15 passes summed to 101 ms while the GPU was busy for 9.4. PAFE's timer takes their union.
+   15 passes summed to 101 ms while the GPU was busy for 9.4. PAFE's timer takes their union. WebGL says how long each pass
+   took but not when, and the sum read 23 ms a frame at a steady 60 fps, so there PAFE goes without a GPU timer: it sheds
+   when frames come late.
 2. **Judge once a second.** The window's 95th-percentile GPU and CPU time against the target (headroom times the frame
    budget), with a deadband: shed when over by more than 1 ms, add back only when under by more than 1.5 ms.
 3. **Shed on the overloaded resource only.** Among the knob steps that relieve it, take the one losing the least
@@ -169,6 +171,8 @@ PAFE steps the render scale down to stay under it, then climbs back as soon as t
 8. **Remember.** After three minutes the settled levels, rate, speed and multipliers are kept per tier, backend and
    display (a laptop on its own screen and on a 4K monitor are two devices), so the next visit starts there. A device
    that settles at 60% scale or less moves a tier down for its next visit, unless the tier was picked by hand.
+   A scene unlike the drive keeps levels of its own (`scene('space')`), so what a launch's smoke cost is not carried into
+   space, nor back to the road. It starts from the drive's, and only the drive's are remembered.
 9. **Pace.** At most one frame per ~1/60 s, so a 120 Hz screen gets frames at even intervals (uneven ones read as
    stutter), and half the frames while the car is parked with nobody at the controls.
 

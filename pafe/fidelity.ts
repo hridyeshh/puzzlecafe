@@ -99,7 +99,7 @@ export function createFidelity(o: {
   ];
   const rates = [30, 60]; // set from the display's refresh once measured
   const spec: Spec = { knobs: KNOBS, base: BASE, rates };
-  const backend = (o.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl';
+  const backend = (o.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; // not 'webgl': those were learned from a timer that read twice too much (three.ts)
   // One calibration per tier, backend and display: a laptop on its own screen and on a 4K monitor are two devices.
   const key = `puzzlecafe.pafe.${o.tier}.${backend}.${Math.round(screen.width * devicePixelRatio)}x${Math.round(screen.height * devicePixelRatio)}`;
   let saved: Calibration | null = null;
@@ -109,8 +109,11 @@ export function createFidelity(o: {
   } catch {
     // not a calibration: start from the tier's ceiling
   }
-  const state = createState(spec, { levels: saved?.levels ?? max, max, rate: saved?.rate, maxRate: o.fps === '30' ? 0 : 1, speed: saved?.speed, mult: saved?.mult });
-  state.levels.forEach((l, i) => apply[i](KNOBS[i].values[l]));
+  const drive = createState(spec, { levels: saved?.levels ?? max, max, rate: saved?.rate, maxRate: o.fps === '30' ? 0 : 1, speed: saved?.speed, mult: saved?.mult });
+  let state = drive; // of the scene being drawn
+  const scenes = new Map([['drive', drive]]);
+  const applyAll = () => state.levels.forEach((l, i) => apply[i](KNOBS[i].values[l]));
+  applyAll();
 
   // The OS's own word on strain (Chrome's Compute Pressure API, where a page may use it).
   let pressure = false;
@@ -154,11 +157,11 @@ export function createFidelity(o: {
 
   /** Fold this visit into the device's calibration (after three minutes, past a fanless laptop's heat knee). */
   function remember(now = false) {
-    if (o.mode !== 'on' || state.t < 180 || history.length < 30) return;
+    if (o.mode !== 'on' || drive.t < 180 || history.length < 30) return;
     if (!now && ++sinceSave < 30) return;
     sinceSave = 0;
     const levels = settled(history);
-    store(key, JSON.stringify(calibrate(saved, { levels, rate: percentile(rateHistory, 0.5), speed: state.speed, mult: state.mult })));
+    store(key, JSON.stringify(calibrate(saved, { levels, rate: percentile(rateHistory, 0.5), speed: drive.speed, mult: drive.mult })));
     if (o.auto && o.tier !== 'low' && levels[0] <= 2) store('puzzlecafe.qauto', o.tier === 'high' ? 'medium' : 'low'); // ≤60% of the pixels: a tier down
   }
   addEventListener('pagehide', () => remember(true));
@@ -200,16 +203,18 @@ export function createFidelity(o: {
     if (o.mode === 'on' && measured && !idleSeen) {
       actions = step(spec, state, w, { ...tuning, headroom: rested(tuning.headroom, intervals.length, cpu.length) });
       if (actions.length) {
-        state.levels.forEach((l, i) => apply[i](KNOBS[i].values[l]));
+        applyAll();
         last = actions.join(', ');
       }
-      history.push([...state.levels]);
-      rateHistory.push(state.rate);
-      if (history.length > 60) {
-        history.shift();
-        rateHistory.shift();
+      if (state === drive) {
+        history.push([...state.levels]);
+        rateHistory.push(state.rate);
+        if (history.length > 60) {
+          history.shift();
+          rateHistory.shift();
+        }
+        remember();
       }
-      remember();
     }
     const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
     const mean0 = (xs: number[]) => (xs.length ? mean(xs) : 0);
@@ -246,8 +251,22 @@ export function createFidelity(o: {
 
   return {
     log,
-    state,
+    get state() {
+      return state;
+    },
     spec,
+    /**
+     * Which scene is drawn from now on. Each keeps its own levels: what a launch's smoke cost, space need not go without,
+     * nor the drive afterwards. A new one starts where the drive is, the best guess at what the device can do.
+     */
+    scene(name: string) {
+      const next = scenes.get(name) ?? createState(spec, drive);
+      if (next === state) return;
+      scenes.set(name, next);
+      state = next;
+      applyAll();
+      intervals.length = cpu.length = gpu.length = echoCpu.length = echoGpu.length = windowMs = 0;
+    },
     /** Whether to draw on this refresh (rAF's timestamp); a parked car with nobody at the controls draws half as often. */
     draw(time: number, idle: boolean): boolean {
       if (lastRaf && !measured && deltas.push(time - lastRaf) >= 40) {

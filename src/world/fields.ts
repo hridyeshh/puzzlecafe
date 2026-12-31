@@ -9,6 +9,7 @@ import { type Passes, makePasses } from './passes.ts';
 import { type RailLine, offLine, railLine } from './railway.ts';
 import { BANK, type Flow, type Rivers, makeRivers, newFlow } from './rivers.ts';
 import { type Airport, placeAirport } from './airport.ts';
+import { type Launch, placeLaunch } from './launch.ts';
 import { type Brim, type Pan, type Pans, RISE, brought, makePans } from './salt.ts';
 import { type Site, TRACK_REACH, type Track, placeTracks, trackFade, trackGap, trackGround } from './tracks.ts';
 import { TAWNY, type Own, type Wonderland, makeWonderland, newOwn } from './wonderland.ts';
@@ -56,11 +57,12 @@ export interface Fields {
   cityAt(x: number, z: number, reach?: number): City | null;
   tracks: Track[]; // race circuits, each levelling the land inside its ring
   airport: Airport | null; // the one airport, levelled the same way
+  launch: Launch | null; // and the one launch site
   isles: Isles; // the islands raised off the coast, and their bridges and tunnels
   pans: Pans; // the salt flats, whose land is level
   wonders: Wonders; // the landscapes by the cities, each with ground of its own
   wonderland: Wonderland; // and what they are made of
-  /** The track or airport (x, z) is in or within `reach` m of the ring of (by default, as far as it changes the land). */
+  /** The track, airport or launch site (x, z) is in or within `reach` m of the ring of (by default, as far as it changes the land). */
   trackAt(x: number, z: number, reach?: number): Site | null;
   continent(x: number, z: number): number;
   /** Continentalness as roads see it: inside a city's or a track's ring it is as if the sea, so inland roads end on the ring. */
@@ -168,7 +170,7 @@ export function makeFields(seed: number): Fields {
   const cityAt = (x: number, z: number, reach = REACH) => cityNear(cities, x, z, reach);
   const tracks = placeTracks(seed, probe, cities);
   const airport = placeAirport(probe, cities, tracks);
-  const sites: Site[] = airport ? [...tracks, airport] : tracks;
+  const sites: Site[] = airport ? [...tracks, airport] : [...tracks];
   const trackAt = (x: number, z: number, reach = TRACK_REACH) => sites.find((t) => (x - t.x) ** 2 + (z - t.z) ** 2 < (t.ring + reach) ** 2) ?? null;
   const open = (x: number, z: number) => {
     let c = continent(x, z);
@@ -206,6 +208,13 @@ export function makeFields(seed: number): Fields {
     lift: liftAt,
     shut: (x, z) => !!isles.at(x, z, 400) || !!cityAt(x, z, 520) || !!trackAt(x, z, 430) || salted.some((p) => Math.hypot(x - p.x, z - p.z) < p.r * 1.35 + 300),
   });
+  // The launch site, once the railway, the cities and the rivers have their places: it takes none of them.
+  const launch = placeLaunch(probe, (x, z, r) => {
+    if (cityAt(x, z, r + 1100) || trackAt(x, z, r + 1300) || isles.at(x, z, r + 700) || (rail && offLine(rail, x, z) < r + 950)) return false;
+    const { courses, lakes } = rivers.near(x - r, z - r, x + r, z + r, 60);
+    return courses.length + lakes.length === 0;
+  });
+  if (launch) sites.push(launch);
   const nodes = makeNodes(seed, open, NODE_C, COAST_C, rivers.frozen);
   // Down in a river's valley the land is at its floor, and comes up to its own height beside it: the higher it stands, the
   // farther off, so a road down into the valley and up again is no steeper than any other.
@@ -291,6 +300,7 @@ export function makeFields(seed: number): Fields {
     cityAt,
     tracks,
     airport,
+    launch,
     pans,
     wonders,
     wonderland,

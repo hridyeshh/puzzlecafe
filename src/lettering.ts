@@ -132,9 +132,5 @@ export function createLettering(scene: THREE.Scene, origin: { x: number; z: numb
       if (stale) write();
       stale = false;
     },
-    /** For the warm-up: drawn (or not) whether or not there are any words. */
-    warm(on: boolean) {
-      made.mesh.visible = on || made.geometry.instanceCount > 0;
-    },
   };
 }

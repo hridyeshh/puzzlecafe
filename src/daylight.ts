@@ -18,6 +18,7 @@ import {
   positionView,
   positionWorld,
   rangeFogFactor,
+  renderGroup,
   select,
   smoothstep,
   time,
@@ -191,6 +192,9 @@ export function createDaylight(renderer: THREE.WebGPURenderer, scene: THREE.Scen
       return e.div(e.add(0.35)).add(1);
     })();
     scene.fogNode = vec4(mix(mix(tint, output.rgb, clear), throughWater(output.rgb as THREE.Node<'vec3'>), deep), alpha);
+    // Sent with every drawing, as three does with its own fog's: a thing's own values are sent again only when the thing
+    // changes, so whatever has a plain material kept the mist and the night there were when it was first drawn.
+    for (const u of [night, twilight, blueness, exposure, haze, cover, dust, vale, valeFloor, smog, smogDay, smogNight, deep]) u.setGroup(renderGroup);
   }
 
   const hemi = new THREE.HemisphereLight(SKYLIT, 0x5b4b36, 0.25);

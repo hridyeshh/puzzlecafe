@@ -27,17 +27,11 @@ function bulbs(hex: number, turn = -1) {
   return m;
 }
 
-// Shared by every fair, and compiled in the warm-up (fairSample), so that coming near one stalls nothing.
+// Shared by every fair, so that their shaders are made once.
 const [steel, wood, cream] = [std(0xdfe3e6, 0.45, 0.3), std(0x7d5a3a, 0.9), std(0xf1e6cc, 0.8)];
 const [warm, a, b, d] = [bulbs(0xffc873), bulbs(0xff3d6e, 0), bulbs(0xffc53d, 1), bulbs(0x37d6ff, 2)];
 const cloths = [striped(0xc62f36, 0xf4ead6, 5), striped(0x1f6f8b, 0xf4ead6, 5), striped(0xe09a2b, 0xf4ead6, 5)];
 const canopy = striped(0xc62f36, 0xf4ead6, 10);
-/** A bit of each of its materials, for the warm-up. */
-export const fairSample = () => {
-  const bits = kit();
-  for (const m of [steel, wood, cream, warm, a, b, d, ...cloths, canopy]) bits.add(m, new THREE.BoxGeometry(0.1, 0.1, 0.1), 0, 0, 0);
-  return bits.into(new THREE.Group());
-};
 
 export function createFairView(physics: RAPIER.World, fair: Fair, height: (x: number, z: number) => number, origin: { x: number; z: number }) {
   const [s, c] = [Math.sin(fair.yaw), Math.cos(fair.yaw)];
